@@ -924,6 +924,31 @@ internal partial class MainWindowViewModel : ObservableObject, IDisposable
         ShuffleMode = ShuffleMode == ShuffleMode.Off ? ShuffleMode.On : ShuffleMode.Off;
     }
 
+    /// <summary>
+    /// Plays what is on screen in a random order, starting from a random song - the playlist
+    /// header's Shuffle button. It turns shuffle ON rather than shuffling once, so skipping
+    /// forward keeps picking at random, and the button reads the same as the transport's toggle.
+    /// </summary>
+    [RelayCommand]
+    private void ShufflePlayCurrentView()
+    {
+        var tracks = FilteredItems.Where(i => i.Kind != MediaKind.Radio).ToList();
+        if (tracks.Count == 0)
+        {
+            return;
+        }
+
+        ShuffleMode = ShuffleMode.On;
+
+        EnsurePlaybackReady();
+        var start = tracks[Random.Shared.Next(tracks.Count)];
+        _playbackOriginViewKey = SelectedSidebarItem?.ViewConfigKey;
+        _playbackContext?.Release();
+        _playbackContext = new PlaybackContext(tracks, start, shuffle: true, ShuffleByPreference) { RepeatMode = RepeatMode };
+        OnPropertyChanged(nameof(PlaybackContextUpcoming));
+        ExecutePlayMusic(start);
+    }
+
     [RelayCommand]
     private void CycleRepeatMode()
     {

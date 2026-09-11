@@ -34,6 +34,16 @@ files stay put.
 Folders travel with [library sharing](sharing.md): another copy of OrgZ sees your
 playlists in the same folders, and importing one keeps its folder.
 
+## The header
+
+Above the track list: the playlist's cover art, its name, and a line giving the number of
+songs, the year (or the span of years the songs cover), the running time and the size on
+disk. A playlist made up of one album shows that album's cover full size; any other
+playlist shows a tile for each of its first four songs.
+
+**Shuffle** plays the playlist in a random order starting from a random song, and leaves
+shuffle on, so skipping forward keeps picking at random.
+
 ## Order
 
 The **#** column is the playlist's own running order, and it is what a playlist plays in

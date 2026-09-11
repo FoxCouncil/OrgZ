@@ -22,8 +22,11 @@
                         HorizontalAlignment="Center" VerticalAlignment="Center"
                         Opacity="0.4"
                         IsVisible="{Binding !HasAnyCover}" />
+                <!-- One album: its cover, full size. -->
+                <Image Source="{Binding Cover1}" Stretch="UniformToFill"
+                       IsVisible="{Binding ShowSingleCover}" />
                 <Grid ColumnDefinitions="*,*" RowDefinitions="*,*"
-                      IsVisible="{Binding HasAnyCover}">
+                      IsVisible="{Binding ShowCoverGrid}">
                     <Panel Grid.Row="0" Grid.Column="0">
                         <Border Background="{StaticResource OrgZReadonlyBackgroundBrush}">
                             <i:Icon Value="fa-solid fa-music" FontSize="14" Opacity="0.3"
@@ -75,6 +78,14 @@
         <!-- Actions: Sync + Burn. -->
         <controls:MediaHeaderBar.Actions>
             <StackPanel Orientation="Horizontal" Spacing="8">
+                <Button Padding="12,6" Cursor="Hand"
+                        ToolTip.Tip="Play this playlist in a random order"
+                        Command="{Binding ((vm:MainWindowViewModel)DataContext).ShufflePlayCurrentViewCommand, RelativeSource={RelativeSource AncestorType=Window}}">
+                    <StackPanel Orientation="Horizontal" Spacing="6">
+                        <i:Icon Value="fa-solid fa-shuffle" FontSize="13" VerticalAlignment="Center" />
+                        <TextBlock Text="Shuffle" VerticalAlignment="Center" />
+                    </StackPanel>
+                </Button>
                 <Button Padding="12,6" Cursor="Hand"
                         ToolTip.Tip="Sync this playlist to the connected device"
                         IsVisible="{Binding ((vm:MainWindowViewModel)DataContext).CanSyncToIPod, RelativeSource={RelativeSource AncestorType=Window}}"

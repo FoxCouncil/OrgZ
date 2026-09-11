@@ -2476,13 +2476,25 @@ internal partial class MainWindowViewModel
         var count = tracks.Count;
         var totalDuration = TimeSpan.FromTicks(tracks.Sum(t => t.Duration?.Ticks ?? 0));
         var totalSize = tracks.Sum(t => t.FileSize ?? 0);
-        var summary = $"{count:N0} {(count == 1 ? "song" : "songs")} · {FormatPlaylistDuration(totalDuration)} · {FormatHelper.FormatFileSize(totalSize)}";
 
-        // One tile per song - the first four tracks in playlist order, each showing its own album
-        // art or a no-art placeholder (null) when it has none. Duplicates are intentional: two
-        // songs from the same album give two identical tiles. Cells past the song count stay null,
-        // so a short playlist pads with placeholders.
-        var first4 = tracks.Take(4).ToList();
+        // A year (or a span of them) says something about a playlist that its size doesn't.
+        var years = FormatYearSpan(tracks);
+        var parts = new List<string> { $"{count:N0} {(count == 1 ? "song" : "songs")}" };
+        if (years.Length > 0)
+        {
+            parts.Add(years);
+        }
+        parts.Add(FormatPlaylistDuration(totalDuration));
+        parts.Add(FormatHelper.FormatFileSize(totalSize));
+        var summary = string.Join(" · ", parts);
+
+        // A playlist of one album shows that album's cover full size; anything else shows a tile
+        // per song - the first four tracks in playlist order, each with its own art or a no-art
+        // placeholder (null). Duplicates in the grid are intentional: two songs from the same
+        // album give two identical tiles. Cells past the song count stay null, so a short
+        // playlist pads with placeholders.
+        bool singleAlbum = IsOneAlbum(tracks);
+        var first4 = singleAlbum ? tracks.Take(1).ToList() : tracks.Take(4).ToList();
         var covers = await Task.Run(() =>
         {
             var loaded = new List<Bitmap?>(4);
@@ -2520,11 +2532,54 @@ internal partial class MainWindowViewModel
             Name = name,
             SourceLabel = source,
             Summary = summary,
+            IsSingleAlbum = singleAlbum,
             Cover1 = covers.ElementAtOrDefault(0),
             Cover2 = covers.ElementAtOrDefault(1),
             Cover3 = covers.ElementAtOrDefault(2),
             Cover4 = covers.ElementAtOrDefault(3),
         };
+    }
+
+    /// <summary>
+    /// True when every song names the same album - and more than one names it, since a single
+    /// song is just a song, not an album. The artist has to agree too: compilations and
+    /// soundtracks reuse album titles like "Greatest Hits" across completely different records.
+    /// </summary>
+    internal static bool IsOneAlbum(IReadOnlyList<MediaItem> tracks)
+    {
+        if (tracks.Count < 2)
+        {
+            return false;
+        }
+
+        var album = tracks[0].Album;
+        if (string.IsNullOrWhiteSpace(album))
+        {
+            return false;
+        }
+
+        static string Credit(MediaItem t) => (t.Artist ?? string.Empty).Trim();
+        var credit = Credit(tracks[0]);
+
+        return tracks.All(t => string.Equals(t.Album?.Trim(), album.Trim(), StringComparison.OrdinalIgnoreCase)
+                            && string.Equals(Credit(t), credit, StringComparison.OrdinalIgnoreCase));
+    }
+
+    /// <summary>
+    /// The playlist's year, or the span it covers: "2001" when the songs agree, "1998-2004" when
+    /// they don't, and empty when none of them say. Songs without a year are ignored rather than
+    /// widening the span to zero.
+    /// </summary>
+    internal static string FormatYearSpan(IReadOnlyList<MediaItem> tracks)
+    {
+        var years = tracks.Select(t => t.Year).Where(y => y is > 0).Select(y => (int)y!.Value).ToList();
+        if (years.Count == 0)
+        {
+            return string.Empty;
+        }
+
+        int first = years.Min(), last = years.Max();
+        return first == last ? first.ToString() : $"{first}-{last}";
     }
 
     private static string FormatPlaylistDuration(TimeSpan d)

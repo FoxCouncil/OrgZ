@@ -1,6 +1,17 @@
 # Changelog
 
-## v0.17.10 (Current)
+## v0.17.11 (Current)
+
+### Playlists
+
+- A playlist made of one album shows that album's cover full size, instead of the
+  same picture repeated in a four-tile grid
+- The line under a playlist's name now gives its year, or the span of years its
+  songs cover
+- New **Shuffle** button on a playlist: plays it in a random order, starting from a
+  random song
+
+## v0.17.10
 
 ### Library sharing
 
