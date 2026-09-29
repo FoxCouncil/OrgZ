@@ -632,6 +632,7 @@ public static class ListViewConfigs
 
     private static List<ContextMenuItemDef> BuildMusicContextMenu() => Menu(
         Header(),
+        Items(Cmd("Toggle Favorite", "Favorite")),   // right under the title and artist
         Playback(),
         Info(ratable: true),
         Organize(),
@@ -647,6 +648,7 @@ public static class ListViewConfigs
 
     private static List<ContextMenuItemDef> BuildPlaylistContextMenu() => Menu(
         Header(),
+        Items(Cmd("Toggle Favorite", "Favorite")),   // right under the title and artist
         Playback(),
         Info(ratable: true),
         Organize(),

@@ -36,7 +36,7 @@ Set a 0-5 star rating on any track from its right-click menu. Ratings show in th
 
 ## Right-click actions
 
-Right-clicking a track offers **Play**, **Play Next**, **Add to Queue**, **Get Info**, **Rating**, **Add to Playlist**, **Sync** (to a connected device), **Check** / **Uncheck**, **Show in Explorer**, **Burn to CD...**, and **Remove from Library**. Other views trim the list to what applies - a playlist adds **Remove from Playlist**, a read-only share drops the actions that would write.
+Right-clicking a track offers **Toggle Favorite**, **Play**, **Play Next**, **Add to Queue**, **Get Info**, **Rating**, **Add to Playlist**, **Sync** (to a connected device), **Check** / **Uncheck**, **Show in Explorer**, **Burn to CD...**, and **Remove from Library**. Other views trim the list to what applies - a playlist adds **Remove from Playlist**, a read-only share drops the actions that would write.
 
 Right-clicking inside a selection acts on the whole selection. Right-clicking outside one selects that track first, the same way dragging does.
 

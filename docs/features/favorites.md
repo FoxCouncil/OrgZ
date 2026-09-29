@@ -6,7 +6,8 @@ Star any music track or radio station to add it to your Favorites list.
 
 ## Adding Favorites
 
-- Right-click a track or station and select **Toggle Favorite**
+- Right-click a track or station and select **Toggle Favorite** (right under the track's title and artist).
+  With several tracks selected, it stars them all unless they all already are, in which case it unstars them
 - Click the star icon next to any title in the list
 - Drag a selection onto **Favorites** in the sidebar to star all of it at once
 

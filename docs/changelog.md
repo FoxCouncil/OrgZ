@@ -31,6 +31,11 @@
   default, and a track already at or below the chosen rate is copied rather than re-encoded
 - A playlist just synced to a device no longer appears twice in the sidebar
 
+### Library
+
+- **Toggle Favorite** is now in a track's right-click menu, right under the title and artist, instead of
+  inside Add to Playlist. On a mixed selection it stars them all
+
 ## v0.17.16
 
 ### iPods

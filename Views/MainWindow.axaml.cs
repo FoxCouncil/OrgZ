@@ -1466,32 +1466,23 @@ public partial class MainWindow : Window
         // menu is built once and reused - populating only at build time is why this listed nothing.
         parent.Items.Clear();
 
-        // The playlist/Favorites you're currently VIEWING is greyed out - a track there is already
-        // in it, so "add" is a no-op. (SelectedSidebarItem is the active view.)
+        // The playlist you're currently VIEWING is greyed out - a track there is already in it, so
+        // "add" is a no-op. (SelectedSidebarItem is the active view.) Favorites isn't listed: it has
+        // its own Toggle Favorite entry beside Rating.
         var current = _viewModel.SelectedSidebarItem;
 
-        // Favorites is a pseudo-playlist and lives at the top; adding here never un-favorites.
-        var favorites = new Avalonia.Controls.MenuItem { Header = "Favorites", IsEnabled = current?.IsFavorites != true };
-        favorites.Click += (_, _) =>
-        {
-            foreach (var track in SelectedTracks())
-            {
-                _viewModel.AddToFavorites(track);
-            }
-        };
-        parent.Items.Add(favorites);
-
         var playlists = _viewModel.FlattenedPlaylistItems().Where(p => p.PlaylistId.HasValue).ToList();
-        if (playlists.Count > 0)
+        if (playlists.Count == 0)
         {
-            parent.Items.Add(new Separator());
-            foreach (var p in playlists)
-            {
-                var playlistId = p.PlaylistId!.Value;
-                var item = new Avalonia.Controls.MenuItem { Header = p.Name, IsEnabled = current?.PlaylistId != playlistId };
-                item.Click += (_, _) => _viewModel.AddTracksToPlaylist(playlistId, SelectedTracks());
-                parent.Items.Add(item);
-            }
+            parent.Items.Add(new Avalonia.Controls.MenuItem { Header = "No playlists", IsEnabled = false });
+            return;
+        }
+        foreach (var p in playlists)
+        {
+            var playlistId = p.PlaylistId!.Value;
+            var item = new Avalonia.Controls.MenuItem { Header = p.Name, IsEnabled = current?.PlaylistId != playlistId };
+            item.Click += (_, _) => _viewModel.AddTracksToPlaylist(playlistId, SelectedTracks());
+            parent.Items.Add(item);
         }
     }
 
@@ -1598,7 +1589,10 @@ public partial class MainWindow : Window
 
     private void ContextMenu_Favorite(object? sender, RoutedEventArgs e)
     {
-        foreach (var item in SelectedTracks())
+        // A mixed selection goes one way, not each row flipping: any not yet a favorite makes them all favorites.
+        var items = SelectedTracks().ToList();
+        bool makeFavorite = items.Any(i => !i.IsFavorite);
+        foreach (var item in items.Where(i => i.IsFavorite != makeFavorite))
         {
             _viewModel.ToggleFavorite(item);
         }
