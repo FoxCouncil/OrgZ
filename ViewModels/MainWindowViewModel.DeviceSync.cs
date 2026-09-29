@@ -228,7 +228,7 @@ internal partial class MainWindowViewModel
 
                 // Reflect the new playlist in OrgZ's device tree right away.
                 var pl = new DevicePlaylist { Name = name, Key = SanitizeFileName(name), TrackIds = playlistItems.Select(x => x.Id).ToList() };
-                PublishDevicePlaylists(device, device.Playlists.Where(e => e.Key != pl.Key).Append(pl).ToList());
+                PublishDevicePlaylists(device, WithPlaylist(device.Playlists, pl));
             }
 
             IPodArtworkReader.Invalidate(device.MountPath);
@@ -731,6 +731,18 @@ internal partial class MainWindowViewModel
             return null;
         }
     }
+
+    /// <summary>
+    /// The device's playlists with <paramref name="added"/> in place of the one it replaces. A playlist read off
+    /// the device is keyed by its id there ("MHYP:42"), while the one a sync just wrote is keyed by its name, so
+    /// matching on the key alone listed the same playlist twice in the sidebar until the next full scan.
+    /// </summary>
+    internal static List<DevicePlaylist> WithPlaylist(IEnumerable<DevicePlaylist> existing, DevicePlaylist added)
+        => existing
+            .Where(e => !e.Key.Equals(added.Key, StringComparison.OrdinalIgnoreCase)
+                     && !e.Name.Equals(added.Name, StringComparison.OrdinalIgnoreCase))
+            .Append(added)
+            .ToList();
 
     internal static List<MediaItem> MirrorRemovals(IEnumerable<MediaItem> deviceTracks, DeviceTrackIdentity.KeepSet keep)
         => deviceTracks.Where(i => DeviceTrackIdentity.KeepSet.IsIdentifiable(i) && !keep.Covers(i)).ToList();

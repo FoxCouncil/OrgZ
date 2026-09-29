@@ -26,6 +26,7 @@
 - A sync to a device with no room left now says the device is full and stops, instead of
   reporting a failure for every remaining track. If nothing fits at all it says so before
   transcoding anything
+- A playlist just synced to a device no longer appears twice in the sidebar
 
 ## v0.17.16
 
