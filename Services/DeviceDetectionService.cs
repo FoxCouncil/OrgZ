@@ -39,6 +39,21 @@ public sealed class DeviceDetectionService : IDisposable
     /// </summary>
     public event Action? CdDriveEvent;
 
+    /// <summary>
+    /// A connected device's volume label changed (mount path, new label) - renamed in Explorer or
+    /// by iTunes while plugged in. Windows raises no volume event for a label change, so labels are
+    /// re-read on the poll below and compared with the last one seen.
+    /// </summary>
+    public event Action<string, string>? DeviceLabelChanged;
+
+    private readonly Dictionary<string, string> _labels = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Whether each connected iPod had an <c>iPod_Control</c> folder when last looked at. An iTunes
+    /// restore reformats the volume in place - the drive never unmounts, so no removal event fires - and the
+    /// folder vanishing (or reappearing) is how that shows.</summary>
+    private readonly Dictionary<string, bool> _hasControlFolder = new(StringComparer.OrdinalIgnoreCase);
+    private int _labelCheckRunning;
+
     private readonly Dictionary<string, ConnectedDevice> _connected = new(StringComparer.OrdinalIgnoreCase);
 
 #if WINDOWS
@@ -89,6 +104,7 @@ public sealed class DeviceDetectionService : IDisposable
         {
             CdDriveEvent?.Invoke();
             RetryPendingLinuxMountWatchers();
+            CheckLabels();
         };
         _cdPollTimer.Start();
 
@@ -512,11 +528,30 @@ public sealed class DeviceDetectionService : IDisposable
         // brings it back. OrgZ is in charge; iTunes is a guest.
         if (device.DeviceType == DeviceType.StockIPod)
         {
+            // An iPod that was never set up gets set up here - owned by this OrgZ library, disk use on,
+            // an empty database ready to sync. Otherwise iTunes claims it, mounts it only to copy
+            // tracks, and ejects it again when it is done.
+            IPodSetup.PrepareIfNeeded(device);
+            IPodSetup.RemoveOwnBackups(device.MountPath);
             IPodHostPrefs.EtchDiskUse(device.MountPath);
         }
 
         _connected[device.MountPath] = device;
-        _log.Information("Device connected: {MountPath} Type={DeviceType} Name={Name} Model={Model} Serial={Serial}", device.MountPath, device.DeviceType, device.Name, device.Model, device.Serial);
+        if (ReadLabel(device.MountPath) is { } label)
+        {
+            lock (_labels)
+            {
+                _labels[device.MountPath] = label;
+            }
+        }
+        if (device.DeviceType == DeviceType.StockIPod)
+        {
+            lock (_labels)
+            {
+                _hasControlFolder[device.MountPath] = Directory.Exists(Path.Combine(device.MountPath, "iPod_Control"));
+            }
+        }
+        _log.Information("Device connected: {MountPath} Type={DeviceType} Name={Name} Model={Model} Serial={Serial} FreshState={Fresh}", device.MountPath, device.DeviceType, device.Name, device.Model, device.Serial, device.IsFreshState);
         DeviceConnected?.Invoke(device);
     }
 
@@ -564,10 +599,104 @@ public sealed class DeviceDetectionService : IDisposable
         }
     }
 
+    /// <summary>
+    /// Re-reads each connected device's volume label off the UI thread and raises
+    /// <see cref="DeviceLabelChanged"/> for any that moved. One volume-information query per
+    /// device, no file reads - and skipped entirely while the previous check is still running, so
+    /// a wedged device can't stack up checks behind it.
+    /// </summary>
+    private void CheckLabels()
+    {
+        if (_connected.Count == 0 || Interlocked.Exchange(ref _labelCheckRunning, 1) == 1)
+        {
+            return;
+        }
+
+        var mounts = _connected.Keys.ToList();
+        Task.Run(() =>
+        {
+            try
+            {
+                foreach (var mount in mounts)
+                {
+                    bool? hadControl;
+                    lock (_labels)
+                    {
+                        hadControl = _hasControlFolder.TryGetValue(mount, out var had) ? had : null;
+                    }
+                    if (hadControl is { } before && Directory.Exists(mount))
+                    {
+                        var now = Directory.Exists(Path.Combine(mount, "iPod_Control"));
+                        if (now != before)
+                        {
+                            _log.Information("{Mount} was reformatted in place (iPod_Control {Change}) - identifying it again", mount, now ? "appeared" : "vanished");
+                            Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+                            {
+                                RemoveDrive(mount);
+                                TryAddDrive(new DriveInfo(mount));
+                            });
+                            continue;
+                        }
+                    }
+
+                    if (ReadLabel(mount) is not { } label)
+                    {
+                        continue;
+                    }
+
+                    string? previous;
+                    lock (_labels)
+                    {
+                        _labels.TryGetValue(mount, out previous);
+                        _labels[mount] = label;
+                    }
+
+                    if (previous is not null && !string.Equals(previous, label, StringComparison.Ordinal))
+                    {
+                        _log.Information("Volume label changed on {Mount}: \"{Old}\" -> \"{New}\"", mount, previous, label);
+                        DeviceLabelChanged?.Invoke(mount, label);
+                    }
+                }
+            }
+            finally
+            {
+                Interlocked.Exchange(ref _labelCheckRunning, 0);
+            }
+        });
+    }
+
+    /// <summary>Identifies the device at <paramref name="mountPath"/> again from scratch - after OrgZ reformats it.</summary>
+    internal void Reidentify(string mountPath)
+    {
+        Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+        {
+            RemoveDrive(mountPath);
+            TryAddDrive(new DriveInfo(mountPath));
+        });
+    }
+
+    private static string? ReadLabel(string mountPath)
+    {
+        try
+        {
+            var label = new DriveInfo(mountPath).VolumeLabel;
+            return string.IsNullOrWhiteSpace(label) ? null : label;
+        }
+        catch
+        {
+            return null;   // ejecting or unreadable: the removal event handles it
+        }
+    }
+
     private void RemoveDrive(string mountPath)
     {
         if (_connected.TryGetValue(mountPath, out var departed) && _connected.Remove(mountPath))
         {
+            lock (_labels)
+            {
+                _labels.Remove(mountPath);
+                _hasControlFolder.Remove(mountPath);
+            }
             DeviceVolumeHold.Release(mountPath);
             _log.Information("Device disconnected: {MountPath}", mountPath);
             DeviceDisconnected?.Invoke(mountPath);

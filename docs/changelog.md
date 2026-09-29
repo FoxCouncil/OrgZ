@@ -1,6 +1,50 @@
 # Changelog
 
-## v0.17.14 (Current)
+## v0.17.17 (Current)
+
+### iPods
+
+- Sync Settings no longer offers playlists to a device that has none, like a
+  Shuffle, and a saved plan no longer sends them there
+- A blank iPod is fully identified before it is set up, so it gets the right
+  database for its model; one whose setup was cut short gets its missing
+  database the next time it is plugged in
+- Syncing to a newly set-up iPod no longer leaves backup copies of its empty
+  database on the drive. A backup is only kept when the database being replaced
+  has tracks that didn't come from this OrgZ library. Backups of its own that earlier
+  builds left are removed when the iPod is plugged in
+- On Windows, OrgZ holds an iPod's drive only while it is syncing or erasing it.
+  Holding it the whole time it was plugged in stopped iTunes from restoring it
+  (error 1418), and stopped Windows from formatting or checking it
+- Erase on an iPod Shuffle now restores it: the drive is reformatted exactly as the
+  Shuffle formats itself on an iTunes restore, then set up empty. Windows only for now
+- A Shuffle OrgZ sets up gets the same empty library iTunes writes, instead of a
+  smaller one of OrgZ's own with no playlists section
+
+## v0.17.16
+
+### iPods
+
+- A new or freshly restored iPod is set up by OrgZ when you plug it in: it
+  belongs to your OrgZ library, disk use is turned on, and it has an empty
+  library ready to sync. iTunes would otherwise claim it, show the drive only
+  while copying tracks and hide it again afterwards
+- A blank iPod - right after an iTunes restore wipes it - is now recognised from its
+  USB hardware ID instead of being ignored, and is set up from scratch with the same
+  folders and files iTunes would create. A restore that reformats the drive while
+  it stays plugged in is noticed too
+- On Windows, OrgZ keeps a plugged-in device's drive from being ejected behind its
+  back while OrgZ is running. Ejecting from OrgZ still works
+
+## v0.17.15
+
+### Devices
+
+- Renaming a device while it is plugged in - in Explorer, or by iTunes - is now
+  picked up straight away instead of on the next plug-in. On an iPod the new name is
+  written into the iPod itself as well, so it sticks
+
+## v0.17.14
 
 ### iPods
 

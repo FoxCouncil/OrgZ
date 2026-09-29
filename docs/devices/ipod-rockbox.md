@@ -5,6 +5,32 @@ identifies the exact model, and reads their music library into the app. This
 page covers connecting a device, what OrgZ can detect, and how it remembers
 each device.
 
+## New and restored iPods
+
+A brand-new iPod, or one just restored in iTunes, has never been set up. iTunes
+would show "Welcome to Your New iPod" for it, claim it, and hide its drive
+whenever it isn't copying tracks. OrgZ sets it up instead when you plug it in: it
+becomes part of your OrgZ library, **Enable disk use** is switched on, and it gets
+an empty library ready for its first sync.
+
+An iPod that is already set up - by iTunes or by OrgZ - is never changed by this.
+
+## Erasing
+
+**Erase** in a device's right-click menu empties it. On most iPods that deletes the
+music, playlists and artwork and clears the library.
+
+On an iPod Shuffle it works like a restore instead: the drive is reformatted exactly the
+way the Shuffle formats itself when iTunes restores it, then set up empty and ready to
+sync. The name is kept. The firmware itself isn't touched - only iTunes can reinstall
+that. For now this is Windows only; elsewhere a Shuffle is erased like any other iPod.
+
+## Renaming
+
+Rename a device from its right-click menu, or rename its drive in Explorer while it is
+plugged in - OrgZ notices within a few seconds and follows. On an iPod the name is stored
+in the iPod as well, so iTunes shows it too.
+
 ## Supported devices
 
 | Device | How OrgZ reads it | Writable? |

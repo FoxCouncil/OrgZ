@@ -199,6 +199,13 @@ public partial class ConnectedDevice : ObservableObject
     public bool IsGenerationProvisional { get; set; }
 
     /// <summary>
+    /// True when the iPod arrived not yet set up - brand new, or straight out of an iTunes restore -
+    /// judged the way iTunes judges it (see <see cref="Services.IPodSetup.IsSetUp"/>). Read at
+    /// identification, because adoption sets the iPod up and the evidence is gone after that.
+    /// </summary>
+    public bool IsFreshState { get; set; }
+
+    /// <summary>
     /// Per-generation product image lazily loaded from Assets/Devices/ipod_{slug}.png,
     /// where the slug comes from normalizing <see cref="IpodGeneration"/> to lower_snake.
     /// Returns null when no image ships for this generation - the view falls back to

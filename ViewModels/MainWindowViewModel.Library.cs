@@ -120,6 +120,7 @@ internal partial class MainWindowViewModel
         _deviceDetection = new DeviceDetectionService();
         _deviceDetection.DeviceConnected += device => UI(() => FireAndForget(HandleDeviceConnectedAsync(device), "device connect"));
         _deviceDetection.DeviceDisconnected += mountPath => UI(() => HandleDeviceDisconnected(mountPath));
+        _deviceDetection.DeviceLabelChanged += (mountPath, label) => UI(() => FireAndForget(HandleDeviceLabelChangedAsync(mountPath, label), "device label change"));
         _deviceDetection.DeviceEjectedByHost += name => UI(() =>
             UpdateMainStatus($"iTunes ejected {name} — replug it to reconnect (enable “disk use” in iTunes to stop the auto-eject)."));
         _deviceDetection.CdDriveEvent += () => UI(() => FireAndForget(ScanForCdAsync(), "CD scan"));
@@ -264,7 +265,8 @@ internal partial class MainWindowViewModel
         // holds both (from a case-only rename before they were merged) must not crash the scan.
         var libraryLookup = _allItems
             .Where(IsLocalLibraryFile)
-            .ToDictionary(i => i.FilePath!, StringComparer.OrdinalIgnoreCase);
+            .GroupBy(i => i.FilePath!, StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
 
         var filesToAnalyze = new List<MediaItem>();
         var diskPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);

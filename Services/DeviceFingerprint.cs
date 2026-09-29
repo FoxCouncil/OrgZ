@@ -35,9 +35,18 @@ public static class DeviceFingerprint
         bool hasRockbox = Directory.Exists(Path.Combine(root, ".rockbox"));
         bool hasIPodControl = Directory.Exists(Path.Combine(root, "iPod_Control"));
 
+        // The marker folders say what software put on a drive, not what the drive is. A freshly
+        // restored iPod is a blank volume with neither; the USB vendor ID still says it's Apple.
+        // From here on it is identified exactly like any other stock iPod - the serial, model and
+        // generation come from the USB descriptor, not from the folders.
         if (!hasRockbox && !hasIPodControl)
         {
-            return null;
+            if (!UsbVendor.IsApple(drive))
+            {
+                return null;
+            }
+            _log.Information("Blank volume {Root} is Apple USB hardware - treating it as an iPod that needs setting up", root);
+            hasIPodControl = true;
         }
 
         // DriveType is only a reliable pre-filter on Windows. On Linux, .NET maps FAT/exFAT
@@ -71,6 +80,7 @@ public static class DeviceFingerprint
             MountPath = root,
             DeviceType = type,
             Name = ResolveVolumeName(drive, root),
+            IsFreshState = type == DeviceType.StockIPod && !IPodSetup.IsSetUp(root),
         };
 
         // The user's full iPod name beats the volume label (FAT32 clips labels at 11 chars -
@@ -556,6 +566,31 @@ public static class DeviceFingerprint
     /// test, so the deepest matching node is the device (or one of its interface nodes,
     /// which carry copies of the same serial/product values).
     /// </summary>
+    /// <summary>The IOUSBHostDevice registry entry that owns the volume mounted at <paramref name="mountPath"/>, or null.</summary>
+    internal static XElement? OwningMacUsbDevice(string mountPath)
+    {
+        var bsdName = ResolveMacBsdName(mountPath);
+        if (bsdName is null)
+        {
+            return null;
+        }
+        var plist = RunProcessCapture("/usr/sbin/ioreg", "-a -r -c IOUSBHostDevice -l");
+        if (string.IsNullOrWhiteSpace(plist))
+        {
+            return null;
+        }
+        XElement? owner = null;
+        foreach (var deviceDict in XDocument.Parse(plist).Root?.Element("array")?.Elements("dict") ?? [])
+        {
+            FindOwningUsbDevice(deviceDict, bsdName, ref owner);
+            if (owner is not null)
+            {
+                break;
+            }
+        }
+        return owner;
+    }
+
     private static void FindOwningUsbDevice(XElement dict, string bsdName, ref XElement? owner)
     {
         if (!SubtreeContainsBsdName(dict, bsdName))
@@ -613,7 +648,7 @@ public static class DeviceFingerprint
     /// Enumerates a plist &lt;dict&gt; as key/value pairs - each &lt;key&gt; element is
     /// followed by its value element.
     /// </summary>
-    private static IEnumerable<(string Key, XElement Value)> PlistDictEntries(XElement dict)
+    internal static IEnumerable<(string Key, XElement Value)> PlistDictEntries(XElement dict)
     {
         string? key = null;
         foreach (var element in dict.Elements())

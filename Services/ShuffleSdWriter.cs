@@ -73,7 +73,17 @@ public static class ShuffleSdWriter
         }
 
         var sdPath = Path.Combine(iTunesDir, "iTunesSD");
-        AtomicFile.WriteAllBytes(sdPath, ms.ToArray(), backup: sdPath + ".orgzbak");
+        // Only a track list worth keeping is backed up: one with tracks in it, on an iPod this library didn't set up.
+        bool hasTracks = File.Exists(sdPath) && (new FileInfo(sdPath).Length < 3 || ReadTrackCount(sdPath) > 0);
+        AtomicFile.WriteAllBytes(sdPath, ms.ToArray(), backup: hasTracks && !IPodSetup.IsOwnedByThisLibrary(iTunesDir) ? sdPath + ".orgzbak" : null);
+    }
+
+    private static int ReadTrackCount(string sdPath)
+    {
+        Span<byte> head = stackalloc byte[3];
+        using var fs = File.OpenRead(sdPath);
+        fs.ReadExactly(head);
+        return (head[0] << 16) | (head[1] << 8) | head[2];
     }
 
     /// <summary>Parses <c>{iTunesDir}/iTunesSD</c> back into its track list. Returns empty when the file is

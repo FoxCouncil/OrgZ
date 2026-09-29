@@ -80,6 +80,7 @@ internal partial class MainWindowViewModel
     /// entire-library leg, which only fills the device's master list.</summary>
     private async Task SyncPlaylistToDeviceAsync(string? name, IReadOnlyList<MediaItem> tracks, ConnectedDevice device)
     {
+        using var volumeHold = DeviceVolumeHold.During(device.MountPath);
         var label = name ?? "Music Library";
         if (tracks.Count == 0)
         {
@@ -464,6 +465,7 @@ internal partial class MainWindowViewModel
     /// </summary>
     private async Task RunSyncPlanAsync(ConnectedDevice dev, SyncPlan plan)
     {
+        using var volumeHold = DeviceVolumeHold.During(dev.MountPath);
         if (!plan.SyncsAnything)
         {
             UpdateMainStatus($"Nothing selected to sync to {dev.Name} — open Sync Settings to choose.");
@@ -801,6 +803,7 @@ internal partial class MainWindowViewModel
     /// </summary>
     private async Task SyncAudiobooksToDeviceAsync(ConnectedDevice dev, IPodDevice ipod)
     {
+        using var volumeHold = DeviceVolumeHold.During(dev.MountPath);
         var books = _allItems
             .Where(i => IsLocalLibraryFile(i) && i.Kind == MediaKind.Audiobook)
             .ToList();
@@ -892,6 +895,7 @@ internal partial class MainWindowViewModel
     /// </summary>
     private async Task SyncPodcastsToDeviceAsync(ConnectedDevice dev, IPodDevice ipod)
     {
+        using var volumeHold = DeviceVolumeHold.During(dev.MountPath);
         var root = App.FolderPath;
         if (string.IsNullOrWhiteSpace(root))
         {
@@ -1398,6 +1402,70 @@ internal partial class MainWindowViewModel
     /// reconnect. Useful after the user has edited /.orgz/device or wants to pick up
     /// new metadata from a freshly-booted firmware mode.
     /// </summary>
+    /// <summary>
+    /// A device was renamed outside OrgZ while plugged in. The new label is what the user typed, so
+    /// it becomes the device's name. On a stock iPod the name also lives in DeviceInfo and the
+    /// iTunesDB (which win over the label on the next plug-in), so it is written there too - the
+    /// same places an in-app rename writes. A label that only restates the current name (FAT32
+    /// stores labels uppercased and clipped to 11 characters, and OrgZ's own rename sets the label
+    /// as well) is not a rename and changes nothing.
+    /// </summary>
+    internal async Task HandleDeviceLabelChangedAsync(string mountPath, string label)
+    {
+        if (!_connectedDevices.TryGetValue(mountPath, out var dev))
+        {
+            return;
+        }
+
+        if (IsSameNameAsLabel(dev.Name, label))
+        {
+            return;
+        }
+
+        var item = DeviceItems.FirstOrDefault(d => d.ViewConfigKey == $"Device:{mountPath}");
+        try
+        {
+            if (dev.DeviceType == DeviceType.StockIPod)
+            {
+                await Task.Run(() =>
+                {
+                    IPodRename.WriteName(dev.MountPath, label);
+                    var dbPath = IPodPaths.ITunesDb(dev.MountPath);
+                    if (File.Exists(dbPath) && new FileInfo(dbPath).Length > 0)
+                    {
+                        var doc = ITunesDbChunkTree.Parse(File.ReadAllBytes(dbPath));
+                        ITunesDbWriter.RenameMasterPlaylists(doc, label);
+                        IPodTrackImporter.CommitDb(doc, dbPath, dev.MountPath, dev.IpodGeneration, dev.FireWireGuid);
+                    }
+                });
+            }
+
+            _log.Information("Device {Mount} renamed outside OrgZ to {Name}", mountPath, label);
+            if (item is not null)
+            {
+                RefreshDeviceInfo(item);
+            }
+            UpdateMainStatus($"{dev.Name} was renamed.");
+        }
+        catch (Exception ex)
+        {
+            _log.Warning(ex, "Could not follow the rename of {Mount}", mountPath);
+        }
+    }
+
+    /// <summary>True when a volume label is just the device name as FAT32 stores it: compared
+    /// case-insensitively, and against the name clipped to the 11 characters a label can hold.</summary>
+    internal static bool IsSameNameAsLabel(string? name, string label)
+    {
+        if (string.IsNullOrWhiteSpace(name))
+        {
+            return false;
+        }
+        var clipped = name.Length > 11 ? name[..11] : name;
+        return string.Equals(name.Trim(), label.Trim(), StringComparison.OrdinalIgnoreCase)
+            || string.Equals(clipped.Trim(), label.Trim(), StringComparison.OrdinalIgnoreCase);
+    }
+
     internal void RefreshDeviceInfo(SidebarItem item)
     {
         if (item.ViewConfigKey?.StartsWith("Device:") != true)
@@ -1481,16 +1549,27 @@ internal partial class MainWindowViewModel
             return;
         }
 
+        var ipod = IPodDevice.For(dev);
+        bool restore = ipod is ShuffleIPod && ShuffleRestore.IsSupported;
+
         var confirm = new Views.ConfirmDialog(
             "Erase iPod",
-            $"Erase EVERYTHING on “{dev.Name}”?\n\nThis permanently deletes all music, playlists, and artwork on the device, leaving it empty. It cannot be undone.",
+            restore
+                ? $"Erase EVERYTHING on “{dev.Name}”?\n\nThis reformats the drive the way a restore does and sets it up empty. It cannot be undone."
+                : $"Erase EVERYTHING on “{dev.Name}”?\n\nThis permanently deletes all music, playlists, and artwork on the device, leaving it empty. It cannot be undone.",
             "Erase");
         if (!await confirm.ShowDialog<bool>(_window))
         {
             return;
         }
 
-        var ipod = IPodDevice.For(dev);
+        if (restore)
+        {
+            await RestoreShuffleAsync(dev);
+            return;
+        }
+
+        using var volumeHold = DeviceVolumeHold.During(dev.MountPath);
         BeginLcdBusy($"Erasing {dev.Name}");
         int removed = 0;
         try
@@ -1540,6 +1619,65 @@ internal partial class MainWindowViewModel
         dev.SetSpaceFrom([]);
         ApplyFilter();
         UpdateMainStatus($"Erased {dev.Name} — {removed} file(s) removed. The library is now empty.");
+    }
+
+    /// <summary>
+    /// Erase for an iPod Shuffle: reformat the drive exactly as the Shuffle formats itself on a restore, then
+    /// set it up empty and owned by this library. Deleting files alone would keep whatever format the drive
+    /// had, and the Shuffle's firmware won't play from every one.
+    /// </summary>
+    private async Task RestoreShuffleAsync(ConnectedDevice dev)
+    {
+        var mount = dev.MountPath;
+        BeginLcdBusy($"Restoring {dev.Name}");
+        try
+        {
+            // Nothing of ours may stay open on the drive, or Windows won't let it be locked for formatting.
+            if (_deviceScanCts.Remove(mount, out var scanCts))
+            {
+                scanCts.Cancel();
+            }
+            ReleaseDeviceHandles(mount);
+            DeviceVolumeHold.Release(mount);
+
+            var label = IPodRename.SanitizeVolumeLabel(dev.Name ?? "");
+            if (label.Length == 0)
+            {
+                label = "IPOD";
+            }
+
+            SetLcdBusy("Formatting", 0.2);
+            await Task.Run(() => ShuffleRestore.Format(mount, label));
+
+            SetLcdBusy("Waiting for the drive", 0.5);
+            if (!await ShuffleRestore.WaitForMountAsync(mount, TimeSpan.FromSeconds(20)))
+            {
+                UpdateMainStatus($"{dev.Name} was formatted but didn't come back. Unplug it and plug it in again to finish setting it up.");
+                return;
+            }
+
+            SetLcdBusy("Setting up", 0.8);
+            bool setUp = await Task.Run(() => IPodSetup.PrepareIfNeeded(dev));
+
+            _log.Information("Restored {Device} at {Mount} (set up: {SetUp})", dev.Name, mount, setUp);
+            _allItems.RemoveAll(i => i.Source == $"device:{mount}");
+            PublishDevicePlaylists(dev, Array.Empty<DevicePlaylist>());
+            dev.SetSpaceFrom([]);
+            ApplyFilter();
+            _deviceDetection?.Reidentify(mount);
+            UpdateMainStatus(setUp
+                ? $"Restored {dev.Name}. It is empty and ready to sync."
+                : $"Formatted {dev.Name}, but setting it up failed - see the log.");
+        }
+        catch (Exception ex)
+        {
+            _log.Error(ex, "Restore failed for {Device}", mount);
+            UpdateMainStatus($"Restore failed: {ex.Message}");
+        }
+        finally
+        {
+            EndLcdBusy();
+        }
     }
 
     private void EjectByMount(string mountPath, string? name)

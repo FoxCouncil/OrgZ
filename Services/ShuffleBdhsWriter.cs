@@ -95,7 +95,9 @@ public static class ShuffleBdhsWriter
         WriteMasterLphs(w, tracks.Count);
 
         var sdPath = Path.Combine(iTunesDir, "iTunesSD");
-        AtomicFile.WriteAllBytes(sdPath, w.ToArray(), backup: sdPath + ".orgzbak");
+        // Only a track list worth keeping is backed up: one with tracks in it, on an iPod this library didn't set up.
+        bool hasTracks = File.Exists(sdPath) && (new FileInfo(sdPath).Length < 16 || BitConverter.ToUInt32(File.ReadAllBytes(sdPath), 12) > 0);
+        AtomicFile.WriteAllBytes(sdPath, w.ToArray(), backup: hasTracks && !IPodSetup.IsOwnedByThisLibrary(iTunesDir) ? sdPath + ".orgzbak" : null);
     }
 
     private static void WriteRths(Le w, ShuffleSdTrack t, ulong dbid)

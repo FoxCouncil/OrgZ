@@ -1650,12 +1650,39 @@ public static class IPodTrackImporter
 
         var backup = dbPath + ".orgzbak";
         var hadBackup = File.Exists(backup);
-        AtomicFile.WriteAllBytes(dbPath, outBytes, backup: backup);
+        AtomicFile.WriteAllBytes(dbPath, outBytes, backup: WorthBackingUp(dbPath) ? backup : null);
         if (!hadBackup && File.Exists(backup))
         {
             _log.Information("Backed up original iTunesDB to {Backup}", backup);
         }
         return outBytes;
+    }
+
+    /// <summary>
+    /// Whether the iTunesDB at <paramref name="dbPath"/> is worth a one-time backup before OrgZ first replaces it:
+    /// it holds tracks, and they didn't come from this OrgZ library. An empty database protects nothing, and one
+    /// set up here only ever held what OrgZ put there - backing that up left a copy on the iPod after every erase.
+    /// </summary>
+    internal static bool WorthBackingUp(string dbPath)
+        => DatabaseHasTracks(dbPath) && !IPodSetup.IsOwnedByThisLibrary(Path.GetDirectoryName(dbPath)!);
+
+    /// <summary>Whether the iTunesDB at <paramref name="dbPath"/> holds any tracks. One that can't be read counts as holding them.</summary>
+    internal static bool DatabaseHasTracks(string dbPath)
+    {
+        if (!File.Exists(dbPath))
+        {
+            return false;
+        }
+        try
+        {
+            return Any(ITunesDbChunkTree.Parse(File.ReadAllBytes(dbPath)).Root);
+        }
+        catch
+        {
+            return true;
+        }
+
+        static bool Any(ITunesDbChunk chunk) => chunk.Magic == "mhit" || chunk.Children.Any(Any);
     }
 
     private static string RandomTrackName()
