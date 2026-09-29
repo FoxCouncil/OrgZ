@@ -6,8 +6,8 @@ using OrgZ.ViewModels;
 namespace OrgZ.Tests;
 
 /// <summary>
-/// What the playlist header says about a playlist: whether it is one album (one big cover instead
-/// of the same picture four times) and the year, or span of years, its songs cover.
+/// What the playlist header says about a playlist: whether every song has the same cover (one big
+/// cover instead of the same picture four times) and the year, or span of years, its songs cover.
 /// </summary>
 public class PlaylistHeaderTests
 {
@@ -21,39 +21,49 @@ public class PlaylistHeaderTests
         Year = year,
     };
 
-    // ── one album ──
+    // ── one cover ──
 
     [Fact]
-    public void An_album_playlist_is_one_album()
+    public void Songs_that_all_carry_the_same_cover_show_it_once()
     {
-        Assert.True(MainWindowViewModel.IsOneAlbum(
-        [
-            Track("Simple Things", "Zero 7"),
-            Track("Simple Things", "Zero 7"),
-            Track("simple things", "ZERO 7"),   // tags disagree about case, not about the album
-        ]));
+        Assert.True(MainWindowViewModel.IsOneCover(["AB12", "AB12", "AB12"]));
     }
 
     [Fact]
-    public void A_mixed_playlist_is_not_one_album()
+    public void Different_covers_show_the_grid()
     {
-        Assert.False(MainWindowViewModel.IsOneAlbum([Track("Simple Things", "Zero 7"), Track("Kid A", "Radiohead")]));
+        Assert.False(MainWindowViewModel.IsOneCover(["AB12", "CD34"]));
     }
 
     [Fact]
-    public void The_same_album_title_by_different_artists_is_not_one_album()
+    public void A_song_without_a_cover_shows_the_grid()
     {
-        // "Greatest Hits" belongs to everybody; the artist is what makes it a record.
-        Assert.False(MainWindowViewModel.IsOneAlbum([Track("Greatest Hits", "Queen"), Track("Greatest Hits", "ABBA")]));
+        Assert.False(MainWindowViewModel.IsOneCover(["AB12", null, "AB12"]));
+        Assert.False(MainWindowViewModel.IsOneCover([null, null]));
     }
 
     [Fact]
-    public void A_single_song_or_an_untagged_one_is_not_an_album()
+    public void A_single_song_or_an_empty_playlist_is_not_one_cover()
     {
-        Assert.False(MainWindowViewModel.IsOneAlbum([Track("Simple Things", "Zero 7")]));
-        Assert.False(MainWindowViewModel.IsOneAlbum([]));
-        Assert.False(MainWindowViewModel.IsOneAlbum([Track(null, "Zero 7"), Track(null, "Zero 7")]));
-        Assert.False(MainWindowViewModel.IsOneAlbum([Track("  ", "Zero 7"), Track("  ", "Zero 7")]));
+        Assert.False(MainWindowViewModel.IsOneCover(["AB12"]));
+        Assert.False(MainWindowViewModel.IsOneCover([]));
+    }
+
+    [Fact]
+    public void The_check_stops_at_the_first_cover_that_differs()
+    {
+        // Reading a cover opens the file, so a mixed playlist must not read every song.
+        int read = 0;
+        IEnumerable<string?> Hashes()
+        {
+            foreach (var h in new[] { "AB12", "CD34", "AB12", "AB12" })
+            {
+                read++;
+                yield return h;
+            }
+        }
+        Assert.False(MainWindowViewModel.IsOneCover(Hashes()));
+        Assert.Equal(2, read);
     }
 
     // ── years ──
@@ -90,12 +100,12 @@ public class PlaylistHeaderTests
     {
         // A bitmap can't be made without a rendering stack, so the flags are checked with the
         // cover present or absent rather than with real images.
-        var noArt = new PlaylistHeaderInfo { Name = "P", SourceLabel = "Library", Summary = "", IsSingleAlbum = true };
-        Assert.False(noArt.ShowSingleCover);   // one album, but nothing to show
+        var noArt = new PlaylistHeaderInfo { Name = "P", SourceLabel = "Library", Summary = "", IsOneCover = true };
+        Assert.False(noArt.ShowSingleCover);   // one cover, but nothing to show
         Assert.False(noArt.ShowCoverGrid);
         Assert.False(noArt.HasAnyCover);
 
-        var mixed = new PlaylistHeaderInfo { Name = "P", SourceLabel = "Library", Summary = "", IsSingleAlbum = false };
+        var mixed = new PlaylistHeaderInfo { Name = "P", SourceLabel = "Library", Summary = "", IsOneCover = false };
         Assert.False(mixed.ShowSingleCover);
         Assert.False(mixed.ShowCoverGrid);
     }

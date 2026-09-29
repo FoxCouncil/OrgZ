@@ -27,16 +27,16 @@ public sealed class PlaylistHeaderInfo
     public Bitmap? Cover4 { get; init; }
 
     /// <summary>
-    /// True when every song comes from the same album, so the header shows that album's cover
-    /// full size instead of the same picture repeated four times in a grid.
+    /// True when every song carries the same cover, so the header shows it full size instead of
+    /// the same picture repeated four times in a grid.
     /// </summary>
-    public bool IsSingleAlbum { get; init; }
+    public bool IsOneCover { get; init; }
 
     /// <summary>True when at least one tile has art (drives the mosaic vs. the single-glyph fallback).</summary>
     public bool HasAnyCover => Cover1 is not null || Cover2 is not null || Cover3 is not null || Cover4 is not null;
 
-    /// <summary>Show one big cover: a one-album playlist whose album has art.</summary>
-    public bool ShowSingleCover => IsSingleAlbum && Cover1 is not null;
+    /// <summary>Show one big cover: every song has the same one.</summary>
+    public bool ShowSingleCover => IsOneCover && Cover1 is not null;
 
     /// <summary>Show the four-tile grid: anything else that has at least one cover.</summary>
     public bool ShowCoverGrid => !ShowSingleCover && HasAnyCover;

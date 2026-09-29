@@ -1,6 +1,14 @@
 # Changelog
 
-## v0.17.17 (Current)
+## v0.17.18 (Current)
+
+### Playlists
+
+- A playlist shows one full-size cover whenever all its songs have the same cover,
+  whatever their tags say. An album whose songs credit different artists, like a
+  soundtrack or a remix album, no longer gets the four-tile grid
+
+## v0.17.17
 
 ### iPods
 

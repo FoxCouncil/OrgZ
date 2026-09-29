@@ -22,7 +22,7 @@
                         HorizontalAlignment="Center" VerticalAlignment="Center"
                         Opacity="0.4"
                         IsVisible="{Binding !HasAnyCover}" />
-                <!-- One album: its cover, full size. -->
+                <!-- Every song has the same cover: show it full size. -->
                 <Image Source="{Binding Cover1}" Stretch="UniformToFill"
                        IsVisible="{Binding ShowSingleCover}" />
                 <Grid ColumnDefinitions="*,*" RowDefinitions="*,*"

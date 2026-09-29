@@ -38,8 +38,8 @@ playlists in the same folders, and importing one keeps its folder.
 
 Above the track list: the playlist's cover art, its name, and a line giving the number of
 songs, the year (or the span of years the songs cover), the running time and the size on
-disk. A playlist made up of one album shows that album's cover full size; any other
-playlist shows a tile for each of its first four songs.
+disk. When every song in a playlist has the same cover, that cover is shown full size;
+any other playlist shows a tile for each of its first four songs.
 
 **Play** starts the playlist from the top in its own order; **Shuffle** plays it in a random
 order starting from a random song, and leaves shuffle on, so skipping forward keeps picking

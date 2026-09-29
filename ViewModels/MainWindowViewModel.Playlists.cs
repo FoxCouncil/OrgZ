@@ -2489,15 +2489,15 @@ internal partial class MainWindowViewModel
         parts.Add(FormatHelper.FormatFileSize(totalSize));
         var summary = string.Join(" · ", parts);
 
-        // A playlist of one album shows that album's cover full size; anything else shows a tile
-        // per song - the first four tracks in playlist order, each with its own art or a no-art
-        // placeholder (null). Duplicates in the grid are intentional: two songs from the same
-        // album give two identical tiles. Cells past the song count stay null, so a short
-        // playlist pads with placeholders.
-        bool singleAlbum = IsOneAlbum(tracks);
-        var first4 = singleAlbum ? tracks.Take(1).ToList() : tracks.Take(4).ToList();
-        var covers = await Task.Run(() =>
+        // A playlist whose songs all carry the same picture shows it full size; anything else shows
+        // a tile per song - the first four tracks in playlist order, each with its own art or a
+        // no-art placeholder (null). Duplicates in the grid are intentional: two songs with the
+        // same cover give two identical tiles. Cells past the song count stay null, so a short
+        // playlist pads with placeholders. Only the pictures decide this, never the tags.
+        var (oneCover, covers) = await Task.Run(() =>
         {
+            bool one = IsOneCover(tracks.Select(EmbeddedCoverHash));
+            var first4 = one ? tracks.Take(1).ToList() : tracks.Take(4).ToList();
             var loaded = new List<Bitmap?>(4);
             foreach (var t in first4)
             {
@@ -2519,7 +2519,7 @@ internal partial class MainWindowViewModel
                 }
                 loaded.Add(bmp);   // null → the tile renders the no-art placeholder
             }
-            return loaded;
+            return (one, loaded);
         });
 
         // The user may have switched views while covers decoded - don't clobber the new view.
@@ -2533,7 +2533,7 @@ internal partial class MainWindowViewModel
             Name = name,
             SourceLabel = source,
             Summary = summary,
-            IsSingleAlbum = singleAlbum,
+            IsOneCover = oneCover,
             Cover1 = covers.ElementAtOrDefault(0),
             Cover2 = covers.ElementAtOrDefault(1),
             Cover3 = covers.ElementAtOrDefault(2),
@@ -2542,28 +2542,35 @@ internal partial class MainWindowViewModel
     }
 
     /// <summary>
-    /// True when every song names the same album - and more than one names it, since a single
-    /// song is just a song, not an album. The artist has to agree too: compilations and
-    /// soundtracks reuse album titles like "Greatest Hits" across completely different records.
+    /// True when there are at least two songs and every one carries the same embedded picture.
+    /// Stops at the first song that differs or has none, so a mixed playlist costs one or two
+    /// tag reads, not one per song.
     /// </summary>
-    internal static bool IsOneAlbum(IReadOnlyList<MediaItem> tracks)
+    internal static bool IsOneCover(IEnumerable<string?> coverHashes)
     {
-        if (tracks.Count < 2)
+        string? first = null;
+        int count = 0;
+        foreach (var hash in coverHashes)
         {
-            return false;
+            if (hash is null || (first is not null && hash != first))
+            {
+                return false;
+            }
+            first = hash;
+            count++;
         }
+        return count >= 2;
+    }
 
-        var album = tracks[0].Album;
-        if (string.IsNullOrWhiteSpace(album))
+    /// <summary>SHA-256 of a song's embedded cover, or null when it has none.</summary>
+    private static string? EmbeddedCoverHash(MediaItem track)
+    {
+        if (track.HasAlbumArt != true || string.IsNullOrEmpty(track.FilePath))
         {
-            return false;
+            return null;
         }
-
-        static string Credit(MediaItem t) => (t.Artist ?? string.Empty).Trim();
-        var credit = Credit(tracks[0]);
-
-        return tracks.All(t => string.Equals(t.Album?.Trim(), album.Trim(), StringComparison.OrdinalIgnoreCase)
-                            && string.Equals(Credit(t), credit, StringComparison.OrdinalIgnoreCase));
+        var bytes = ArtworkSource.EmbeddedArt(track.FilePath);
+        return bytes is { Length: > 0 } ? Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes)) : null;
     }
 
     /// <summary>
