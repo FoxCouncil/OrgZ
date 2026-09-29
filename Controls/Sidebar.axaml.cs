@@ -287,13 +287,32 @@ public partial class Sidebar : UserControl
             return;
         }
 
-        if (sb.IsFavorites || !sb.PlaylistId.HasValue)
+        if (sb.IsFavorites)
+        {
+            // Favorites has no rename/delete/export, but it plays like any other list.
+            var favMenu = new Avalonia.Controls.ContextMenu();
+            var favPlay = new Avalonia.Controls.MenuItem { Header = "Play" };
+            favPlay.Click += (_, _) => vm.PlayPlaylist(sb);
+            favMenu.Items.Add(favPlay);
+            treeItem.ContextMenu = favMenu;
+            favMenu.Open(treeItem);
+            e.Handled = true;
+            return;
+        }
+
+        if (!sb.PlaylistId.HasValue)
         {
             e.Handled = true;
             return;
         }
 
         var menu = new Avalonia.Controls.ContextMenu();
+
+        var play = new Avalonia.Controls.MenuItem { Header = "Play" };
+        play.Click += (_, _) => vm.PlayPlaylist(sb);
+        menu.Items.Add(play);
+
+        menu.Items.Add(new Avalonia.Controls.Separator());
 
         var rename = new Avalonia.Controls.MenuItem { Header = "Rename" };
         rename.Click += (_, _) => _ = vm.RenamePlaylist(sb);

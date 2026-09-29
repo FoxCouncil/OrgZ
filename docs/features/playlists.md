@@ -41,8 +41,10 @@ songs, the year (or the span of years the songs cover), the running time and the
 disk. A playlist made up of one album shows that album's cover full size; any other
 playlist shows a tile for each of its first four songs.
 
-**Shuffle** plays the playlist in a random order starting from a random song, and leaves
-shuffle on, so skipping forward keeps picking at random.
+**Play** starts the playlist from the top in its own order; **Shuffle** plays it in a random
+order starting from a random song, and leaves shuffle on, so skipping forward keeps picking
+at random. Play is on the playlist's right-click menu in the sidebar too, so you can start
+one without opening it.
 
 ## Order
 

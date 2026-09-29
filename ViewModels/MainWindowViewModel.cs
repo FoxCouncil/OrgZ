@@ -925,6 +925,60 @@ internal partial class MainWindowViewModel : ObservableObject, IDisposable
     }
 
     /// <summary>
+    /// Plays what is on screen from the top, in its own order - the playlist header's Play button.
+    /// Turns shuffle OFF, so the order you can see is the order you get.
+    /// </summary>
+    [RelayCommand]
+    private void PlayCurrentViewInOrder()
+    {
+        var tracks = FilteredItems.Where(i => i.Kind != MediaKind.Radio).ToList();
+        if (tracks.Count == 0)
+        {
+            return;
+        }
+
+        ShuffleMode = ShuffleMode.Off;
+        StartPlaylistPlayback(tracks, tracks[0], shuffle: false);
+    }
+
+    /// <summary>
+    /// Plays a playlist from the sidebar without having to open it first - the right-click Play.
+    /// The view the queue belongs to is that playlist, so "go to current song" lands there.
+    /// </summary>
+    internal void PlayPlaylist(SidebarItem? item)
+    {
+        if (item is null)
+        {
+            return;
+        }
+
+        var tracks = item.PlaylistId is int id ? GetPlaylistMediaItems(id)
+            : item.IsFavorites ? FavoriteMusicFiles()
+            : [];
+        if (tracks.Count == 0)
+        {
+            UpdateMainStatus($"“{item.Name}” is empty.");
+            return;
+        }
+
+        ShuffleMode = ShuffleMode.Off;
+        StartPlaylistPlayback(tracks, tracks[0], shuffle: false, originViewKey: item.ViewConfigKey);
+    }
+
+    /// <summary>Builds a fresh queue over <paramref name="tracks"/> and starts it at
+    /// <paramref name="start"/>. The one place the header's Play and Shuffle buttons differ is
+    /// which song they start on and whether the queue is shuffled.</summary>
+    private void StartPlaylistPlayback(List<MediaItem> tracks, MediaItem start, bool shuffle, string? originViewKey = null)
+    {
+        EnsurePlaybackReady();
+        _playbackOriginViewKey = originViewKey ?? SelectedSidebarItem?.ViewConfigKey;
+        _playbackContext?.Release();
+        _playbackContext = new PlaybackContext(tracks, start, shuffle, ShuffleByPreference) { RepeatMode = RepeatMode };
+        OnPropertyChanged(nameof(PlaybackContextUpcoming));
+        ExecutePlayMusic(start);
+    }
+
+    /// <summary>
     /// Plays what is on screen in a random order, starting from a random song - the playlist
     /// header's Shuffle button. It turns shuffle ON rather than shuffling once, so skipping
     /// forward keeps picking at random, and the button reads the same as the transport's toggle.
@@ -939,14 +993,7 @@ internal partial class MainWindowViewModel : ObservableObject, IDisposable
         }
 
         ShuffleMode = ShuffleMode.On;
-
-        EnsurePlaybackReady();
-        var start = tracks[Random.Shared.Next(tracks.Count)];
-        _playbackOriginViewKey = SelectedSidebarItem?.ViewConfigKey;
-        _playbackContext?.Release();
-        _playbackContext = new PlaybackContext(tracks, start, shuffle: true, ShuffleByPreference) { RepeatMode = RepeatMode };
-        OnPropertyChanged(nameof(PlaybackContextUpcoming));
-        ExecutePlayMusic(start);
+        StartPlaylistPlayback(tracks, tracks[Random.Shared.Next(tracks.Count)], shuffle: true);
     }
 
     [RelayCommand]
