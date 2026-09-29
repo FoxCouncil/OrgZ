@@ -37,6 +37,11 @@
 				<CheckBox x:Name="PodcastsCheck" Content="Podcasts" />
 				<CheckBox x:Name="AudiobooksCheck" Content="Audiobooks" />
 
+				<Separator Margin="0,2" />
+				<StackPanel Orientation="Horizontal" Spacing="8">
+					<CheckBox x:Name="ConvertAacCheck" Content="Convert to AAC" VerticalAlignment="Center" />
+					<ComboBox x:Name="AacBitRateBox" Width="110" VerticalAlignment="Center" />
+				</StackPanel>
 			</StackPanel>
 		</ScrollViewer>
 	</DockPanel>

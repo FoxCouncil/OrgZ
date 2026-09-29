@@ -26,6 +26,9 @@
 - A sync to a device with no room left now says the device is full and stops, instead of
   reporting a failure for every remaining track. If nothing fits at all it says so before
   transcoding anything
+- **Convert to AAC** in a device's Sync Settings: tracks are converted to 128, 192 or
+  256 kbps AAC on the way over, so an iPod holds several times as much music. Off by
+  default, and a track already at or below the chosen rate is copied rather than re-encoded
 - A playlist just synced to a device no longer appears twice in the sidebar
 
 ## v0.17.16

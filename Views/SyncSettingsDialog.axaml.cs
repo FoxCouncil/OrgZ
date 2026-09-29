@@ -15,6 +15,8 @@ public partial class SyncSettingsDialog : Window
 {
     private readonly List<(int Id, CheckBox Box)> _playlistBoxes = [];
 
+    /// <summary>The rate picked when the conversion is first switched on - iTunes' own default.</summary>
+    internal const int DefaultAacBitRate = 256;
 
     /// <summary>"Music means all of it." Held here rather than read off the checkbox, because the
     /// checkbox also shows a third state that no click of the user's ever sets.</summary>
@@ -99,6 +101,15 @@ public partial class SyncSettingsDialog : Window
 
         FavoritesCheck.Click += (_, _) => RefreshHierarchy();
 
+        // Space over fidelity: convert on the way over so an iPod holds several times as much music.
+        foreach (var rate in SyncPlan.AacBitRates)
+        {
+            AacBitRateBox.Items.Add($"{rate} kbps");
+        }
+        AacBitRateBox.SelectedIndex = Math.Max(0, Array.IndexOf(SyncPlan.AacBitRates, current.ConvertToAacKbps ?? DefaultAacBitRate));
+        ConvertAacCheck.IsChecked = current.ConvertToAacKbps is not null;
+        ConvertAacCheck.Click += (_, _) => RefreshHierarchy();
+
         RefreshHierarchy();
     }
 
@@ -116,6 +127,8 @@ public partial class SyncSettingsDialog : Window
         bool anyMusicPicked = FavoritesCheck.IsChecked == true || _allPlaylists || anyPlaylistPicked;
         EntireLibraryCheck.IsChecked = ParentState(_allMusic, anyMusicPicked);
         MusicDetail.IsVisible = !_allMusic;
+
+        AacBitRateBox.IsEnabled = ConvertAacCheck.IsChecked == true;
     }
 
     private void SyncButton_Click(object? sender, RoutedEventArgs e)
@@ -129,6 +142,7 @@ public partial class SyncSettingsDialog : Window
             Favorites = FavoritesCheck.IsVisible && FavoritesCheck.IsChecked == true,
             AllPlaylists = AllPlaylistsCheck.IsVisible && _allPlaylists,
             PlaylistIds = _playlistBoxes.Where(p => p.Box.IsChecked == true).Select(p => p.Id).ToList(),
+            ConvertToAacKbps = ConvertAacCheck.IsChecked == true ? SyncPlan.AacBitRates[Math.Max(0, AacBitRateBox.SelectedIndex)] : null,
         };
         Close(plan);
     }

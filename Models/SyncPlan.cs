@@ -42,6 +42,16 @@ public sealed class SyncPlan
     public List<int> PlaylistIds { get; set; } = [];
 
     /// <summary>
+    /// Convert tracks to AAC at this many kilobits per second on the way to the device, so an 8 GB iPod holds
+    /// roughly four times as much music. Null (the default) keeps the quality the library has: lossless files
+    /// stay lossless. A track already at or below the chosen rate is copied rather than re-encoded.
+    /// </summary>
+    public int? ConvertToAacKbps { get; set; }
+
+    /// <summary>The bit rates offered, in kilobits per second.</summary>
+    public static readonly int[] AacBitRates = [128, 192, 256];
+
+    /// <summary>
     /// True = auto-sync (mirror): the device is made to MATCH this plan - selected items are added
     /// AND anything on the device that's no longer selected is removed, like iTunes' automatic sync.
     /// False = manually manage: add-only, never removes. False is the safe default and the value old

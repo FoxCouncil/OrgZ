@@ -65,6 +65,12 @@ public abstract class IPodDevice
     /// so the sub-views would only ever be empty and are hidden entirely.</summary>
     public virtual bool HasKindSubViews => true;
 
+    /// <summary>
+    /// Convert tracks to AAC at this many kilobits per second on the way over, from the device's sync plan.
+    /// Null keeps the library's quality. Set by the sync before any track is added.
+    /// </summary>
+    public int? ConvertToAacKbps { get; set; }
+
     /// <summary>Whether <see cref="AddTrackAsync"/> works on this tier at all - the honest "can this
     /// device take songs" gate. Distinct from <see cref="SupportsPlaylists"/>: a playlist synced to a
     /// tracks-only device still delivers its songs, just without the native playlist.</summary>
@@ -165,7 +171,14 @@ public abstract class IPodDevice
 
     // ── factory ──────────────────────────────────────────────────────────────
     /// <summary>Resolves the right device tier for a connected device (its model + checksum).</summary>
-    public static IPodDevice For(ConnectedDevice device) => device.DeviceType switch
+    public static IPodDevice For(ConnectedDevice device)
+    {
+        var tier = Tier(device);
+        tier.ConvertToAacKbps = SyncPlanStore.Load(device)?.ConvertToAacKbps;
+        return tier;
+    }
+
+    private static IPodDevice Tier(ConnectedDevice device) => device.DeviceType switch
     {
         // The Rockbox tier is really the FILESYSTEM tier - plain files + M3U8s, no database - which
         // is exactly what any generic mass-storage player is too.
@@ -358,12 +371,12 @@ public sealed class Nano5gIPod : IPodDevice
     public override Task<MediaItem> AddTrackAsync(MediaItem libraryTrack, string ffmpegPath, Action<string, double>? onProgress = null, CancellationToken ct = default, string? preparedFile = null)
         => Task.Run(async () =>
         {
-            var r = await IPodTrackImporter.ImportAsync(MountPath, libraryTrack.FilePath!, ffmpegPath, Generation, Device.FireWireGuid, onProgress, preparedFile, ct);
+            var r = await IPodTrackImporter.ImportAsync(MountPath, libraryTrack.FilePath!, ffmpegPath, Generation, Device.FireWireGuid, onProgress, preparedFile, ct, ConvertToAacKbps);
             return DeviceItemFromImport(libraryTrack, r);
         }, ct);
 
     public override Task<string?> PrepareTrackAsync(MediaItem libraryTrack, string ffmpegPath, CancellationToken ct = default)
-        => IPodTrackImporter.PrepareCompatibleFileAsync(libraryTrack.FilePath!, ffmpegPath, Generation, ct);
+        => IPodTrackImporter.PrepareCompatibleFileAsync(libraryTrack.FilePath!, ffmpegPath, Generation, ct, ConvertToAacKbps);
 
     public override Task CreatePlaylistAsync(string name, IReadOnlyList<MediaItem> deviceTracks, CancellationToken ct = default)
         => Task.Run(() =>
@@ -543,12 +556,12 @@ public sealed class BinaryIPod : IPodDevice
     public override Task<MediaItem> AddTrackAsync(MediaItem libraryTrack, string ffmpegPath, Action<string, double>? onProgress = null, CancellationToken ct = default, string? preparedFile = null)
         => Task.Run(async () =>
         {
-            var r = await IPodTrackImporter.ImportAsync(MountPath, libraryTrack.FilePath!, ffmpegPath, Generation, Device.FireWireGuid, onProgress, preparedFile, ct);
+            var r = await IPodTrackImporter.ImportAsync(MountPath, libraryTrack.FilePath!, ffmpegPath, Generation, Device.FireWireGuid, onProgress, preparedFile, ct, ConvertToAacKbps);
             return DeviceItemFromImport(libraryTrack, r);
         }, ct);
 
     public override Task<string?> PrepareTrackAsync(MediaItem libraryTrack, string ffmpegPath, CancellationToken ct = default)
-        => IPodTrackImporter.PrepareCompatibleFileAsync(libraryTrack.FilePath!, ffmpegPath, Generation, ct);
+        => IPodTrackImporter.PrepareCompatibleFileAsync(libraryTrack.FilePath!, ffmpegPath, Generation, ct, ConvertToAacKbps);
 
     public override Task CreatePlaylistAsync(string name, IReadOnlyList<MediaItem> deviceTracks, CancellationToken ct = default)
         => Task.Run(() =>
@@ -952,7 +965,7 @@ public sealed class ShuffleIPod : IPodDevice
     private async Task<string> StageIntoMusicAsync(string sourceFile, string ffmpegPath, int sourceSampleRate, int durationMs, Action<string, double>? onProgress, CancellationToken ct)
     {
         Directory.CreateDirectory(MusicDir);
-        if (PlaysNatively(sourceFile))
+        if (PlaysNatively(sourceFile) && !IPodTrackImporter.ShrinksToAac(sourceFile, Path.GetExtension(sourceFile), ConvertToAacKbps))
         {
             var nativeDest = IPodTrackImporter.UniqueTrackPath(MusicDir, Path.GetExtension(sourceFile));
             await IPodTrackImporter.CopyFileWithProgressAsync(sourceFile, nativeDest, onProgress == null ? null : f => onProgress("copy", f), ct);
@@ -964,13 +977,13 @@ public sealed class ShuffleIPod : IPodDevice
         try
         {
             int rate = IPodTrackImporter.TargetSampleRate(sourceSampleRate);
-            if (SupportsAlac)
+            if (SupportsAlac && ConvertToAacKbps is null)
             {
                 await IPodTrackImporter.TranscodeToAlacAsync(ffmpegPath, sourceFile, staged, rate, durationMs, onProgress == null ? null : f => onProgress("transcode", f), ct);
             }
             else
             {
-                await IPodTrackImporter.TranscodeToAacAsync(ffmpegPath, sourceFile, staged, rate, durationMs, onProgress == null ? null : f => onProgress("transcode", f), ct);
+                await IPodTrackImporter.TranscodeToAacAsync(ffmpegPath, sourceFile, staged, rate, durationMs, onProgress == null ? null : f => onProgress("transcode", f), ct, ConvertToAacKbps ?? IPodTrackImporter.DefaultAacKbps);
             }
             CopyTags(sourceFile, staged);
             await IPodTrackImporter.CopyFileWithProgressAsync(staged, dest, onProgress == null ? null : f => onProgress("copy", f), ct);

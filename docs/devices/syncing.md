@@ -42,6 +42,14 @@ after setup a sync is one click.
 - **Sync automatically** - mirror mode: the device is made to match the plan,
   removing what is no longer selected. Off (the default) means add-only.
 
+## Convert to AAC
+
+Tracks go to the device at their library quality, so a lossless library fills an iPod fast.
+Tick **Convert to AAC** in Sync Settings and pick 128, 192 or 256 kbps: each track is
+converted on the way over, roughly four times as much music for the same space. Your library
+files are never touched, and a track already at or below the chosen rate is copied as it is
+rather than re-encoded. Tracks already on the device stay as they are until you erase it.
+
 ## When the device is full
 
 A sync stops as soon as the device runs out of room and tells you how many tracks didn't

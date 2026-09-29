@@ -57,17 +57,52 @@ public static class IPodTrackImporter
     internal static int TargetSampleRate(int sourceSampleRate)
         => sourceSampleRate is > 0 and <= 48000 ? sourceSampleRate : 44100;
 
+    /// <summary>What a Shuffle gets, and what the AAC conversion falls back to when no rate was chosen.</summary>
+    internal const int DefaultAacKbps = 256;
+
+    /// <summary>
+    /// Whether this track is converted to AAC to save room: the plan asked for it, and the file isn't already
+    /// AAC or MP3 at or below that rate. Re-encoding an already-small file only costs quality, so it is copied.
+    /// </summary>
+    internal static bool ShrinksToAac(string sourceFile, string extension, int? aacKbps)
+    {
+        if (aacKbps is not { } target)
+        {
+            return false;
+        }
+        if (!extension.Equals(".mp3", StringComparison.OrdinalIgnoreCase)
+            && !extension.Equals(".m4a", StringComparison.OrdinalIgnoreCase)
+            && !extension.Equals(".aac", StringComparison.OrdinalIgnoreCase))
+        {
+            return true;   // lossless or a format the iPod can't take: converting is the whole point
+        }
+        if (IsAlacFile(sourceFile))
+        {
+            return true;
+        }
+        try
+        {
+            using var f = TagLib.File.Create(sourceFile);
+            return f.Properties.AudioBitrate > target;
+        }
+        catch
+        {
+            return true;
+        }
+    }
+
     /// <summary>
     /// The host-side half of an import: produce the iPod-compatible file for this source, or null
     /// when the source is used as-is. Pure CPU + temp-file work with no device or database access,
     /// so a sync can run several of these in parallel while the single USB writer drains them.
     /// The caller owns the returned temp file (ImportAsync deletes it when handed over).
     /// </summary>
-    public static async Task<string?> PrepareCompatibleFileAsync(string sourceFile, string ffmpegPath, string? generation, CancellationToken ct = default)
+    public static async Task<string?> PrepareCompatibleFileAsync(string sourceFile, string ffmpegPath, string? generation, CancellationToken ct = default, int? aacKbps = null)
     {
         var ext = Path.GetExtension(sourceFile);
-        bool compatible = IsNativelyCompatible(ext);
-        bool supportsAlac = generation is not ("1G" or "2G");
+        bool shrink = ShrinksToAac(sourceFile, ext, aacKbps);
+        bool compatible = IsNativelyCompatible(ext) && !shrink;
+        bool supportsAlac = generation is not ("1G" or "2G") && !shrink;
 
         if (compatible && !supportsAlac
             && (ext.Equals(".m4a", StringComparison.OrdinalIgnoreCase) || ext.Equals(".m4b", StringComparison.OrdinalIgnoreCase))
@@ -100,7 +135,7 @@ public static class IPodTrackImporter
         }
         else
         {
-            await TranscodeToAacAsync(ffmpegPath, sourceFile, produced, TargetSampleRate(srcSampleRate), srcLengthMs, null, ct);
+            await TranscodeToAacAsync(ffmpegPath, sourceFile, produced, TargetSampleRate(srcSampleRate), srcLengthMs, null, ct, aacKbps ?? DefaultAacKbps);
         }
         return produced;
     }
@@ -113,7 +148,8 @@ public static class IPodTrackImporter
         string? fireWireGuid = null,
         Action<string, double>? onProgress = null,   // ("transcode"|"copy", 0..1) - each phase runs its own 0..1
         string? preparedFile = null,                 // a PrepareCompatibleFileAsync product; ownership transfers here
-        CancellationToken ct = default)
+        CancellationToken ct = default,
+        int? aacKbps = null)                         // convert to AAC at this rate rather than keep the source quality
     {
         if (!File.Exists(sourceFile))
         {
@@ -174,14 +210,15 @@ public static class IPodTrackImporter
 
         // --- produce an iPod-compatible file ---
         var ext = Path.GetExtension(sourceFile);
-        bool compatible = IsNativelyCompatible(ext);
-        string targetExt = TargetExtension(ext);
+        bool shrink = ShrinksToAac(sourceFile, ext, aacKbps);
+        bool compatible = IsNativelyCompatible(ext) && !shrink;
+        string targetExt = compatible ? TargetExtension(ext) : ".m4a";
 
         // The FireWire-era iPod 1G/2G never got ALAC - Apple shipped Apple Lossless decode (mid-2004
         // firmware) to dock-connector models only. Same silent-skip failure the Shuffle 2G showed on
         // metal, so those two transcode to AAC 256k instead, and an ALAC-in-.m4a source (which the
         // extension alone can't reveal) counts as incompatible for them.
-        bool supportsAlac = generation is not ("1G" or "2G");
+        bool supportsAlac = generation is not ("1G" or "2G") && !shrink;
         if (compatible && !supportsAlac
             && (ext.Equals(".m4a", StringComparison.OrdinalIgnoreCase) || ext.Equals(".m4b", StringComparison.OrdinalIgnoreCase))
             && IsAlacFile(sourceFile))
@@ -219,7 +256,7 @@ public static class IPodTrackImporter
             }
             else
             {
-                await TranscodeToAacAsync(ffmpegPath, sourceFile, producedFile, targetSampleRate, srcLengthMs, report == null ? null : f => report("transcode", f), ct);
+                await TranscodeToAacAsync(ffmpegPath, sourceFile, producedFile, targetSampleRate, srcLengthMs, report == null ? null : f => report("transcode", f), ct, aacKbps ?? DefaultAacKbps);
             }
         }
 
@@ -1501,7 +1538,7 @@ public static class IPodTrackImporter
 
     /// <summary>AAC 256 kbps in an .m4a wrapper - the lossy fallback for the devices that can't
     /// decode ALAC (iPod 1G/2G, Shuffle 1G/2G). Everything else gets <see cref="TranscodeToAlacAsync"/>.</summary>
-    internal static async Task TranscodeToAacAsync(string ffmpegPath, string input, string output, int sampleRate, int durationMs, Action<double>? onProgress, CancellationToken ct)
+    internal static async Task TranscodeToAacAsync(string ffmpegPath, string input, string output, int sampleRate, int durationMs, Action<double>? onProgress, CancellationToken ct, int kbps = DefaultAacKbps)
     {
         var psi = new ProcessStartInfo(ffmpegPath)
         {
@@ -1518,7 +1555,7 @@ public static class IPodTrackImporter
         psi.ArgumentList.Add("-c:a");
         psi.ArgumentList.Add("aac");
         psi.ArgumentList.Add("-b:a");
-        psi.ArgumentList.Add("256k");
+        psi.ArgumentList.Add(kbps + "k");
         // Vintage fixed-function decoders (Shuffle 2G's SigmaTel-era SoC) choke on encoder features
         // Apple's own AAC encoder never emits - disable PNS and intensity stereo so the stream looks
         // like what the firmware grew up on.
@@ -1535,7 +1572,7 @@ public static class IPodTrackImporter
         psi.ArgumentList.Add("-movflags");
         psi.ArgumentList.Add("+faststart");
 
-        _log.Information("Transcoding to AAC: {Input} -> {Output}", input, output);
+        _log.Information("Transcoding to AAC at {Kbps} kbps: {Input} -> {Output}", kbps, input, output);
         await RunFfmpegAsync(psi, output, durationMs, onProgress, ct);
     }
 
