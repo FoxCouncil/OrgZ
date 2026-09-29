@@ -1588,6 +1588,23 @@ public static class IPodTrackImporter
         }
     }
 
+    private const int ErrorDiskFull = unchecked((int)0x80070070);
+    private const int ErrorHandleDiskFull = unchecked((int)0x80070027);
+    private const int PosixEnospc = 28;
+
+    /// <summary>Whether <paramref name="ex"/> (or anything it wraps) is the device running out of room.</summary>
+    public static bool IsDeviceFull(Exception? ex)
+    {
+        for (; ex is not null; ex = ex.InnerException)
+        {
+            if (ex is IOException && (ex.HResult == ErrorDiskFull || ex.HResult == ErrorHandleDiskFull || ex.HResult == PosixEnospc))
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
     /// <summary>Chunked file copy with byte-accurate progress - the device write is the slow phase on
     /// USB-1.1-era iPods, and File.Copy gives no feedback at all. A cancelled copy deletes its torn
     /// destination before rethrowing: no half-files left on the device.</summary>
@@ -1611,8 +1628,9 @@ public static class IPodTrackImporter
                 }
             }
         }
-        catch (OperationCanceledException)
+        catch (Exception ex) when (ex is OperationCanceledException || IsDeviceFull(ex))
         {
+            // Cancelled, or the device ran out of room mid-copy: neither leaves a torn file behind.
             try { File.Delete(dest); } catch { /* best effort - the stream is closed by now */ }
             throw;
         }

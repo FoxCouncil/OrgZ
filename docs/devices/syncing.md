@@ -42,6 +42,12 @@ after setup a sync is one click.
 - **Sync automatically** - mirror mode: the device is made to match the plan,
   removing what is no longer selected. Off (the default) means add-only.
 
+## When the device is full
+
+A sync stops as soon as the device runs out of room and tells you how many tracks didn't
+fit; what already copied stays, and nothing half-copied is left behind. Free space by
+removing tracks from the device, or erase it, then sync again.
+
 ## Syncing a playlist to a device
 
 Right-click one of your library playlists and choose **Sync**, then the device.

@@ -21,6 +21,12 @@
 - A Shuffle OrgZ sets up gets the same empty library iTunes writes, instead of a
   smaller one of OrgZ's own with no playlists section
 
+### Devices
+
+- A sync to a device with no room left now says the device is full and stops, instead of
+  reporting a failure for every remaining track. If nothing fits at all it says so before
+  transcoding anything
+
 ## v0.17.16
 
 ### iPods

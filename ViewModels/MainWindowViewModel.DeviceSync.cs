@@ -152,7 +152,17 @@ internal partial class MainWindowViewModel
             }
         }
 
+        // Nothing fits at all: say so before spending minutes transcoding tracks that can't land.
+        var toAdd = tracks.Where(NeedsAdd).ToList();
+        if (toAdd.Count > 0 && SmallestSize(toAdd) is { } smallest && FreeSpaceOn(device.MountPath) is { } free && free < smallest)
+        {
+            _log.Warning("Sync to {Device} skipped: {Free} bytes free, smallest track is {Smallest}", device.MountPath, free, smallest);
+            UpdateMainStatus($"{device.Name} is full — free some room on it and sync again.");
+            return;
+        }
+
         BeginLcdBusy($"Syncing to {device.Name}");
+        int didntFit = 0;
         try
         {
             for (int i = 0; i < tracks.Count; i++)
@@ -187,6 +197,13 @@ internal partial class MainWindowViewModel
                 {
                     throw;   // cancellation stops the gesture - never counts as a per-track failure
                 }
+                catch (Exception ex) when (Services.IPodTrackImporter.IsDeviceFull(ex))
+                {
+                    // No later track will fit either, so stop here rather than failing once per track.
+                    didntFit = tracks.Count - i;
+                    _log.Warning("Sync to {Device} stopped: the device is full ({Added} added, {Left} left over)", device.MountPath, added, didntFit);
+                    break;
+                }
                 catch (Exception ex)
                 {
                     _log.Warning(ex, "Sync: failed to add {Track} to {Device}", t.FilePath, device.MountPath);
@@ -196,7 +213,9 @@ internal partial class MainWindowViewModel
 
             if (playlistItems.Count == 0)
             {
-                UpdateMainStatus($"Couldn't sync any tracks to {device.Name}.");
+                UpdateMainStatus(didntFit > 0
+                    ? $"{device.Name} is full — nothing fits. Free some room on it and sync again."
+                    : $"Couldn't sync any tracks to {device.Name}.");
                 return;
             }
 
@@ -217,6 +236,11 @@ internal partial class MainWindowViewModel
             ApplyFilter();
 
             _log.Information("Synced playlist {Name} to {Device}: matched={Matched} added={Added} failed={Failed} total={Total} nativePlaylist={Native}", label, device.MountPath, matched, added, failed, playlistItems.Count, name is not null && ipod.SupportsPlaylists);
+            if (didntFit > 0)
+            {
+                UpdateMainStatus($"{device.Name} is full — {added} track(s) added, {didntFit} didn't fit.");
+                return;
+            }
             UpdateMainStatus(name is null
                 ? $"Synced your library to {device.Name} — {playlistItems.Count} track(s), {added} new."
                 : ipod.SupportsPlaylists
@@ -674,6 +698,38 @@ internal partial class MainWindowViewModel
         _log.Warning("Entire-library sync to {Device} skipped: needs ~{Needed} bytes, {Free} free", dev.MountPath, needed, dev.FreeSpace);
         UpdateMainStatus($"Your library needs ~{needSize:0.#} {needUnit} but {dev.Name} only has {dev.FreeSpaceLabel} free — entire-library sync skipped.");
         return false;
+    }
+
+    /// <summary>The size of the smallest track's file, or null when none can be measured.</summary>
+    private static long? SmallestSize(IEnumerable<MediaItem> tracks)
+    {
+        long? smallest = null;
+        foreach (var t in tracks)
+        {
+            try
+            {
+                var length = new FileInfo(t.FilePath!).Length;
+                smallest = smallest is { } s ? Math.Min(s, length) : length;
+            }
+            catch
+            {
+                // unreadable: the sync's own per-track handling reports it
+            }
+        }
+        return smallest;
+    }
+
+    /// <summary>Free bytes on the device right now, or null when the drive can't be asked.</summary>
+    private static long? FreeSpaceOn(string mountPath)
+    {
+        try
+        {
+            return new DriveInfo(mountPath).AvailableFreeSpace;
+        }
+        catch
+        {
+            return null;
+        }
     }
 
     internal static List<MediaItem> MirrorRemovals(IEnumerable<MediaItem> deviceTracks, DeviceTrackIdentity.KeepSet keep)
