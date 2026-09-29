@@ -11,6 +11,9 @@ public class PlaylistImportResult
     /// <summary>Virtual sidebar folder from an <c>#ORGZ-FOLDER:</c> directive; empty = root.</summary>
     public string Folder { get; init; } = string.Empty;
 
+    /// <summary>Year from an <c>#ORGZ-YEAR:</c> directive; null when the file states none.</summary>
+    public int? Year { get; init; }
+
     public List<string> TrackPaths { get; init; } = [];
 }
 
@@ -33,6 +36,7 @@ public static class PlaylistImporter
         var dir = Path.GetDirectoryName(filePath) ?? ".";
         var name = Path.GetFileNameWithoutExtension(filePath);
         var folder = string.Empty;
+        int? year = null;
         var paths = new List<string>();
 
         foreach (var line in File.ReadLines(filePath))
@@ -56,6 +60,12 @@ public static class PlaylistImporter
                 continue;
             }
 
+            if (trimmed.StartsWith(PlaylistExporter.YearDirective, StringComparison.OrdinalIgnoreCase))
+            {
+                year = PlaylistExporter.ParseYear(trimmed[PlaylistExporter.YearDirective.Length..]);
+                continue;
+            }
+
             if (trimmed.StartsWith('#'))
             {
                 continue;
@@ -69,7 +79,7 @@ public static class PlaylistImporter
             paths.Add(resolved);
         }
 
-        return new PlaylistImportResult { Name = name, Folder = folder, TrackPaths = paths };
+        return new PlaylistImportResult { Name = name, Folder = folder, Year = year, TrackPaths = paths };
     }
 
     // Playlists are portable - treat Windows drive-letter and UNC paths as absolute on any

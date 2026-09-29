@@ -410,11 +410,17 @@ internal partial class MainWindowViewModel
                         MediaCache.SetPlaylistFolder(existing.Id, folder);
                     }
 
+                    // So is its #ORGZ-YEAR - including a year taken out of the file by hand.
+                    if (existing.Year != result.Year)
+                    {
+                        MediaCache.SetPlaylistYear(existing.Id, result.Year);
+                    }
+
                     known.Remove(file);
                 }
                 else
                 {
-                    var id = MediaCache.CreatePlaylist(name, "M3U8", file, folder);
+                    var id = MediaCache.CreatePlaylist(name, "M3U8", file, folder, result.Year);
                     MediaCache.ReplacePlaylistTracks(id, mediaIds);
                 }
 

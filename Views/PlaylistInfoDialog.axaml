@@ -1,0 +1,52 @@
+<Window xmlns="https://github.com/avaloniaui"
+		xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+		x:Class="OrgZ.Views.PlaylistInfoDialog"
+		x:CompileBindings="False"
+		Title="Playlist Info"
+		MinWidth="460" MinHeight="200"
+		SizeToContent="WidthAndHeight"
+		CanResize="True"
+		WindowStartupLocation="CenterOwner"
+		Classes="orgzDialog">
+	<DockPanel Margin="16">
+		<StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8" Margin="0,12,0,0">
+			<Button x:Name="OkButton" Content="OK" Width="70" Click="OkButton_Click" IsDefault="True" />
+			<Button Content="Cancel" Width="70" Click="CancelButton_Click" IsCancel="True" />
+		</StackPanel>
+
+		<Grid ColumnDefinitions="Auto,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto" RowSpacing="6" ColumnSpacing="12">
+			<TextBlock Grid.Row="0" Text="Name:" VerticalAlignment="Center" Opacity="0.6" />
+			<TextBox Grid.Row="0" Grid.Column="1" x:Name="NameBox" IsReadOnly="True" />
+
+			<TextBlock Grid.Row="1" Text="Folder:" VerticalAlignment="Center" Opacity="0.6" />
+			<TextBox Grid.Row="1" Grid.Column="1" x:Name="FolderBox" />
+
+			<TextBlock Grid.Row="2" Text="Year:" VerticalAlignment="Center" Opacity="0.6" />
+			<TextBox Grid.Row="2" Grid.Column="1" x:Name="YearBox" MaxLength="10" Width="110" HorizontalAlignment="Left" />
+
+			<TextBlock Grid.Row="3" Text="Description:" VerticalAlignment="Top" Margin="0,6,0,0" Opacity="0.6" />
+			<TextBox Grid.Row="3" Grid.Column="1" x:Name="DescriptionBox" IsReadOnly="True" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="60" />
+
+			<TextBlock Grid.Row="4" Text="Songs:" VerticalAlignment="Center" Opacity="0.6" />
+			<TextBox Grid.Row="4" Grid.Column="1" x:Name="SongsBox" IsReadOnly="True" />
+
+			<TextBlock Grid.Row="5" Text="Time:" VerticalAlignment="Center" Opacity="0.6" />
+			<TextBox Grid.Row="5" Grid.Column="1" x:Name="TimeBox" IsReadOnly="True" />
+
+			<TextBlock Grid.Row="6" Text="Size:" VerticalAlignment="Center" Opacity="0.6" />
+			<TextBox Grid.Row="6" Grid.Column="1" x:Name="SizeBox" IsReadOnly="True" />
+
+			<TextBlock Grid.Row="7" Text="Source:" VerticalAlignment="Center" Opacity="0.6" />
+			<TextBox Grid.Row="7" Grid.Column="1" x:Name="SourceBox" IsReadOnly="True" />
+
+			<TextBlock Grid.Row="8" Text="File:" VerticalAlignment="Center" Opacity="0.6" />
+			<TextBox Grid.Row="8" Grid.Column="1" x:Name="FileBox" IsReadOnly="True" />
+
+			<TextBlock Grid.Row="9" Text="Created:" VerticalAlignment="Center" Opacity="0.6" />
+			<TextBox Grid.Row="9" Grid.Column="1" x:Name="CreatedBox" IsReadOnly="True" />
+
+			<TextBlock Grid.Row="10" Text="Modified:" VerticalAlignment="Center" Opacity="0.6" />
+			<TextBox Grid.Row="10" Grid.Column="1" x:Name="ModifiedBox" IsReadOnly="True" />
+		</Grid>
+	</DockPanel>
+</Window>

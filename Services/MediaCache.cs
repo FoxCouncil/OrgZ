@@ -304,6 +304,8 @@ public static class MediaCache
             "SourcePath TEXT NOT NULL DEFAULT ''",
             // Virtual sidebar folder ("A" or "A/B"); the .m3u8 itself stays flat in the music root.
             "Folder TEXT NOT NULL DEFAULT ''",
+            // Stated year from the file's #ORGZ-YEAR directive; NULL when it has none.
+            "Year INTEGER",
         };
 
         AddMissingColumns(connection, "Playlists", columns);
@@ -1099,16 +1101,17 @@ public static class MediaCache
 
     #region Playlists
 
-    public static int CreatePlaylist(string name, string source = "Library", string sourcePath = "", string folder = "")
+    public static int CreatePlaylist(string name, string source = "Library", string sourcePath = "", string folder = "", int? year = null)
     {
         using var connection = new SqliteConnection(ConnectionString);
         connection.Open();
 
         using var cmd = connection.CreateCommand();
         var now = DateTime.UtcNow.ToString("o");
-        cmd.CommandText = "INSERT INTO Playlists (Name, Source, SourcePath, Folder, CreatedAt, UpdatedAt) VALUES (@name, @source, @path, @folder, @now, @now); SELECT last_insert_rowid();";
+        cmd.CommandText = "INSERT INTO Playlists (Name, Source, SourcePath, Folder, Year, CreatedAt, UpdatedAt) VALUES (@name, @source, @path, @folder, @year, @now, @now); SELECT last_insert_rowid();";
         cmd.Parameters.AddWithValue("@name", name);
         cmd.Parameters.AddWithValue("@folder", folder ?? string.Empty);
+        cmd.Parameters.AddWithValue("@year", year is { } y ? y : DBNull.Value);
         cmd.Parameters.AddWithValue("@source", string.IsNullOrWhiteSpace(source) ? "Library" : source);
         cmd.Parameters.AddWithValue("@path", sourcePath ?? string.Empty);
         cmd.Parameters.AddWithValue("@now", now);
@@ -1197,6 +1200,20 @@ public static class MediaCache
         cmd.ExecuteNonQuery();
     }
 
+    /// <summary>Sets or clears (null) a playlist's stated year.</summary>
+    public static void SetPlaylistYear(int id, int? year)
+    {
+        using var connection = new SqliteConnection(ConnectionString);
+        connection.Open();
+
+        using var cmd = connection.CreateCommand();
+        cmd.CommandText = "UPDATE Playlists SET Year = @year, UpdatedAt = @now WHERE Id = @id";
+        cmd.Parameters.AddWithValue("@id", id);
+        cmd.Parameters.AddWithValue("@year", year is { } y ? y : DBNull.Value);
+        cmd.Parameters.AddWithValue("@now", DateTime.UtcNow.ToString("o"));
+        cmd.ExecuteNonQuery();
+    }
+
     /// <summary>Returns a playlist's <c>Source</c> ("Library", "M3U8", ...), or "Library" if unknown.</summary>
     public static string GetPlaylistSource(int id)
     {
@@ -1246,7 +1263,7 @@ public static class MediaCache
         connection.Open();
 
         using var cmd = connection.CreateCommand();
-        cmd.CommandText = "SELECT Id, Name, Source, CreatedAt, UpdatedAt, SourcePath, Folder FROM Playlists ORDER BY Name";
+        cmd.CommandText = "SELECT Id, Name, Source, CreatedAt, UpdatedAt, SourcePath, Folder, Year FROM Playlists ORDER BY Name";
 
         var playlists = new List<Playlist>();
         using var reader = cmd.ExecuteReader();
@@ -1261,6 +1278,7 @@ public static class MediaCache
                 UpdatedAt = DateTime.Parse(reader.GetString(4), null, System.Globalization.DateTimeStyles.RoundtripKind),
                 SourcePath = reader.IsDBNull(5) ? string.Empty : reader.GetString(5),
                 Folder = reader.IsDBNull(6) ? string.Empty : reader.GetString(6),
+                Year = reader.IsDBNull(7) ? null : reader.GetInt32(7),
             });
         }
 

@@ -230,7 +230,7 @@ public static class ShareDiscovery
     /// order, and the server's playlist type ("favorites" for the synthetic Favorites,
     /// "playlist" otherwise - which is also the fallback for older servers).
     /// </summary>
-    public sealed record SharePlaylist(string Name, List<string> TrackIds, string Type = "playlist", string Folder = "")
+    public sealed record SharePlaylist(string Name, List<string> TrackIds, string Type = "playlist", string Folder = "", int? Year = null)
     {
         public bool IsFavorites => Type == "favorites";
     }
@@ -283,7 +283,9 @@ public static class ShareDiscovery
                 var type = playlist.TryGetProperty("type", out var t) && t.ValueKind == JsonValueKind.String ? t.GetString()! : "playlist";
                 // Older servers send no folder; the playlist simply sits at the share's root.
                 var folder = playlist.TryGetProperty("folder", out var f) && f.ValueKind == JsonValueKind.String ? PlaylistFolderSync.NormalizeFolder(f.GetString()) : string.Empty;
-                result.Add(new SharePlaylist(name, trackIds, type, folder));
+                // Older servers send no year; the playlist simply has none.
+                int? year = playlist.TryGetProperty("year", out var y) && y.ValueKind == JsonValueKind.Number && y.TryGetInt32(out var yv) && yv > 0 ? yv : null;
+                result.Add(new SharePlaylist(name, trackIds, type, folder, year));
             }
         }
         catch (JsonException ex)

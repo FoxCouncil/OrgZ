@@ -35,6 +35,30 @@ files stay put.
 Folders travel with [library sharing](sharing.md): another copy of OrgZ sees your
 playlists in the same folders, and importing one keeps its folder.
 
+## Year and sorting
+
+A playlist can have a year - for a playlist of one album, the album's year. It is stated,
+not worked out from the songs, because a mix has no single year. The year lives in the
+playlist's own file as an `#ORGZ-YEAR:` line, next to `#ORGZ-FOLDER:`:
+
+```
+#EXTM3U
+#PLAYLIST:Kylie Minogue - Kylie
+#ORGZ-FOLDER:New Albums
+#ORGZ-YEAR:1988
+```
+
+A full date such as `1988-07-04` counts as its year. Other players skip the line, and OrgZ
+keeps it when it rewrites the file after a reorder, a rename or a folder move.
+
+Right-click a playlist and choose **Get Info** to see its details. The folder and the year
+can be changed there; saving writes them into the file.
+
+Right-click in the Playlists section (or on a folder) and choose **Sort by Name** or
+**Sort by Year**. By year, the oldest comes first, playlists with no year go last, and
+playlists from the same year are ordered by name. Folders stay above playlists either way,
+and OrgZ remembers the choice. The year also travels with library sharing.
+
 ## The header
 
 Above the track list: the playlist's cover art, its name, and a line giving the number of

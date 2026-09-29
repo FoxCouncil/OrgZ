@@ -1,6 +1,17 @@
 # Changelog
 
-## v0.17.19 (Current)
+## v0.17.20 (Current)
+
+### Playlists
+
+- A playlist can have a year, stated in its file as an `#ORGZ-YEAR:` line. OrgZ reads it,
+  keeps it through reorders, renames and folder moves, and shares it with other copies of OrgZ
+- **Get Info** on a playlist: its name, folder, year, songs, time, size and file. The folder
+  and the year can be changed there
+- **Sort by Name** or **Sort by Year** on the Playlists right-click menu. By year, playlists
+  with no year go last and ties are ordered by name
+
+## v0.17.19
 
 ### Playlists
 

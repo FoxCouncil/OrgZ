@@ -35,6 +35,34 @@ internal partial class MainWindowViewModel
     /// are stored.</summary>
     private const string CollapsedPlaylistFoldersKey = "OrgZ.Playlists.CollapsedFolders";
 
+    /// <summary>How the sidebar orders playlists: "Name" (the default) or "Year".</summary>
+    private const string PlaylistSortKey = "OrgZ.Playlists.SortBy";
+
+    /// <summary>True when the sidebar lists playlists by year instead of by name.</summary>
+    internal bool PlaylistsSortedByYear => string.Equals(Settings.Get<string>(PlaylistSortKey, "Name"), "Year", StringComparison.Ordinal);
+
+    /// <summary>Switches the sidebar between name and year order, and remembers the choice.</summary>
+    internal void SetPlaylistSort(bool byYear)
+    {
+        if (byYear == PlaylistsSortedByYear)
+        {
+            return;
+        }
+        Settings.Set(PlaylistSortKey, byYear ? "Year" : "Name");
+        Settings.SaveDeferred();
+        LoadPlaylistSidebarItems();
+    }
+
+    /// <summary>
+    /// Playlists in sidebar order. By name: as given, which is the library's name order. By year:
+    /// oldest first, playlists without a year after all the ones with one, and ties by name.
+    /// Folders are placed separately and always come first at each level.
+    /// </summary>
+    internal static List<Playlist> OrderPlaylists(IEnumerable<Playlist> playlists, bool byYear)
+        => byYear
+            ? playlists.OrderBy(p => p.Year is null).ThenBy(p => p.Year).ThenBy(p => p.Name, StringComparer.Ordinal).ToList()
+            : playlists.ToList();
+
     private void LoadPlaylistSidebarItems()
     {
         // Rebuild after Favorites (index 0): the folders are derived state, so patching the
@@ -44,7 +72,7 @@ internal partial class MainWindowViewModel
             PlaylistItems.RemoveAt(PlaylistItems.Count - 1);
         }
 
-        var playlists = MediaCache.LoadAllPlaylists();
+        var playlists = OrderPlaylists(MediaCache.LoadAllPlaylists(), PlaylistsSortedByYear);
 
         // Every folder anything references, saved empties included. SortedSet gives "A" before
         // "A/B" before "B", which is exactly creation order for nested nodes.
@@ -300,6 +328,63 @@ internal partial class MainWindowViewModel
         }
 
         RewritePlaylistFolderPaths(folderNode.FolderPath, null);
+    }
+
+    /// <summary>
+    /// Get Info for a playlist. Folder and Year are what its file carries, so they are the ones that
+    /// can be changed here; saving writes the file.
+    /// </summary>
+    internal async Task ShowPlaylistInfo(SidebarItem? item)
+    {
+        if (item?.PlaylistId is not int id)
+        {
+            return;
+        }
+
+        var playlist = MediaCache.LoadAllPlaylists().FirstOrDefault(p => p.Id == id);
+        if (playlist is null)
+        {
+            return;
+        }
+
+        var tracks = GetPlaylistMediaItems(id);
+        var info = new Views.PlaylistInfoDialog.Info(
+            Name: playlist.Name,
+            Folder: PlaylistFolderSync.NormalizeFolder(playlist.Folder),
+            Year: playlist.Year,
+            Songs: $"{tracks.Count:N0}",
+            Time: FormatPlaylistDuration(TimeSpan.FromTicks(tracks.Sum(t => t.Duration?.Ticks ?? 0))),
+            Size: FormatHelper.FormatFileSize(tracks.Sum(t => t.FileSize ?? 0)),
+            Source: playlist.Source,
+            File: playlist.SourcePath,
+            Created: playlist.CreatedAt.ToLocalTime().ToString("yyyy-MM-dd HH:mm", System.Globalization.CultureInfo.InvariantCulture),
+            Modified: playlist.UpdatedAt.ToLocalTime().ToString("yyyy-MM-dd HH:mm", System.Globalization.CultureInfo.InvariantCulture));
+
+        var edit = await new Views.PlaylistInfoDialog(info).ShowDialog<Views.PlaylistInfoEdit?>(_window);
+        if (edit is null)
+        {
+            return;
+        }
+
+        bool changed = false;
+        if (!string.Equals(edit.Folder, info.Folder, StringComparison.Ordinal))
+        {
+            MediaCache.SetPlaylistFolder(id, edit.Folder);
+            changed = true;
+        }
+        if (edit.Year != playlist.Year)
+        {
+            MediaCache.SetPlaylistYear(id, edit.Year);
+            changed = true;
+        }
+        if (!changed)
+        {
+            return;
+        }
+
+        ExportPlaylistFile(id);
+        LoadPlaylistSidebarItems();
+        PlaylistsChanged?.Invoke();
     }
 
     internal void MovePlaylistToFolder(SidebarItem? playlistItem, string? folder)
@@ -640,7 +725,9 @@ internal partial class MainWindowViewModel
                 ? PlaylistFolderSync.PathFor(App.FolderPath, playlist.Name)
                 : playlist.SourcePath;
 
-            PlaylistFolderSync.WriteTo(target, App.FolderPath, playlist.Name, tracks, playlist.Folder);
+            // Everything the file carries goes back into it: a rewrite that dropped a directive would
+            // lose it on the next reorder, rename or folder move.
+            PlaylistFolderSync.WriteTo(target, App.FolderPath, playlist.Name, tracks, playlist.Folder, playlist.Year);
 
             // Claim the file, or the next scan discovers it as a playlist OrgZ has never seen
             // and adds a second row for it.
@@ -1399,7 +1486,7 @@ internal partial class MainWindowViewModel
 
         var imported = await ImportShareTracksToLibraryAsync(tracks);
 
-        var playlistId = MediaCache.CreatePlaylist(playlist.Name, "Share", folder: playlist.Folder);
+        var playlistId = MediaCache.CreatePlaylist(playlist.Name, "Share", folder: playlist.Folder, year: playlist.Year);
         foreach (var shareId in playlist.TrackIds)
         {
             if (imported.TryGetValue(shareId, out var localId))

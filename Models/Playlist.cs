@@ -28,6 +28,12 @@ public partial class Playlist : ObservableObject
     /// </summary>
     public string Folder { get; set; } = string.Empty;
 
+    /// <summary>
+    /// The playlist's year - for a one-album playlist, the album's. Null when none is stated.
+    /// Carried in the file as an <c>#ORGZ-YEAR:</c> directive, never worked out from the tracks.
+    /// </summary>
+    public int? Year { get; set; }
+
     public DateTime CreatedAt { get; init; } = DateTime.UtcNow;
 
     public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;

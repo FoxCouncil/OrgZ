@@ -235,6 +235,23 @@ public partial class Sidebar : UserControl
         menu.Items.Add(newFolder);
     }
 
+    /// <summary>"Sort by Name" / "Sort by Year" - how the playlists are ordered.</summary>
+    private static void AddSortMenuItems(Avalonia.Controls.ContextMenu menu, MainWindowViewModel vm)
+    {
+        // How the playlists are ordered - a choice about the whole list, so it sits with the
+        // other whole-list verbs rather than on each playlist.
+        menu.Items.Add(new Avalonia.Controls.Separator());
+        bool byYear = vm.PlaylistsSortedByYear;
+
+        var byName = new Avalonia.Controls.MenuItem { Header = "Sort by Name", ToggleType = MenuItemToggleType.Radio, GroupName = "PlaylistSort", IsChecked = !byYear };
+        byName.Click += (_, _) => vm.SetPlaylistSort(false);
+        menu.Items.Add(byName);
+
+        var byYearItem = new Avalonia.Controls.MenuItem { Header = "Sort by Year", ToggleType = MenuItemToggleType.Radio, GroupName = "PlaylistSort", IsChecked = byYear };
+        byYearItem.Click += (_, _) => vm.SetPlaylistSort(true);
+        menu.Items.Add(byYearItem);
+    }
+
     private void PlaylistEmptyArea_ContextRequested(object? sender, Avalonia.Input.ContextRequestedEventArgs e)
     {
         if (DataContext is not MainWindowViewModel vm)
@@ -244,6 +261,7 @@ public partial class Sidebar : UserControl
 
         var menu = new Avalonia.Controls.ContextMenu();
         AddCreateMenuItems(menu, vm, null);
+        AddSortMenuItems(menu, vm);
         menu.Open(PlaylistEmptyArea);
         e.Handled = true;
     }
@@ -262,6 +280,7 @@ public partial class Sidebar : UserControl
         {
             var background = new Avalonia.Controls.ContextMenu();
             AddCreateMenuItems(background, vm, null);
+            AddSortMenuItems(background, vm);
             background.Open(PlaylistTreeView);
             e.Handled = true;
             return;
@@ -280,6 +299,7 @@ public partial class Sidebar : UserControl
             var deleteFolder = new Avalonia.Controls.MenuItem { Header = "Delete Folder" };
             deleteFolder.Click += (_, _) => vm.DeletePlaylistFolder(sb);
             folderMenu.Items.Add(deleteFolder);
+            AddSortMenuItems(folderMenu, vm);
 
             treeItem.ContextMenu = folderMenu;
             folderMenu.Open(treeItem);
@@ -313,6 +333,10 @@ public partial class Sidebar : UserControl
         menu.Items.Add(play);
 
         menu.Items.Add(new Avalonia.Controls.Separator());
+
+        var getInfo = new Avalonia.Controls.MenuItem { Header = "Get Info" };
+        getInfo.Click += (_, _) => _ = vm.ShowPlaylistInfo(sb);
+        menu.Items.Add(getInfo);
 
         var rename = new Avalonia.Controls.MenuItem { Header = "Rename" };
         rename.Click += (_, _) => _ = vm.RenamePlaylist(sb);

@@ -99,14 +99,14 @@ public static class PlaylistFolderSync
     public static string PathFor(string musicRoot, string playlistName) =>
         Path.Combine(musicRoot, SanitizeFileName(playlistName) + Extension);
 
-    public static void Write(string musicRoot, string playlistName, IReadOnlyList<MediaItem> tracks, string? folder = null) =>
-        WriteTo(PathFor(musicRoot, playlistName), musicRoot, playlistName, tracks, folder);
+    public static void Write(string musicRoot, string playlistName, IReadOnlyList<MediaItem> tracks, string? folder = null, int? year = null) =>
+        WriteTo(PathFor(musicRoot, playlistName), musicRoot, playlistName, tracks, folder, year);
 
     /// <summary>
     /// Writes to an explicit path, so a discovered playlist is rewritten where it was found
     /// rather than duplicated into the root.
     /// </summary>
-    public static void WriteTo(string filePath, string musicRoot, string playlistName, IReadOnlyList<MediaItem> tracks, string? folder = null)
+    public static void WriteTo(string filePath, string musicRoot, string playlistName, IReadOnlyList<MediaItem> tracks, string? folder = null, int? year = null)
     {
         if (string.IsNullOrEmpty(filePath) || string.IsNullOrEmpty(musicRoot) || !Directory.Exists(musicRoot))
         {
@@ -121,7 +121,7 @@ public static class PlaylistFolderSync
 
         var temp = filePath + TempExtension;
 
-        PlaylistExporter.ExportM3U8(temp, playlistName, tracks, relativeTo: musicRoot, folder: NormalizeFolder(folder));
+        PlaylistExporter.ExportM3U8(temp, playlistName, tracks, relativeTo: musicRoot, folder: NormalizeFolder(folder), year: year);
 
         // Identical content is not worth a write. Favorites is regenerated on every library
         // scan, and rewriting it unchanged was enough to keep the watcher and the scanner

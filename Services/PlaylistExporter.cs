@@ -16,7 +16,27 @@ public static class PlaylistExporter
     /// with no sidecar index to drift.</summary>
     public const string FolderDirective = "#ORGZ-FOLDER:";
 
-    public static void ExportM3U8(string outputPath, string playlistName, IReadOnlyList<MediaItem> tracks, string? relativeTo = null, string? folder = null)
+    /// <summary>The comment directive carrying a playlist's year - the album's year for a one-album
+    /// playlist. Stated rather than worked out from the tracks, because a mix or a compilation has
+    /// no single year to find. Valid M3U for the same reason as <see cref="FolderDirective"/>.</summary>
+    public const string YearDirective = "#ORGZ-YEAR:";
+
+    /// <summary>
+    /// A year from a directive's value: four digits, or the first four of a full date such as
+    /// "1988-07-04". Null for anything else, so a malformed line reads as no year at all.
+    /// </summary>
+    public static int? ParseYear(string? value)
+    {
+        var v = value?.Trim() ?? string.Empty;
+        if (v.Length < 4 || !v[..4].All(char.IsAsciiDigit) || (v.Length > 4 && char.IsAsciiDigit(v[4])))
+        {
+            return null;
+        }
+        var year = int.Parse(v[..4], System.Globalization.CultureInfo.InvariantCulture);
+        return year > 0 ? year : null;
+    }
+
+    public static void ExportM3U8(string outputPath, string playlistName, IReadOnlyList<MediaItem> tracks, string? relativeTo = null, string? folder = null, int? year = null)
     {
         var sb = new StringBuilder();
         sb.AppendLine("#EXTM3U");
@@ -25,6 +45,11 @@ public static class PlaylistExporter
         if (!string.IsNullOrEmpty(folder))
         {
             sb.AppendLine($"{FolderDirective}{folder}");
+        }
+
+        if (year is { } y)
+        {
+            sb.AppendLine($"{YearDirective}{y:D4}");
         }
 
         foreach (var track in tracks)
