@@ -11,8 +11,10 @@ namespace OrgZ.Models;
 /// </summary>
 public sealed class SyncPlan
 {
-    /// <summary>Every music track in the library, like iTunes' "Sync entire music library".
-    /// Tracks only - which native playlists exist stays governed by the selections below.</summary>
+    /// <summary>
+    /// All of the music: every track in the library, every playlist, and Favorites. The master
+    /// switch - with it on, the finer choices below are ignored; with it off, they decide.
+    /// </summary>
     public bool EntireLibrary { get; set; }
 
     public bool Podcasts { get; set; }
@@ -21,7 +23,22 @@ public sealed class SyncPlan
     /// <summary>The Favorites pseudo-playlist - synced as a native device playlist named "Favorites".</summary>
     public bool Favorites { get; set; }
 
-    /// <summary>Library playlist ids to sync (each becomes/refreshes a native device playlist).</summary>
+    /// <summary>Whether this plan syncs Favorites, once the Music master is taken into account.</summary>
+    public bool SyncsFavorites => EntireLibrary || Favorites;
+
+    /// <summary>Whether this plan syncs every playlist rather than a chosen few.</summary>
+    public bool SyncsAllPlaylists => EntireLibrary || AllPlaylists;
+
+    /// <summary>
+    /// Sync every playlist in the library, resolved fresh on each sync. A saved list of ids can
+    /// only ever name the playlists that existed when it was saved, so a plan set up with ten
+    /// playlists silently ignored every playlist made afterwards. True is the default, including
+    /// for plans saved before this existed; untick it to choose <see cref="PlaylistIds"/> instead.
+    /// </summary>
+    public bool AllPlaylists { get; set; } = true;
+
+    /// <summary>Library playlist ids to sync when <see cref="AllPlaylists"/> is off (each becomes
+    /// or refreshes a native device playlist).</summary>
     public List<int> PlaylistIds { get; set; } = [];
 
     /// <summary>
@@ -33,7 +50,7 @@ public sealed class SyncPlan
     /// </summary>
     public bool Automatic { get; set; }
 
-    public bool SyncsAnything => EntireLibrary || Podcasts || Audiobooks || Favorites || PlaylistIds.Count > 0;
+    public bool SyncsAnything => EntireLibrary || Podcasts || Audiobooks || Favorites || AllPlaylists || PlaylistIds.Count > 0;
 }
 
 /// <summary>

@@ -360,6 +360,17 @@ internal partial class MainWindowViewModel
         }
     }
 
+    /// <summary>
+    /// The playlists a plan means right now: every one in the library when it says "all", else the
+    /// ids it named. Resolved on each sync, so a playlist made after the plan was saved is
+    /// included rather than silently skipped.
+    /// </summary>
+    internal static List<int> PlaylistIdsFor(SyncPlan plan, IPodDevice ipod)
+        => !ipod.SupportsPlaylists ? []
+            : plan.SyncsAllPlaylists
+                ? MediaCache.LoadAllPlaylists().Select(p => p.Id).ToList()
+                : plan.PlaylistIds;
+
     /// <summary>Whether the device shown in the info bar can take a podcast sync - the tier's own claim.</summary>
     public bool CanSyncPodcasts
     {
@@ -381,7 +392,11 @@ internal partial class MainWindowViewModel
                 return false;
             }
             var ipod = IPodDevice.For(dev);
-            return ipod.SupportsPodcasts || ipod.SupportsAudiobooks || ipod.SupportsPlaylists;
+
+            // Taking tracks is what makes a device syncable. Asking only about podcasts,
+            // audiobooks and playlists hid Sync and Sync Settings on a Shuffle, which has none of
+            // those concepts and still happily takes songs.
+            return ipod.SupportsTrackAdd || ipod.SupportsPodcasts || ipod.SupportsAudiobooks || ipod.SupportsPlaylists;
         }
     }
 
@@ -430,7 +445,7 @@ internal partial class MainWindowViewModel
         var current = SyncPlanStore.Load(dev) ?? new SyncPlan();
 
         var dialog = new Views.SyncSettingsDialog(
-            dev.Name, ipod.SupportsPodcasts, ipod.SupportsAudiobooks, ipod.SupportsPlaylists, playlists, current);
+            dev.Name, ipod.SupportsPodcasts, ipod.SupportsAudiobooks, ipod.SupportsPlaylists, ipod.SupportsTrackAdd, playlists, current);
         var result = await dialog.ShowDialog<SyncPlan?>(_window);
         if (result is null)
         {
@@ -526,7 +541,7 @@ internal partial class MainWindowViewModel
                 }
 
                 ct.ThrowIfCancellationRequested();
-                if (plan.Favorites && ipod.SupportsTrackAdd)
+                if (plan.SyncsFavorites && ipod.SupportsTrackAdd)
                 {
                     var favorites = FavoriteMusicFiles();
                     if (favorites.Count > 0)
@@ -535,10 +550,11 @@ internal partial class MainWindowViewModel
                     }
                 }
 
-                if (plan.PlaylistIds.Count > 0 && ipod.SupportsTrackAdd)
+                var plannedPlaylists = await Task.Run(() => PlaylistIdsFor(plan, ipod));
+                if (plannedPlaylists.Count > 0 && ipod.SupportsTrackAdd)
                 {
                     var nameById = await Task.Run(() => MediaCache.LoadAllPlaylists().ToDictionary(p => p.Id, p => p.Name));
-                    foreach (var pid in plan.PlaylistIds)
+                    foreach (var pid in plannedPlaylists)
                     {
                         var tracks = await Task.Run(() => GetPlaylistMediaItems(pid, itemById));
                         if (tracks.Count > 0)
@@ -673,7 +689,7 @@ internal partial class MainWindowViewModel
                 Note(m);
             }
         }
-        if (plan.Favorites)
+        if (plan.SyncsFavorites)
         {
             foreach (var f in FavoriteMusicFiles())
             {
@@ -681,7 +697,7 @@ internal partial class MainWindowViewModel
             }
         }
         var keepLookup = BuildItemLookup();
-        foreach (var pid in plan.PlaylistIds)
+        foreach (var pid in PlaylistIdsFor(plan, ipod))
         {
             foreach (var t in await Task.Run(() => GetPlaylistMediaItems(pid, keepLookup)))
             {
@@ -708,14 +724,15 @@ internal partial class MainWindowViewModel
         // Orphaned playlists: device playlists the plan no longer names. Favorites (when selected) and
         // the Podcasts container are protected here; the master/Library list is protected by the tier.
         var keepNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "Podcasts" };
-        if (plan.Favorites)
+        if (plan.SyncsFavorites)
         {
             keepNames.Add("Favorites");
         }
-        if (plan.PlaylistIds.Count > 0)
+        var keptPlaylists = PlaylistIdsFor(plan, ipod);
+        if (keptPlaylists.Count > 0)
         {
             var nameById = await Task.Run(() => MediaCache.LoadAllPlaylists().ToDictionary(p => p.Id, p => p.Name));
-            foreach (var pid in plan.PlaylistIds)
+            foreach (var pid in keptPlaylists)
             {
                 if (nameById.TryGetValue(pid, out var n)) { keepNames.Add(n); }
             }

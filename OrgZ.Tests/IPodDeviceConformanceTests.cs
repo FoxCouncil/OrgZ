@@ -332,6 +332,20 @@ public class IPodDeviceConformanceTests
         }
     }
 
+    [Theory]
+    [InlineData("Shuffle 1G")]
+    [InlineData("Shuffle 2G")]
+    [InlineData("Video 5.5G")]
+    [InlineData("Classic 7G")]
+    [InlineData("Nano 5G")]
+    public void Anything_that_takes_tracks_can_be_synced(string generation)
+    {
+        // The Sync button used to ask about podcasts, audiobooks and playlists - none of which a
+        // Shuffle has - so it hid on a device that happily takes songs.
+        var ipod = IPodDevice.For(new ConnectedDevice { MountPath = @"L:\", DeviceType = DeviceType.StockIPod, Name = "POD", IpodGeneration = generation });
+        Assert.True(ipod.SupportsTrackAdd, $"{generation} should take tracks");
+    }
+
     private static IPodDevice NewBinaryIPod(string mount, string generation, string? fireWireGuid)
     {
         var iTunesDir = Path.Combine(mount, "iPod_Control", "iTunes");

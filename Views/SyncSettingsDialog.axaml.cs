@@ -15,13 +15,30 @@ public partial class SyncSettingsDialog : Window
 {
     private readonly List<(int Id, CheckBox Box)> _playlistBoxes = [];
 
-    public SyncSettingsDialog() : this("Device", true, true, true, [], new SyncPlan()) { }
 
+    /// <summary>"Music means all of it." Held here rather than read off the checkbox, because the
+    /// checkbox also shows a third state that no click of the user's ever sets.</summary>
+    private bool _allMusic;
+
+    /// <summary>"Playlists means all of them." Same reasoning as <see cref="_allMusic"/>.</summary>
+    private bool _allPlaylists;
+
+    /// <summary>
+    /// How a parent tick reads: on when it covers everything beneath it, off when it covers
+    /// nothing, and the third state when some of what is beneath it is chosen and some is not.
+    /// </summary>
+    internal static bool? ParentState(bool coversAll, bool anySelectedBeneath)
+        => coversAll ? true : anySelectedBeneath ? null : false;
+
+    public SyncSettingsDialog() : this("Device", true, true, true, true, [], new SyncPlan()) { }
+
+    /// <param name="supportsPlaylists">Whether the device has playlists. One that doesn't (a Shuffle) isn't offered them.</param>
     public SyncSettingsDialog(
         string deviceName,
         bool supportsPodcasts,
         bool supportsAudiobooks,
         bool supportsPlaylists,
+        bool supportsTrackAdd,
         IReadOnlyList<(int Id, string Name)> playlists,
         SyncPlan current)
     {
@@ -32,9 +49,17 @@ public partial class SyncSettingsDialog : Window
         // Auto-sync (mirror) vs manually manage (add-only). False = the safe add-only default.
         AutomaticCheck.IsChecked = current.Automatic;
 
-        // Every sync target takes tracks, so this is never hidden. Playlists stay selectable
-        // alongside it - they decide which native playlists exist, not which tracks copy.
-        EntireLibraryCheck.IsChecked = current.EntireLibrary;
+        // Music is the master: ticked it means all of the music - every song, every playlist,
+        // Favorites - and what sits beneath it is hidden, because there is nothing left to
+        // choose. Untick it and those choices appear. A click is always all-or-nothing; the
+        // third state only ever comes from what is ticked underneath.
+        _allMusic = current.EntireLibrary;
+        EntireLibraryCheck.IsThreeState = true;
+        EntireLibraryCheck.Click += (_, _) =>
+        {
+            _allMusic = !_allMusic;
+            RefreshHierarchy();
+        };
 
         // Only offer what the tier actually writes - a component the device can't carry never shows.
         PodcastsCheck.IsVisible = supportsPodcasts;
@@ -44,10 +69,19 @@ public partial class SyncSettingsDialog : Window
         AudiobooksCheck.IsChecked = current.Audiobooks;
 
         var playlistsAllowed = supportsPlaylists;
-        FavoritesCheck.IsVisible = playlistsAllowed;
+        FavoritesCheck.IsVisible = supportsPlaylists || supportsTrackAdd;
         FavoritesCheck.IsChecked = current.Favorites;
 
         PlaylistsHeader.IsVisible = playlistsAllowed;
+        AllPlaylistsCheck.IsVisible = playlistsAllowed;
+        _allPlaylists = current.AllPlaylists;
+        AllPlaylistsCheck.IsThreeState = true;
+        AllPlaylistsCheck.Click += (_, _) =>
+        {
+            _allPlaylists = !_allPlaylists;
+            RefreshHierarchy();
+        };
+
         if (playlistsAllowed)
         {
             if (playlists.Count == 0)
@@ -57,10 +91,31 @@ public partial class SyncSettingsDialog : Window
             foreach (var (id, name) in playlists)
             {
                 var box = new CheckBox { Content = name, IsChecked = current.PlaylistIds.Contains(id) };
+                box.Click += (_, _) => RefreshHierarchy();
                 _playlistBoxes.Add((id, box));
                 PlaylistList.Children.Add(box);
             }
         }
+
+        FavoritesCheck.Click += (_, _) => RefreshHierarchy();
+
+        RefreshHierarchy();
+    }
+
+    /// <summary>
+    /// Puts every tick and every nested block into the state the current choices imply: a level
+    /// that covers everything beneath it hides that detail, because there is nothing left to
+    /// choose there; a level that covers some of it shows the third state and stays open.
+    /// </summary>
+    private void RefreshHierarchy()
+    {
+        bool anyPlaylistPicked = _playlistBoxes.Any(p => p.Box.IsChecked == true);
+        AllPlaylistsCheck.IsChecked = ParentState(_allPlaylists, anyPlaylistPicked);
+        PlaylistList.IsVisible = !_allPlaylists && _playlistBoxes.Count > 0;
+
+        bool anyMusicPicked = FavoritesCheck.IsChecked == true || _allPlaylists || anyPlaylistPicked;
+        EntireLibraryCheck.IsChecked = ParentState(_allMusic, anyMusicPicked);
+        MusicDetail.IsVisible = !_allMusic;
     }
 
     private void SyncButton_Click(object? sender, RoutedEventArgs e)
@@ -68,10 +123,11 @@ public partial class SyncSettingsDialog : Window
         var plan = new SyncPlan
         {
             Automatic = AutomaticCheck.IsChecked == true,
-            EntireLibrary = EntireLibraryCheck.IsChecked == true,
+            EntireLibrary = _allMusic,
             Podcasts = PodcastsCheck.IsVisible && PodcastsCheck.IsChecked == true,
             Audiobooks = AudiobooksCheck.IsVisible && AudiobooksCheck.IsChecked == true,
             Favorites = FavoritesCheck.IsVisible && FavoritesCheck.IsChecked == true,
+            AllPlaylists = AllPlaylistsCheck.IsVisible && _allPlaylists,
             PlaylistIds = _playlistBoxes.Where(p => p.Box.IsChecked == true).Select(p => p.Id).ToList(),
         };
         Close(plan);

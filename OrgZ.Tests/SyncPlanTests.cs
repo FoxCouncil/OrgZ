@@ -41,14 +41,46 @@ public class SyncPlanTests
     [InlineData(false, false, false, 1, true)]
     public void SyncsAnything_reflects_the_selection(bool pod, bool book, bool fav, int playlistCount, bool expected)
     {
+        // AllPlaylists off: this is the "saved, and deliberately empty" case, which only exists
+        // when the user unticked everything - a plan that has never been edited syncs all playlists.
         var plan = new SyncPlan
         {
             Podcasts = pod,
             Audiobooks = book,
             Favorites = fav,
+            AllPlaylists = false,
             PlaylistIds = Enumerable.Range(1, playlistCount).ToList(),
         };
         Assert.Equal(expected, plan.SyncsAnything);
+    }
+
+    [Fact]
+    public void Music_is_the_master_switch_over_favorites_and_playlists()
+    {
+        // Ticked, Music means all of the music - the finer choices underneath are ignored.
+        var music = new SyncPlan { EntireLibrary = true, Favorites = false, AllPlaylists = false, PlaylistIds = [7] };
+        Assert.True(music.SyncsFavorites);
+        Assert.True(music.SyncsAllPlaylists);
+
+        // Unticked, they decide.
+        var chosen = new SyncPlan { EntireLibrary = false, Favorites = true, AllPlaylists = false, PlaylistIds = [7] };
+        Assert.True(chosen.SyncsFavorites);
+        Assert.False(chosen.SyncsAllPlaylists);
+
+        var nothing = new SyncPlan { EntireLibrary = false, Favorites = false, AllPlaylists = false };
+        Assert.False(nothing.SyncsFavorites);
+        Assert.False(nothing.SyncsAllPlaylists);
+        Assert.False(nothing.SyncsAnything);
+    }
+
+    [Fact]
+    public void A_plan_saved_before_all_playlists_existed_still_syncs_every_playlist()
+    {
+        // The bug this fixes: a plan stored ten ids, and every playlist made afterwards was
+        // silently skipped. Deserialising an old plan leaves AllPlaylists at its default.
+        var old = new SyncPlan { PlaylistIds = [23, 24, 25] };
+        Assert.True(old.AllPlaylists);
+        Assert.True(old.SyncsAllPlaylists);
     }
 
     [Fact]

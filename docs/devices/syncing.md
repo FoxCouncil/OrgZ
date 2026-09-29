@@ -25,14 +25,20 @@ both live on the device's header bar and its sidebar right-click menu (Sync
 opens the settings on first use). The plan is per-device and remembered, so
 after setup a sync is one click.
 
-- **Music** - every music track in the library, like iTunes' entire-library sync.
-  Playlists below stay selectable alongside it: they decide which named
-  playlists exist on the device, the library option fills the music itself.
-  If the library won't fit in the device's free space, this part is skipped
-  with a message saying how much room it needs - everything else still syncs.
-- **Podcasts**, **Audiobooks**, **Favorites** - each becomes its own section or
-  playlist on models that support it.
-- **Playlists** - each selected one is written as a native device playlist.
+- **Music** - all of it: every track in the library, every playlist, and
+  Favorites. This is the master tick: while it is on there is nothing left to
+  choose, so the options beneath it are hidden. Untick it and they appear. A tick
+  covering only some of what is under it shows half-ticked. If the library won't fit in the device's free space, the tracks are
+  skipped with a message saying how much room it needs - everything else still
+  syncs.
+- **Favorites** - written as a device playlist called Favorites, or just its songs
+  on a device with no playlists of its own, like a Shuffle.
+- **All playlists** - every playlist in your library, worked out fresh on each
+  sync, so one you make tomorrow goes too. Untick it to pick individual
+  playlists from the list instead; each selected one is written as a native
+  device playlist. Not offered on a device with no playlists, like a Shuffle.
+- **Podcasts**, **Audiobooks** - each becomes its own section on models that
+  support it, and isn't offered on the rest.
 - **Sync automatically** - mirror mode: the device is made to match the plan,
   removing what is no longer selected. Off (the default) means add-only.
 

@@ -2,6 +2,20 @@
 
 ## v0.17.14 (Current)
 
+### iPods
+
+- Fixed **Sync** and **Sync Settings** being missing on an iPod Shuffle. A Shuffle
+  has no playlists, podcasts or audiobooks, and the buttons were asking about
+  those instead of whether the device takes songs at all. Sync Settings now also
+  offers playlists on a Shuffle: it has nowhere to store the playlist itself, but
+  it gets that playlist's songs
+- Fixed playlists made after a device was set up never syncing to it. The sync
+  plan stored a fixed list of playlists, so anything created later was silently
+  skipped. Sync Settings now has a single **Music** tick that means all of it -
+  every song, every playlist, Favorites - and unticking it reveals the finer
+  choices, including **All playlists**. A tick that covers everything under it
+  hides those details; one that covers only some of them shows a half-ticked box
+
 ### Library
 
 - Fixed a crash on startup after renaming a folder in a way that only changed its
