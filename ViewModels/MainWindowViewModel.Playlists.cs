@@ -454,7 +454,8 @@ internal partial class MainWindowViewModel
         // Match tracks to library by file path
         var libraryLookup = _allItems
             .Where(i => i.FilePath != null)
-            .ToDictionary(i => i.FilePath!, StringComparer.OrdinalIgnoreCase);
+            .GroupBy(i => i.FilePath!, StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
 
         var matched = new List<MediaItem>();
         var unmatched = new List<string>();

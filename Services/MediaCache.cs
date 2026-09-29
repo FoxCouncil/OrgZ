@@ -196,6 +196,80 @@ public static class MediaCache
         MigrateAddCdCacheColumns(connection);
         MigrateAddPlaylistColumns(connection);
         PurgeOrphanedPlaylistTracks(connection);
+        MergeCaseOnlyDuplicates(connection);
+    }
+
+    /// <summary>
+    /// Merges rows whose file paths differ only in case. A track's id is its path, and SQLite
+    /// compares text exactly, so renaming a folder from "The Colour And The Shape" to
+    /// "The Colour and the Shape" - which Windows treats as the same folder - left every track in
+    /// it with two rows. Anything that then keyed tracks by path case-insensitively hit a
+    /// collision and threw on startup.
+    ///
+    /// The survivor is the most recently added row: a scan writes the path exactly as it reads it
+    /// off disk, so the newest row carries the casing the folder has now. (Asking the filesystem
+    /// which one exists is no help - on Windows both do.) The others hand over their playlist
+    /// places and go. Cheap when there is nothing to do, which is the normal case.
+    /// </summary>
+    internal static void MergeCaseOnlyDuplicates(SqliteConnection connection)
+    {
+        var groups = new Dictionary<string, List<string>>(StringComparer.Ordinal);
+        using (var find = connection.CreateCommand())
+        {
+            find.CommandText = """
+                SELECT Id, FilePath FROM Media
+                WHERE FilePath IS NOT NULL AND FilePath <> ''
+                  AND LOWER(FilePath) IN (
+                      SELECT LOWER(FilePath) FROM Media
+                      WHERE FilePath IS NOT NULL AND FilePath <> ''
+                      GROUP BY LOWER(FilePath) HAVING COUNT(*) > 1)
+                ORDER BY DateAdded
+                """;
+            using var reader = find.ExecuteReader();
+            while (reader.Read())
+            {
+                var key = reader.GetString(1).ToLowerInvariant();
+                if (!groups.TryGetValue(key, out var ids))
+                {
+                    groups[key] = ids = [];
+                }
+                ids.Add(reader.GetString(0));
+            }
+        }
+
+        if (groups.Count == 0)
+        {
+            return;
+        }
+
+        using var transaction = connection.BeginTransaction();
+        int merged = 0;
+        foreach (var (_, ids) in groups)
+        {
+            var keep = ids[^1];   // ordered by DateAdded, so this is the newest
+            foreach (var drop in ids.Where(id => !string.Equals(id, keep, StringComparison.Ordinal)))
+            {
+                using (var move = connection.CreateCommand())
+                {
+                    // The kept row may already be in the same playlist, so the move is OR IGNORE
+                    // and whatever is left over is deleted with the row.
+                    move.CommandText = "UPDATE OR IGNORE PlaylistTracks SET MediaId = @keep WHERE MediaId = @drop";
+                    move.Parameters.AddWithValue("@keep", keep);
+                    move.Parameters.AddWithValue("@drop", drop);
+                    move.ExecuteNonQuery();
+                }
+                using (var del = connection.CreateCommand())
+                {
+                    del.CommandText = "DELETE FROM PlaylistTracks WHERE MediaId = @drop; DELETE FROM Media WHERE Id = @drop";
+                    del.Parameters.AddWithValue("@drop", drop);
+                    del.ExecuteNonQuery();
+                }
+                merged++;
+            }
+        }
+        transaction.Commit();
+
+        _log.Information("Merged {Count} duplicate track row(s) whose paths differed only in case", merged);
     }
 
     /// <summary>

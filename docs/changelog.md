@@ -1,6 +1,15 @@
 # Changelog
 
-## v0.17.11 (Current)
+## v0.17.14 (Current)
+
+### Library
+
+- Fixed a crash on startup after renaming a folder in a way that only changed its
+  capitalisation. Every track in it ended up with two entries, and the library
+  refused to open. The duplicates are merged the next time OrgZ starts, keeping
+  each track's place in your playlists
+
+## v0.17.11
 
 ### Playlists
 

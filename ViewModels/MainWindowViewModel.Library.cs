@@ -259,6 +259,9 @@ internal partial class MainWindowViewModel
         var scan = await FileScanner.ScanDirectoryAsync(App.FolderPath, recursive: true);
         var diskFiles = scan.Items;
 
+        // Keyed case-insensitively because Windows paths are: two rows whose paths differ only
+        // in case are the same file. Grouped rather than added one by one - a library that still
+        // holds both (from a case-only rename before they were merged) must not crash the scan.
         var libraryLookup = _allItems
             .Where(IsLocalLibraryFile)
             .ToDictionary(i => i.FilePath!, StringComparer.OrdinalIgnoreCase);
