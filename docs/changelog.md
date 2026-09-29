@@ -1,6 +1,13 @@
 # Changelog
 
-## v0.17.18 (Current)
+## v0.17.19 (Current)
+
+### Playlists
+
+- A playlist folder you close stays closed: after a restart, and when the sidebar
+  refreshes after a playlist is added, renamed or moved. A renamed folder keeps its state
+
+## v0.17.18
 
 ### Playlists
 

@@ -1,5 +1,7 @@
 // Copyright (c) 2026 FoxCouncil (https://github.com/FoxCouncil/OrgZ)
 
+using OrgZ.ViewModels;
+
 namespace OrgZ.Tests;
 
 public class SidebarItemTests
@@ -129,5 +131,41 @@ public class SidebarItemTests
         Assert.True(parent.HasChildren);
         Assert.Single(parent.Children);
         Assert.Equal("Settings", parent.Children[0].Name);
+    }
+
+    // ===== Playlist folder open/closed state =====
+
+    [Fact]
+    public void A_folder_starts_open()
+    {
+        Assert.True(new SidebarItem { IsPlaylistFolder = true, FolderPath = "Road Trips" }.IsExpanded);
+    }
+
+    [Fact]
+    public void Closing_a_folder_remembers_it_and_opening_it_forgets_it()
+    {
+        var closed = MainWindowViewModel.WithFolderExpanded([], "Road Trips", expanded: false);
+        Assert.Equal(["Road Trips"], closed);
+
+        Assert.Empty(MainWindowViewModel.WithFolderExpanded(closed, "Road Trips", expanded: true));
+    }
+
+    [Fact]
+    public void The_closed_folder_list_ignores_case_and_stray_slashes()
+    {
+        // Folder paths compare case-insensitively everywhere else, so "road trips" is the same folder.
+        var closed = MainWindowViewModel.WithFolderExpanded(["Road Trips"], "road trips/", expanded: false);
+        Assert.Equal(["Road Trips"], closed);
+
+        Assert.Empty(MainWindowViewModel.WithFolderExpanded(closed, " ROAD TRIPS ", expanded: true));
+    }
+
+    [Fact]
+    public void Closing_a_subfolder_leaves_its_parent_alone()
+    {
+        var closed = MainWindowViewModel.WithFolderExpanded(["Games"], "Games/Unreal", expanded: false);
+        Assert.Equal(["Games", "Games/Unreal"], closed);
+
+        Assert.Equal(["Games/Unreal"], MainWindowViewModel.WithFolderExpanded(closed, "Games", expanded: true));
     }
 }

@@ -31,6 +31,10 @@ internal partial class MainWindowViewModel
     /// re-derive from the files' #ORGZ-FOLDER directives on every load.</summary>
     private const string PlaylistFoldersKey = "OrgZ.Playlists.Folders";
 
+    /// <summary>Folders the user has closed. Folders are open by default, so only the closed ones
+    /// are stored.</summary>
+    private const string CollapsedPlaylistFoldersKey = "OrgZ.Playlists.CollapsedFolders";
+
     private void LoadPlaylistSidebarItems()
     {
         // Rebuild after Favorites (index 0): the folders are derived state, so patching the
@@ -63,6 +67,7 @@ internal partial class MainWindowViewModel
         }
 
         var nodesByPath = new Dictionary<string, SidebarItem>(StringComparer.OrdinalIgnoreCase);
+        var collapsed = new HashSet<string>(SavedCollapsedPlaylistFolders(), StringComparer.OrdinalIgnoreCase);
 
         SidebarItem NodeFor(string path)
         {
@@ -81,6 +86,14 @@ internal partial class MainWindowViewModel
                 IsPlaylistFolder = true,
                 FolderPath = path,
                 ViewConfigKey = $"PlaylistFolder:{path}",
+                IsExpanded = !collapsed.Contains(path),
+            };
+            node.PropertyChanged += (_, e) =>
+            {
+                if (e.PropertyName == nameof(SidebarItem.IsExpanded))
+                {
+                    SaveCollapsedPlaylistFolders(WithFolderExpanded(SavedCollapsedPlaylistFolders(), node.FolderPath, node.IsExpanded));
+                }
             };
             nodesByPath[path] = node;
 
@@ -165,6 +178,35 @@ internal partial class MainWindowViewModel
             .OrderBy(f => f, StringComparer.OrdinalIgnoreCase)
             .ToList());
         Settings.SaveDeferred();
+    }
+
+    private static List<string> SavedCollapsedPlaylistFolders() =>
+        Settings.Get<List<string>>(CollapsedPlaylistFoldersKey, []) ?? [];
+
+    private static void SaveCollapsedPlaylistFolders(IEnumerable<string> folders)
+    {
+        Settings.Set(CollapsedPlaylistFoldersKey, folders.ToList());
+        Settings.SaveDeferred();
+    }
+
+    /// <summary>The collapsed-folder list after <paramref name="path"/> is opened or closed:
+    /// normalized, without duplicates, sorted.</summary>
+    internal static List<string> WithFolderExpanded(IEnumerable<string> collapsed, string path, bool expanded)
+    {
+        var target = PlaylistFolderSync.NormalizeFolder(path);
+        var set = new SortedSet<string>(collapsed.Select(PlaylistFolderSync.NormalizeFolder).Where(f => f.Length > 0), StringComparer.OrdinalIgnoreCase);
+        if (target.Length > 0)
+        {
+            if (expanded)
+            {
+                set.Remove(target);
+            }
+            else
+            {
+                set.Add(target);
+            }
+        }
+        return set.ToList();
     }
 
     [RelayCommand]
@@ -323,6 +365,13 @@ internal partial class MainWindowViewModel
             .Select(f => Map(PlaylistFolderSync.NormalizeFolder(f)))
             .Where(f => !string.IsNullOrEmpty(f))
             .Select(f => f!));
+
+        // A renamed folder stays closed if it was; a deleted one is forgotten.
+        SaveCollapsedPlaylistFolders(SavedCollapsedPlaylistFolders()
+            .Select(f => Map(PlaylistFolderSync.NormalizeFolder(f)))
+            .Where(f => !string.IsNullOrEmpty(f))
+            .Select(f => f!)
+            .Distinct(StringComparer.OrdinalIgnoreCase));
 
         LoadPlaylistSidebarItems();
         PlaylistsChanged?.Invoke();

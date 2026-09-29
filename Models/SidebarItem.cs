@@ -38,6 +38,12 @@ internal partial class SidebarItem : ObservableObject
     /// On a playlist node: the folder it lives in (empty at root).</summary>
     public string FolderPath { get; init; } = string.Empty;
 
+    /// <summary>Open/closed state of a playlist folder row, bound to its tree item. The view model
+    /// seeds it from the saved collapsed folders and saves every change, so it survives both a
+    /// sidebar rebuild and a relaunch.</summary>
+    [ObservableProperty]
+    private bool _isExpanded = true;
+
     /// <summary>
     /// True for an indented child row in a flat section (e.g. "Subscriptions" under
     /// Podcasts in the LIBRARY list). The item template adds a left indent.

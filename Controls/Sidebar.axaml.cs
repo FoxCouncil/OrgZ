@@ -661,10 +661,7 @@ public partial class Sidebar : UserControl
         // the current view keeps its selection.
         if (item.IsPlaylistFolder)
         {
-            if (PlaylistTreeView.TreeContainerFromItem(item) is TreeViewItem container)
-            {
-                container.IsExpanded = !container.IsExpanded;
-            }
+            item.IsExpanded = !item.IsExpanded;
 
             _suppressSelectionChange = true;
             PlaylistTreeView.SelectedItem = null;

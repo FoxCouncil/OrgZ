@@ -22,6 +22,7 @@ name.
 Playlists can be grouped into folders, and folders can hold other folders. Right-click in
 the Playlists section (or a folder) and choose **New Folder...**, then drag playlists in.
 Dragging one onto empty space below the tree moves it back to the top level.
+Click a folder to close or open it; OrgZ remembers which folders you closed.
 
 Folders are OrgZ's alone - the `.m3u8` files all stay flat in your music folder, so no
 playlist ever ends up buried fifty directories deep. A playlist remembers where it lives
