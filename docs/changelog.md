@@ -1,6 +1,14 @@
 # Changelog
 
-## v0.17.20 (Current)
+## v0.17.21 (Current)
+
+### iPods
+
+- A long sync to an iPod saves its progress about once a minute. Before, a sync of a whole
+  library saved nothing until the very end, so closing OrgZ, a crash or an unplug partway
+  through threw away everything copied so far and left those files on the iPod unlisted
+
+## v0.17.20
 
 ### Playlists
 

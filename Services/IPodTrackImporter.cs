@@ -343,6 +343,11 @@ public static class IPodTrackImporter
             {
                 batch.RecordTrack(trackId);
                 _log.Information("Imported '{Title}' as track {Id} -> {IpodPath} (batched)", title, trackId, ipodPath);
+
+                // A whole-library sync runs for hours inside one batch. Writing what it holds every so
+                // often means an interruption - a close, a crash, an unplug - costs the last minute of
+                // copying, not everything copied so far.
+                batch.MaybeCheckpoint();
             }
 
             return new IPodImportResult(trackId, ipodPath, destFile, title, dbid);
@@ -571,6 +576,103 @@ public static class IPodTrackImporter
 
         internal void AdvanceIthmb(string path, int bytes) => _ithmbEnds[path] = IthmbEnd(path) + bytes;
 
+        /// <summary>How long a batch holds its changes before <see cref="MaybeCheckpoint"/> writes them out.
+        /// A full iTunesDB write takes a second or two on a large iPod; once a minute keeps that to a few
+        /// percent of a long sync while bounding what an interruption can lose.</summary>
+        internal static TimeSpan CheckpointInterval { get; set; } = TimeSpan.FromSeconds(60);
+
+        private DateTime _lastCommitUtc = DateTime.UtcNow;
+
+        /// <summary>Writes out what the batch holds if <see cref="CheckpointInterval"/> has passed since the last write.</summary>
+        internal void MaybeCheckpoint()
+        {
+            if (DateTime.UtcNow - _lastCommitUtc >= CheckpointInterval)
+            {
+                Checkpoint();
+            }
+        }
+
+        /// <summary>
+        /// Writes everything the batch holds so far - the iTunesDB, the ArtworkDB, the cover index, the deferred
+        /// deletes - and keeps the batch open. The device is then consistent up to this point: the tracks copied
+        /// so far are listed, their art is recorded, and nothing is left on the disk that the database doesn't
+        /// know about. A checkpoint that fails changes nothing and rolls nothing back: what it held stays
+        /// pending, and the next checkpoint or the final commit writes it.
+        /// </summary>
+        internal bool Checkpoint()
+        {
+            try
+            {
+                CommitPending();
+            }
+            catch (Exception ex)
+            {
+                _log.Warning(ex, "Checkpoint of the batch for {Mount} failed; its changes stay pending for the next write", mountPath);
+                return false;
+            }
+
+            _trackIds.Clear();
+            _playlists.Clear();
+            _deferredDeletes.Clear();
+            _coversWrittenThisBatch.Clear();
+            _dbDirty = false;
+            _artDirty = false;
+
+            // What is written is safe: a later failed commit trims the .ithmb files back to here, not further.
+            foreach (var (path, end) in _ithmbEnds)
+            {
+                _ithmbBaselines[path] = end;
+            }
+
+            _lastCommitUtc = DateTime.UtcNow;
+            return true;
+        }
+
+        /// <summary>Writes the pending iTunesDB and ArtworkDB changes, then the deletes that waited on them.</summary>
+        private void CommitPending()
+        {
+            if (_doc is not null && _dbDirty)
+            {
+                var outBytes = CommitDb(_doc, DbPath, mountPath, generation, fireWireGuid,
+                    verify: (tracks, playlists) =>
+                        _trackIds.All(id => tracks.Any(t => t.TrackId == id))
+                        && _playlists.All(n => playlists.Any(p => string.Equals(p.Name, n, StringComparison.Ordinal))),
+                    failureMessage: "Re-parse of the batched iTunesDB was missing something it added; aborting write.");
+                _log.Information("Committed batched iTunesDB: {Tracks} track(s), {Playlists} playlist(s), {Bytes} bytes",
+                    _trackIds.Count, _playlists.Count, outBytes.Length);
+            }
+
+            if (_artDirty && _artImages is not null)
+            {
+                var doc = ArtworkDbWriter.BuildFromImages(_artImages);
+                ITunesDbChunkTree.Normalize(doc.Root);
+                var bytes = ITunesDbChunkTree.Serialize(doc);
+                ITunesDbChunkTree.Parse(bytes);   // sanity: must re-parse
+                AtomicFile.WriteAllBytes(ArtworkDbPath, bytes, backup: ArtworkDbPath + ".orgzbak");
+                _log.Information("Committed batched ArtworkDB: {Count} image(s), {Bytes} bytes", _artImages.Count, bytes.Length);
+
+                // Only now are the covers this batch wrote really on the device, so only now
+                // does the index learn about them.
+                IPodArtworkIndex.Merge(mountPath, _coversWrittenThisBatch);
+            }
+
+            // Only a COMMITTED database may lose its audio files (see DeferFileDelete).
+            foreach (var path in _deferredDeletes)
+            {
+                try
+                {
+                    if (File.Exists(path))
+                    {
+                        File.Delete(path);
+                    }
+                }
+                catch (Exception ex)
+                {
+                    _log.Warning(ex, "Deferred device-file delete failed for {Path}", path);
+                }
+            }
+        }
+
         public void Dispose()
         {
             lock (_batchGate)
@@ -584,46 +686,7 @@ public static class IPodTrackImporter
 
             try
             {
-                if (_doc is not null && _dbDirty)
-                {
-                    var outBytes = CommitDb(_doc, DbPath, mountPath, generation, fireWireGuid,
-                        verify: (tracks, playlists) =>
-                            _trackIds.All(id => tracks.Any(t => t.TrackId == id))
-                            && _playlists.All(n => playlists.Any(p => string.Equals(p.Name, n, StringComparison.Ordinal))),
-                        failureMessage: "Re-parse of the batched iTunesDB was missing something it added; aborting write.");
-                    _log.Information("Committed batched iTunesDB: {Tracks} track(s), {Playlists} playlist(s), {Bytes} bytes",
-                        _trackIds.Count, _playlists.Count, outBytes.Length);
-                }
-
-                if (_artDirty && _artImages is not null)
-                {
-                    var doc = ArtworkDbWriter.BuildFromImages(_artImages);
-                    ITunesDbChunkTree.Normalize(doc.Root);
-                    var bytes = ITunesDbChunkTree.Serialize(doc);
-                    ITunesDbChunkTree.Parse(bytes);   // sanity: must re-parse
-                    AtomicFile.WriteAllBytes(ArtworkDbPath, bytes, backup: ArtworkDbPath + ".orgzbak");
-                    _log.Information("Committed batched ArtworkDB: {Count} image(s), {Bytes} bytes", _artImages.Count, bytes.Length);
-
-                    // Only now are the covers this batch wrote really on the device, so only now
-                    // does the index learn about them.
-                    IPodArtworkIndex.Merge(mountPath, _coversWrittenThisBatch);
-                }
-
-                // Only a COMMITTED database may lose its audio files (see DeferFileDelete).
-                foreach (var path in _deferredDeletes)
-                {
-                    try
-                    {
-                        if (File.Exists(path))
-                        {
-                            File.Delete(path);
-                        }
-                    }
-                    catch (Exception ex)
-                    {
-                        _log.Warning(ex, "Deferred device-file delete failed for {Path}", path);
-                    }
-                }
+                CommitPending();
             }
             catch
             {

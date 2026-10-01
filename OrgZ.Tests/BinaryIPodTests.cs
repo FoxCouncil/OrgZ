@@ -123,6 +123,109 @@ public class BinaryIPodTests
     }
 
     [Fact]
+    public async Task A_checkpoint_writes_what_the_batch_holds_and_keeps_it_open()
+    {
+        // A whole-library sync ran nine minutes inside one batch, the app closed, and none of it reached
+        // the database. A checkpoint writes the batch so far; the batch keeps going and the final commit
+        // writes the rest.
+        var mount = Path.Combine(Path.GetTempPath(), "orgz-bincheck-" + Guid.NewGuid().ToString("N"));
+        var iTunesDir = Path.Combine(mount, "iPod_Control", "iTunes");
+        var musicF00 = Path.Combine(mount, "iPod_Control", "Music", "F00");
+        Directory.CreateDirectory(iTunesDir);
+        Directory.CreateDirectory(musicF00);
+        var dbPath = Path.Combine(iTunesDir, "iTunesDB");
+        try
+        {
+            var doc = ITunesDbWriter.CreateEmpty();
+            ITunesDbWriter.AddTrack(doc, Track(1));
+            ITunesDbWriter.AddTrack(doc, Track(2));
+            ITunesDbChunkTree.Normalize(doc.Root);
+            File.WriteAllBytes(dbPath, ITunesDbChunkTree.Serialize(doc));
+            File.WriteAllBytes(Path.Combine(musicF00, "T1.m4a"), new byte[100]);
+            File.WriteAllBytes(Path.Combine(musicF00, "T2.m4a"), new byte[100]);
+
+            var ipod = new BinaryIPod(new ConnectedDevice { MountPath = mount, DeviceType = DeviceType.StockIPod, IpodGeneration = "1G", Name = "iPod 1G" });
+            var lib = await ipod.ReadLibraryAsync();
+            var t1 = lib.Tracks.Single(t => t.Title == "Track 1");
+
+            using (ipod.BeginBatchWrite())
+            {
+                var batch = IPodTrackImporter.ActiveBatch(mount)!;
+                await ipod.CreatePlaylistAsync("Before", [.. lib.Tracks]);
+
+                Assert.True(batch.Checkpoint());
+
+                // On disk now, mid-batch - an interruption from here on can't lose it.
+                ITunesDbReader.ReadAll(dbPath, mount, out _, out var written);
+                Assert.Contains(written, p => p.Name == "Before");
+                Assert.Same(batch, IPodTrackImporter.ActiveBatch(mount));
+
+                // The batch carries on: more changes, still deferred until the next write.
+                await ipod.CreatePlaylistAsync("After", [.. lib.Tracks]);
+                await ipod.RemoveTrackAsync(t1);
+                ITunesDbReader.ReadAll(dbPath, mount, out var midTracks, out var midPlaylists);
+                Assert.DoesNotContain(midPlaylists, p => p.Name == "After");
+                Assert.Equal(2, midTracks.Count);
+                Assert.True(File.Exists(Path.Combine(musicF00, "T1.m4a")));
+            }
+
+            ITunesDbReader.ReadAll(dbPath, mount, out var tracks, out var playlists);
+            Assert.Contains(playlists, p => p.Name == "Before");
+            Assert.Contains(playlists, p => p.Name == "After");
+            Assert.Single(tracks);
+            Assert.False(File.Exists(Path.Combine(musicF00, "T1.m4a")));
+        }
+        finally
+        {
+            Directory.Delete(mount, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task A_batch_checkpoints_on_its_own_once_the_interval_has_passed()
+    {
+        var mount = Path.Combine(Path.GetTempPath(), "orgz-binauto-" + Guid.NewGuid().ToString("N"));
+        var iTunesDir = Path.Combine(mount, "iPod_Control", "iTunes");
+        Directory.CreateDirectory(iTunesDir);
+        Directory.CreateDirectory(Path.Combine(mount, "iPod_Control", "Music", "F00"));
+        var dbPath = Path.Combine(iTunesDir, "iTunesDB");
+        var interval = IPodTrackImporter.BinaryBatch.CheckpointInterval;
+        try
+        {
+            var doc = ITunesDbWriter.CreateEmpty();
+            ITunesDbWriter.AddTrack(doc, Track(1));
+            ITunesDbChunkTree.Normalize(doc.Root);
+            File.WriteAllBytes(dbPath, ITunesDbChunkTree.Serialize(doc));
+
+            var ipod = new BinaryIPod(new ConnectedDevice { MountPath = mount, DeviceType = DeviceType.StockIPod, IpodGeneration = "1G", Name = "iPod 1G" });
+            var lib = await ipod.ReadLibraryAsync();
+
+            using (ipod.BeginBatchWrite())
+            {
+                var batch = IPodTrackImporter.ActiveBatch(mount)!;
+                await ipod.CreatePlaylistAsync("Held", [.. lib.Tracks]);
+
+                // Inside the interval nothing is written.
+                IPodTrackImporter.BinaryBatch.CheckpointInterval = TimeSpan.FromHours(1);
+                batch.MaybeCheckpoint();
+                ITunesDbReader.ReadAll(dbPath, mount, out _, out var held);
+                Assert.DoesNotContain(held, p => p.Name == "Held");
+
+                // Once it has passed, the next chance writes.
+                IPodTrackImporter.BinaryBatch.CheckpointInterval = TimeSpan.Zero;
+                batch.MaybeCheckpoint();
+                ITunesDbReader.ReadAll(dbPath, mount, out _, out var written);
+                Assert.Contains(written, p => p.Name == "Held");
+            }
+        }
+        finally
+        {
+            IPodTrackImporter.BinaryBatch.CheckpointInterval = interval;
+            Directory.Delete(mount, recursive: true);
+        }
+    }
+
+    [Fact]
     public void A_second_batch_on_the_same_mount_joins_the_first()
     {
         // Refusing used to be the contract, but a device plan (outer batch) runs legs that each

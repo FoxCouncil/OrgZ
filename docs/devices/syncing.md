@@ -56,6 +56,12 @@ A sync stops as soon as the device runs out of room and tells you how many track
 fit; what already copied stays, and nothing half-copied is left behind. Free space by
 removing tracks from the device, or erase it, then sync again.
 
+## If a sync is interrupted
+
+A long sync saves its progress about once a minute. If OrgZ closes, crashes or loses the
+device partway through, the tracks copied before the last save are on the device and in
+its library; sync again and it picks up from there.
+
 ## Syncing a playlist to a device
 
 Right-click one of your library playlists and choose **Sync**, then the device.
