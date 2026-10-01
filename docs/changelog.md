@@ -1,6 +1,15 @@
 # Changelog
 
-## v0.17.21 (Current)
+## v0.17.22 (Current)
+
+### iPods
+
+- An iPod whose disk can't be read - a flash-modded iPod sometimes starts up that way -
+  now appears in the sidebar, empty, with a warning where its tracks would be, instead of
+  not appearing at all. Nothing is written to it until it can be read again, and OrgZ
+  loads it as soon as it can. Windows only
+
+## v0.17.21
 
 ### iPods
 

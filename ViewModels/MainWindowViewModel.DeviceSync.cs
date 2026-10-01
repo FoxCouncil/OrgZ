@@ -1219,7 +1219,16 @@ internal partial class MainWindowViewModel
             Category = "DEVICES",
             IsEnabled = true,
             ViewConfigKey = viewKey,
+            IsUnreadableDevice = device.IsUnreadable,
         };
+
+        if (device.IsUnreadable)
+        {
+            // Nothing to scan and nothing to read - the view shows the warning in place of tracks.
+            DeviceItems.Add(sidebarItem);
+            UpdateMainStatus($"{device.SidebarLabel} can't be read.");
+            return;
+        }
 
         if (ipod.HasKindSubViews)
         {

@@ -50,6 +50,9 @@ internal partial class SidebarItem : ObservableObject
     /// </summary>
     public bool IsSubItem { get; init; }
 
+    /// <summary>A device row for an iPod whose disk can't be read: shown, empty, with a warning instead of tracks.</summary>
+    public bool IsUnreadableDevice { get; init; }
+
     /// <summary>
     /// Nested sidebar entries rendered under this one. Currently used by the DEVICES
     /// section so a connected iPod expands to show its Playlists and future sub-views

@@ -27,7 +27,7 @@ public static class DeviceFingerprint
     {
         if (!drive.IsReady)
         {
-            return null;
+            return IdentifyUnreadable(drive);
         }
 
         var root = drive.RootDirectory.FullName;
@@ -566,6 +566,27 @@ public static class DeviceFingerprint
     /// test, so the deepest matching node is the device (or one of its interface nodes,
     /// which carry copies of the same serial/product values).
     /// </summary>
+    /// <summary>
+    /// A drive Windows lists but can't read. Ignored, unless it is Apple USB hardware: then it is an iPod
+    /// whose disk isn't answering, and it is shown as one - flagged <see cref="ConnectedDevice.IsUnreadable"/>
+    /// so nothing reads from or writes to it - rather than vanishing as though nothing were plugged in.
+    /// </summary>
+    private static ConnectedDevice? IdentifyUnreadable(DriveInfo drive)
+    {
+        if (!OperatingSystem.IsWindows() || drive.DriveType != DriveType.Removable || !UsbVendor.IsApple(drive))
+        {
+            return null;
+        }
+        _log.Warning("Drive {Root} is Apple USB hardware but its disk can't be read - showing it as an unreadable iPod", drive.Name);
+        return new ConnectedDevice
+        {
+            MountPath = drive.Name,
+            DeviceType = DeviceType.StockIPod,
+            Name = "iPod",
+            IsUnreadable = true,
+        };
+    }
+
     /// <summary>The IOUSBHostDevice registry entry that owns the volume mounted at <paramref name="mountPath"/>, or null.</summary>
     internal static XElement? OwningMacUsbDevice(string mountPath)
     {

@@ -73,6 +73,14 @@ public static class UsbVendor
     {
 #if WINDOWS
         var letter = drive.Name.TrimEnd('\\', '/');
+
+        // A volume that can't be read has no partition to walk from. The volume still knows which disk
+        // it sits on, and the disk knows its USB parent.
+        if (!drive.IsReady)
+        {
+            return DiskNumberOf(letter) is { } number ? VendorOfDisk(number) : null;
+        }
+
         using var partitions = new ManagementObjectSearcher($"ASSOCIATORS OF {{Win32_LogicalDisk.DeviceID='{letter}'}} WHERE AssocClass = Win32_LogicalDiskToPartition");
         foreach (ManagementObject partition in partitions.Get())
         {
@@ -94,6 +102,49 @@ public static class UsbVendor
 #endif
         return null;
     }
+
+#if WINDOWS
+    private const uint IOCTL_STORAGE_GET_DEVICE_NUMBER = 0x002D1080;
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern Microsoft.Win32.SafeHandles.SafeFileHandle CreateFileW(string name, uint access, uint share, IntPtr security, uint disposition, uint flags, IntPtr template);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool DeviceIoControl(Microsoft.Win32.SafeHandles.SafeFileHandle device, uint code, IntPtr inBuffer, uint inSize, byte[] outBuffer, uint outSize, out uint returned, IntPtr overlapped);
+
+    /// <summary>The physical disk number behind a drive letter, asked of the volume itself. Opened with no
+    /// access rights, so it works without admin and without the disk being readable.</summary>
+    private static int? DiskNumberOf(string letter)
+    {
+        using var handle = CreateFileW($@"\\.\{letter}", 0, 3, IntPtr.Zero, 3, 0, IntPtr.Zero);
+        if (handle.IsInvalid)
+        {
+            return null;
+        }
+        var number = new byte[12];   // STORAGE_DEVICE_NUMBER: DeviceType, DeviceNumber, PartitionNumber
+        return DeviceIoControl(handle, IOCTL_STORAGE_GET_DEVICE_NUMBER, IntPtr.Zero, 0, number, (uint)number.Length, out _, IntPtr.Zero)
+            ? BitConverter.ToInt32(number, 4)
+            : null;
+    }
+
+    /// <summary>The USB vendor of physical disk <paramref name="number"/>.</summary>
+    private static int? VendorOfDisk(int number)
+    {
+        using var disks = new ManagementObjectSearcher($"SELECT PNPDeviceID FROM Win32_DiskDrive WHERE Index = {number}");
+        foreach (ManagementObject disk in disks.Get())
+        {
+            for (var id = disk["PNPDeviceID"]?.ToString(); id is not null; id = ParentInstanceId(id))
+            {
+                if (id.StartsWith("USB\\", StringComparison.OrdinalIgnoreCase) && ParseWindowsInstanceId(id) is { } vid)
+                {
+                    return vid;
+                }
+            }
+        }
+        return null;
+    }
+#endif
 
     private const int CR_SUCCESS = 0;
 

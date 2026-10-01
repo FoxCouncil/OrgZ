@@ -148,7 +148,14 @@ public partial class Sidebar : UserControl
 
         // iPod / Rockbox / GenericPlayer devices use "Device:{mountPath}" as their view key;
         // CD audio uses the fixed "CdAudio" key. Branch the menu accordingly.
-        if (sb.ViewConfigKey?.StartsWith("Device:") == true)
+        if (sb.IsUnreadableDevice)
+        {
+            // Its disk can't be read, so the only thing to do with it is let it go.
+            var ejectOnly = new Avalonia.Controls.MenuItem { Header = "Eject" };
+            ejectOnly.Click += (_, _) => vm.EjectDevice(sb);
+            menu.Items.Add(ejectOnly);
+        }
+        else if (sb.ViewConfigKey?.StartsWith("Device:") == true)
         {
             // Top level is the two everyday actions only - Sync and Eject. Everything else
             // (config + the destructive erase) lives under Settings.

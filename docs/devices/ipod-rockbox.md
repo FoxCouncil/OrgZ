@@ -15,6 +15,18 @@ an empty library ready for its first sync.
 
 An iPod that is already set up - by iTunes or by OrgZ - is never changed by this.
 
+## An iPod that can't be read
+
+A flash-modded iPod sometimes starts up with a disk that won't read: Windows sees the
+drive but can't open it, and iTunes calls it corrupted. Its music is usually fine, and
+ejecting it and letting it restart brings it back.
+
+OrgZ still lists it in the sidebar, empty, with a warning where its tracks would be.
+Nothing is read from it or written to it in that state - a write could land in the wrong
+place - so Sync, Erase and the device settings are not offered; only Eject is. When the
+iPod comes back readable, OrgZ notices within a few seconds and loads it as usual.
+This works on Windows.
+
 ## Erasing
 
 **Erase** in a device's right-click menu empties it. On most iPods that deletes the

@@ -704,11 +704,20 @@ internal partial class MainWindowViewModel : ObservableObject, IDisposable
     /// per view because "nothing here" is unhelpful when the reason differs - an empty
     /// iPod wants a different sentence than an empty playlist.
     /// </summary>
+    /// <summary>Shown where the tracks would be for an iPod whose disk can't be read - iTunes' own wording.</summary>
+    internal const string UnreadableIPodMessage =
+        "This iPod appears to be corrupted. You may need to restore it before it can be used. You may also try disconnecting and reconnecting the iPod.";
+
     internal static string DescribeEmptyView(SidebarItem? view)
     {
         if (view is null)
         {
             return "Nothing to show here.";
+        }
+
+        if (view.IsUnreadableDevice)
+        {
+            return UnreadableIPodMessage;
         }
 
         var key = view.ViewConfigKey ?? string.Empty;

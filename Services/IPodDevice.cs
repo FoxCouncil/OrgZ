@@ -178,7 +178,7 @@ public abstract class IPodDevice
         return tier;
     }
 
-    private static IPodDevice Tier(ConnectedDevice device) => device.DeviceType switch
+    private static IPodDevice Tier(ConnectedDevice device) => device.IsUnreadable ? new UnreadableIPod(device) : device.DeviceType switch
     {
         // The Rockbox tier is really the FILESYSTEM tier - plain files + M3U8s, no database - which
         // is exactly what any generic mass-storage player is too.
@@ -1251,6 +1251,22 @@ public sealed class ShuffleIPod : IPodDevice
         }
     }
 
+}
+
+/// <summary>An iPod whose disk can't be read (<see cref="ConnectedDevice.IsUnreadable"/>). It claims nothing,
+/// so every sync, erase and import is switched off, and its library reads as empty.</summary>
+public sealed class UnreadableIPod : IPodDevice
+{
+    public UnreadableIPod(ConnectedDevice device) : base(device) { }
+
+    public override bool SupportsDatabaseWrite => false;
+    public override bool SupportsPlaylists => false;
+    public override bool SupportsPodcasts => false;
+    public override bool SupportsArtwork => false;
+    public override bool HasKindSubViews => false;
+
+    public override Task<DeviceLibrary> ReadLibraryAsync(Action<IReadOnlyList<MediaItem>>? onBatch = null, Action<string>? onProgress = null, CancellationToken ct = default)
+        => Task.FromResult(DeviceLibrary.Empty);
 }
 
 /// <summary>Detected but not safely writable yet (Nano 6G/7G HashAB - no open-source signer - plus

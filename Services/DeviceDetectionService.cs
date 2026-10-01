@@ -526,7 +526,7 @@ public sealed class DeviceDetectionService : IDisposable
         // Etch the iTunes disk-use flag on every stock iPod we adopt: with it clear, Apple Mobile
         // Device Service ejects the volume after each iTunes session and only a physical replug
         // brings it back. OrgZ is in charge; iTunes is a guest.
-        if (device.DeviceType == DeviceType.StockIPod)
+        if (device.DeviceType == DeviceType.StockIPod && !device.IsUnreadable)
         {
             // An iPod that was never set up gets set up here - owned by this OrgZ library, disk use on,
             // an empty database ready to sync. Otherwise iTunes claims it, mounts it only to copy
@@ -537,6 +537,12 @@ public sealed class DeviceDetectionService : IDisposable
         }
 
         _connected[device.MountPath] = device;
+        if (device.IsUnreadable)
+        {
+            _log.Warning("Device connected unreadable: {MountPath} - shown, nothing read or written until it can be read", device.MountPath);
+            DeviceConnected?.Invoke(device);
+            return;
+        }
         if (ReadLabel(device.MountPath) is { } label)
         {
             lock (_labels)
@@ -613,12 +619,38 @@ public sealed class DeviceDetectionService : IDisposable
         }
 
         var mounts = _connected.Keys.ToList();
+        var unreadable = _connected.Values.Where(d => d.IsUnreadable).Select(d => d.MountPath).ToHashSet(StringComparer.OrdinalIgnoreCase);
         Task.Run(() =>
         {
             try
             {
                 foreach (var mount in mounts)
                 {
+                    // An iPod that came up unreadable usually comes good after it restarts - and when it
+                    // does, the drive becomes readable without being removed. Identify it again then.
+                    if (unreadable.Contains(mount))
+                    {
+                        bool ready;
+                        try
+                        {
+                            ready = new DriveInfo(mount).IsReady;
+                        }
+                        catch
+                        {
+                            ready = false;
+                        }
+                        if (ready)
+                        {
+                            _log.Information("{Mount} can be read now - identifying it again", mount);
+                            Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+                            {
+                                RemoveDrive(mount);
+                                TryAddDrive(new DriveInfo(mount));
+                            });
+                        }
+                        continue;
+                    }
+
                     bool? hadControl;
                     lock (_labels)
                     {

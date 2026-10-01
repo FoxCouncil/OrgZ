@@ -206,6 +206,14 @@ public partial class ConnectedDevice : ObservableObject
     public bool IsFreshState { get; set; }
 
     /// <summary>
+    /// True when Apple USB hardware is plugged in but its disk can't be read - Windows lists the drive as
+    /// not ready. A flash-modded iPod sometimes starts up in this state: it reports the wrong capacity and
+    /// answers every read with a medium error, then comes back healthy after a restart. Nothing may be
+    /// written to it like this (a write lands in the wrong place), so it is shown but left alone.
+    /// </summary>
+    public bool IsUnreadable { get; set; }
+
+    /// <summary>
     /// Per-generation product image lazily loaded from Assets/Devices/ipod_{slug}.png,
     /// where the slug comes from normalizing <see cref="IpodGeneration"/> to lower_snake.
     /// Returns null when no image ships for this generation - the view falls back to
