@@ -1171,6 +1171,40 @@ internal partial class MainWindowViewModel
     }
 
 
+    /// <summary>The devices whose sidebar row the user closed. Rows are open by default, so only closed ones are stored.</summary>
+    private const string CollapsedDevicesKey = "OrgZ.Devices.Collapsed";
+
+    private static List<string> SavedCollapsedDevices() =>
+        Settings.Get<List<string>>(CollapsedDevicesKey, []) ?? [];
+
+    private static void SaveCollapsedDevices(IEnumerable<string> keys)
+    {
+        Settings.Set(CollapsedDevicesKey, keys.ToList());
+        Settings.SaveDeferred();
+    }
+
+    /// <summary>What a device's open/closed state is remembered under: the iPod's own identity where it has
+    /// one, so the state follows the iPod to another drive letter, else its name.</summary>
+    internal static string DeviceCollapseKey(ConnectedDevice device)
+        => !string.IsNullOrWhiteSpace(device.FireWireGuid) ? device.FireWireGuid!
+         : !string.IsNullOrWhiteSpace(device.Serial) ? device.Serial!
+         : !string.IsNullOrWhiteSpace(device.Name) ? device.Name : device.MountPath;
+
+    /// <summary>The closed-device list after the device under <paramref name="key"/> is opened or closed.</summary>
+    internal static List<string> WithDeviceExpanded(IEnumerable<string> collapsed, string key, bool expanded)
+    {
+        var set = new SortedSet<string>(collapsed.Where(k => !string.IsNullOrWhiteSpace(k)), StringComparer.OrdinalIgnoreCase);
+        if (expanded)
+        {
+            set.Remove(key);
+        }
+        else
+        {
+            set.Add(key);
+        }
+        return set.ToList();
+    }
+
     private async Task HandleDeviceConnectedAsync(ConnectedDevice device)
     {
         if (_connectedDevices.TryGetValue(device.MountPath, out var existing))
@@ -1220,6 +1254,16 @@ internal partial class MainWindowViewModel
             IsEnabled = true,
             ViewConfigKey = viewKey,
             IsUnreadableDevice = device.IsUnreadable,
+            IsCollapsible = !device.IsUnreadable,
+            IsExpanded = !SavedCollapsedDevices().Contains(DeviceCollapseKey(device), StringComparer.OrdinalIgnoreCase),
+        };
+        var collapseKey = DeviceCollapseKey(device);
+        sidebarItem.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(SidebarItem.IsExpanded))
+            {
+                SaveCollapsedDevices(WithDeviceExpanded(SavedCollapsedDevices(), collapseKey, sidebarItem.IsExpanded));
+            }
         };
 
         if (device.IsUnreadable)

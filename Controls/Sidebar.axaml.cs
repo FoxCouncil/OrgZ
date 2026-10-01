@@ -128,6 +128,16 @@ public partial class Sidebar : UserControl
         }
     }
 
+    /// <summary>A device row's arrow: opens or closes it without selecting it.</summary>
+    private void DeviceChevron_Click(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    {
+        if ((sender as Control)?.DataContext is SidebarItem item)
+        {
+            item.IsExpanded = !item.IsExpanded;
+        }
+        e.Handled = true;
+    }
+
     private void DeviceTreeView_ContextRequested(object? sender, Avalonia.Input.ContextRequestedEventArgs e)
     {
         // Hit-test for a TreeViewItem ancestor - context menu applies to whichever

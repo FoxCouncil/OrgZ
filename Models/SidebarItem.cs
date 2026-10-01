@@ -50,6 +50,9 @@ internal partial class SidebarItem : ObservableObject
     /// </summary>
     public bool IsSubItem { get; init; }
 
+    /// <summary>A row with its own open/close arrow - a connected device, whose playlists can run to dozens.</summary>
+    public bool IsCollapsible { get; init; }
+
     /// <summary>A device row for an iPod whose disk can't be read: shown, empty, with a warning instead of tracks.</summary>
     public bool IsUnreadableDevice { get; init; }
 

@@ -1,6 +1,15 @@
 # Changelog
 
-## v0.17.22 (Current)
+## v0.17.23 (Current)
+
+### Devices
+
+- A connected device's row in the sidebar has an arrow that closes or opens the list under
+  it, and OrgZ remembers which iPods you closed. An iPod with many playlists no longer
+  pushes your own playlists out of reach
+- The whole sidebar scrolls when it is taller than the window
+
+## v0.17.22
 
 ### iPods
 

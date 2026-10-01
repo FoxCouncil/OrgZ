@@ -45,6 +45,17 @@
             <!-- Leading space comes from the container theme's Padding (the chevron used to
                  supply it), so no margin here or the rows drift right of the LIBRARY column. -->
             <StackPanel Orientation="Horizontal" Spacing="10" Margin="0">
+                <!-- A device's open/close arrow. It sits in the row's leading padding (the negative
+                     margins cancel its width and the spacing), so the device icon stays on the
+                     LIBRARY column whether or not the row has one. -->
+                <Button Classes="sidebarChevron" Width="12" Margin="-14,0,-8,0" Padding="0"
+                        Background="Transparent" BorderThickness="0" VerticalAlignment="Center"
+                        IsVisible="{Binding IsCollapsible}" Click="DeviceChevron_Click">
+                    <Panel>
+                        <i:Icon Value="fa-solid fa-chevron-down" FontSize="9" Opacity="0.6" IsVisible="{Binding IsExpanded}" />
+                        <i:Icon Value="fa-solid fa-chevron-right" FontSize="9" Opacity="0.6" IsVisible="{Binding !IsExpanded}" />
+                    </Panel>
+                </Button>
                 <Border Width="18" Height="18" ClipToBounds="True" VerticalAlignment="Center">
                     <Panel>
                         <Image Source="{Binding IconBitmap}"
@@ -92,14 +103,13 @@
             </Style>
         </ControlTheme>
         <ControlTheme x:Key="DeviceTreeItemTheme" TargetType="TreeViewItem" BasedOn="{StaticResource {x:Type TreeViewItem}}">
-            <!-- Devices don't collapse. Their children (Podcasts, Audiobooks, playlists) are the
-                 point of the device being listed at all, so IsExpanded is pinned True rather than
-                 bound to the model, and the chevron is gone - a control that only ever has one
-                 valid state is just a thing to mis-click.
-                 With the chevron hidden the leading space it used to supply has to come from
-                 somewhere, hence the Padding: it keeps a device icon on the same column as the
-                 LIBRARY icons above it instead of drifting left. -->
-            <Setter Property="IsExpanded" Value="True" />
+            <!-- Open/closed comes from the model: a device row opens and closes with the arrow in
+                 its template, and OrgZ remembers which iPods you closed. An iPod with dozens of
+                 playlists would otherwise push your own PLAYLISTS off the sidebar.
+                 The tree's own chevron stays hidden - it reserves leading space on every row and
+                 indents the whole section - so the Padding supplies that space instead, keeping
+                 a device icon on the same column as the LIBRARY icons above it. -->
+            <Setter Property="IsExpanded" Value="{Binding IsExpanded, Mode=TwoWay}" />
             <Setter Property="IsEnabled" Value="{Binding IsEnabled}" />
             <Setter Property="Padding" Value="16,6,0,6" />
             <Style Selector="^ /template/ Panel#PART_ExpandCollapseChevronContainer">
@@ -112,7 +122,14 @@
     <Border MinWidth="140" MaxWidth="350" CornerRadius="8" ClipToBounds="True"
             Background="{StaticResource OrgZSurfaceDarkBrush}">
 
-        <DockPanel>
+        <!-- The whole sidebar scrolls as one column. Each list inside sizes to its content
+             (their own scrolling is disabled, so the wheel always reaches this one), and the
+             DockPanel is at least as tall as the view so the empty area below the playlists
+             still fills the rest - it is where a right-click or a drop lands. -->
+        <ScrollViewer x:Name="SidebarScroll"
+                      HorizontalScrollBarVisibility="Disabled"
+                      VerticalScrollBarVisibility="Auto">
+        <DockPanel MinHeight="{Binding #SidebarScroll.Bounds.Height}">
             <!-- LIBRARY header -->
             <TextBlock DockPanel.Dock="Top"
                        Text="LIBRARY"
@@ -125,6 +142,7 @@
             <!-- Library items -->
             <ListBox DockPanel.Dock="Top"
                      x:Name="LibraryListBox"
+                      ScrollViewer.VerticalScrollBarVisibility="Disabled"
                      ItemsSource="{Binding LibraryItems}"
                      SelectedItem="{Binding SelectedSidebarItem, Mode=OneWay}"
                      Background="Transparent"
@@ -156,6 +174,7 @@
                  are always visible - the chevron still toggles if the user wants. -->
             <TreeView DockPanel.Dock="Top"
                       x:Name="DeviceTreeView"
+                      ScrollViewer.VerticalScrollBarVisibility="Disabled"
                       ItemsSource="{Binding DeviceItems}"
                       Background="Transparent"
                       BorderThickness="0"
@@ -172,6 +191,7 @@
                  A tree, not a list: the remote's playlists hang under the share. -->
             <TreeView DockPanel.Dock="Top"
                       x:Name="ShareTreeView"
+                      ScrollViewer.VerticalScrollBarVisibility="Disabled"
                       ItemsSource="{Binding ShareItems}"
                       Background="Transparent"
                       BorderThickness="0"
@@ -218,6 +238,7 @@
                  folders exist only in OrgZ - every .m3u8 sits flat in the music root. -->
             <TreeView DockPanel.Dock="Top"
                       x:Name="PlaylistTreeView"
+                      ScrollViewer.VerticalScrollBarVisibility="Disabled"
                       ItemsSource="{Binding PlaylistItems}"
                       Background="Transparent"
                       BorderThickness="0"
@@ -232,5 +253,6 @@
                  playlists/folders here, and a playlist dragged here goes back to the root. -->
             <Border x:Name="PlaylistEmptyArea" Background="Transparent" />
         </DockPanel>
+        </ScrollViewer>
     </Border>
 </UserControl>

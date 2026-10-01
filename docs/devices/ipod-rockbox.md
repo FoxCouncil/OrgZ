@@ -70,6 +70,11 @@ Plug the device in over USB. OrgZ detects it automatically and adds it to a
 generations, or a fallback icon. A scan starts immediately; tracks stream into
 the library grid as they're read, and the activity panel shows progress.
 
+The device's Podcasts, Audiobooks and playlists are listed under it. Click the arrow
+beside the device to close or open that list - an iPod with dozens of playlists can
+otherwise push your own playlists down the sidebar. OrgZ remembers which iPods you
+closed, and the whole sidebar scrolls when it is taller than the window.
+
 ![A connected iPod in the sidebar with its info bar and capacity](../assets/screenshots/device-ipod.png)
 
 Selecting the device shows its **info bar** with everything OrgZ could identify:

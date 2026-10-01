@@ -168,4 +168,35 @@ public class SidebarItemTests
 
         Assert.Equal(["Games/Unreal"], MainWindowViewModel.WithFolderExpanded(closed, "Games", expanded: true));
     }
+
+    // ===== Device rows open and close, remembered per iPod =====
+
+    [Fact]
+    public void A_device_row_is_remembered_by_the_iPod_not_the_drive_letter()
+    {
+        var onE = new ConnectedDevice { DeviceType = DeviceType.StockIPod, MountPath = "E:\\", Name = "foxPOD", FireWireGuid = "000A2700210D6089", Serial = "8K036WST9ZU" };
+        var onF = new ConnectedDevice { DeviceType = DeviceType.StockIPod, MountPath = "F:\\", Name = "foxPOD", FireWireGuid = "000A2700210D6089" };
+        Assert.Equal(MainWindowViewModel.DeviceCollapseKey(onE), MainWindowViewModel.DeviceCollapseKey(onF));
+
+        // No GUID: the serial; neither: the name.
+        Assert.Equal("8K036WST9ZU", MainWindowViewModel.DeviceCollapseKey(new ConnectedDevice { DeviceType = DeviceType.StockIPod, MountPath = "E:\\", Name = "foxPOD", Serial = "8K036WST9ZU" }));
+        Assert.Equal("Sansa", MainWindowViewModel.DeviceCollapseKey(new ConnectedDevice { DeviceType = DeviceType.StockIPod, MountPath = "G:\\", Name = "Sansa" }));
+    }
+
+    [Fact]
+    public void Closing_a_device_remembers_it_and_opening_it_forgets_it()
+    {
+        var closed = MainWindowViewModel.WithDeviceExpanded(["OTHER"], "000A2700210D6089", expanded: false);
+        Assert.Equal(["000A2700210D6089", "OTHER"], closed);
+
+        Assert.Equal(["OTHER"], MainWindowViewModel.WithDeviceExpanded(closed, "000a2700210d6089", expanded: true));
+    }
+
+    [Fact]
+    public void A_device_row_starts_open_and_has_no_arrow_unless_given_one()
+    {
+        var row = new SidebarItem();
+        Assert.True(row.IsExpanded);
+        Assert.False(row.IsCollapsible);
+    }
 }
