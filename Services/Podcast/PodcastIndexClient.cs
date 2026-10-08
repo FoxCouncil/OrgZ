@@ -127,13 +127,33 @@ public static class PodcastIndexClient
 
         var url = $"{BaseUrl}/podcasts/byfeedurl?url={Uri.EscapeDataString(feedUrl.Trim())}";
         var single = await GetAsync<PodcastFeedResponse>(url, ct);
-        if (single?.Feed is { Id: > 0 } feed)
+        if (FeedFromLookup(single, null) is { } feed)
         {
             return feed;
         }
 
-        var plural = await GetAsync<PodcastFeedsResponse>(url, ct);
-        return plural?.Feeds?.FirstOrDefault(f => f.Id > 0);
+        return FeedFromLookup(null, await GetAsync<PodcastFeedsResponse>(url, ct));
+    }
+
+    /// <summary>The feed a by-URL lookup found, from either response shape; null when it found none.</summary>
+    internal static PodcastFeed? FeedFromLookup(PodcastFeedResponse? single, PodcastFeedsResponse? plural)
+        => single?.Feed is { Id: > 0 } feed ? feed : plural?.Feeds?.FirstOrDefault(f => f.Id > 0);
+
+    /// <summary>Reads a by-URL lookup response body, whichever shape it came back in. A not-found answer
+    /// carries <c>"feed": []</c>, which doesn't read as a feed at all - that is "nothing", as it is live.</summary>
+    internal static PodcastFeed? ParseFeedLookup(string json)
+        => FeedFromLookup(TryDeserialize<PodcastFeedResponse>(json), TryDeserialize<PodcastFeedsResponse>(json));
+
+    private static T? TryDeserialize<T>(string json) where T : class
+    {
+        try
+        {
+            return JsonSerializer.Deserialize<T>(json, JsonOpts);
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
     }
 
     public static async Task<PodcastFeed?> GetPodcastByFeedIdAsync(long feedId, CancellationToken ct = default)

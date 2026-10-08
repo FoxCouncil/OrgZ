@@ -438,6 +438,10 @@ public partial class PodcastsViewModel : ObservableObject
     }
 
     /// <summary>Subscribes to a feed by its RSS URL, resolved through the PodcastIndex directory.</summary>
+    /// <summary>Resolves an RSS URL to its directory entry. The PodcastIndex lookup; replaceable so the
+    /// add and import flows can be exercised without the network.</summary>
+    internal Func<string, CancellationToken, Task<PodcastFeed?>> FeedLookup { get; set; } = PodcastIndexClient.GetPodcastByFeedUrlAsync;
+
     internal async Task AddByRssUrlAsync(string? url)
     {
         if (string.IsNullOrWhiteSpace(url))
@@ -446,7 +450,7 @@ public partial class PodcastsViewModel : ObservableObject
         }
 
         SubscriptionsStatus = "Looking up feed…";
-        var feed = await PodcastIndexClient.GetPodcastByFeedUrlAsync(url);
+        var feed = await FeedLookup(url, CancellationToken.None);
         if (feed is null || feed.Id <= 0)
         {
             SubscriptionsStatus = "That RSS URL isn't in the PodcastIndex directory.";
@@ -485,7 +489,7 @@ public partial class PodcastsViewModel : ObservableObject
         for (int i = 0; i < urls.Count; i++)
         {
             SubscriptionsStatus = $"Importing {i + 1} of {urls.Count}…";
-            var feed = await PodcastIndexClient.GetPodcastByFeedUrlAsync(urls[i]);
+            var feed = await FeedLookup(urls[i], CancellationToken.None);
             if (feed is null || feed.Id <= 0)
             {
                 unknown++;
