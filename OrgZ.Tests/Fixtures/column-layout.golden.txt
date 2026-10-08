@@ -10,7 +10,7 @@ Music [host=Grid]
   Plays | PlayCount | RightAligned | 60px | sro | hidden
   Extension | Extension | Text | auto | sro | hidden
   Has Album Art | HasAlbumArt | CheckBox | auto | sro | hidden
-  Rating | RatingDisplay | Rating | 110px | -ro
+  Rating | RatingDisplay | Rating | 110px | sro
 Radio [host=Grid, group=Tags]
   (blank) | IsPlaying | PlayIndicator | 30px | ---
   Stream | Title | FavoriteTitle | 2* | sro
@@ -29,7 +29,7 @@ Favorites [host=Grid]
   Plays | PlayCount | RightAligned | 60px | sro | hidden
   Extension | Extension | Text | auto | sro | hidden
   Has Album Art | HasAlbumArt | CheckBox | auto | sro | hidden
-  Rating | RatingDisplay | Rating | 110px | -ro
+  Rating | RatingDisplay | Rating | 110px | sro
 BadFormat [host=Grid]
   (blank) | IsPlaying | PlayIndicator | 30px | ---
   Title | Title | FavoriteTitle | 1* | sro
@@ -55,7 +55,7 @@ Audiobooks [host=AudiobooksPanel]
   Plays | PlayCount | RightAligned | 60px | sro | hidden
   Extension | Extension | Text | auto | sro | hidden
   Has Album Art | HasAlbumArt | CheckBox | auto | sro | hidden
-  Rating | RatingDisplay | Rating | 110px | -ro
+  Rating | RatingDisplay | Rating | 110px | sro
 Device [host=Grid]
   (blank) | IsPlaying | PlayIndicator | 30px | ---
   Title | Title | FavoriteTitle | 1* | sro
@@ -67,7 +67,7 @@ Device [host=Grid]
   Plays | PlayCount | RightAligned | 60px | sro | hidden
   Extension | Extension | Text | auto | sro | hidden
   Has Album Art | HasAlbumArt | CheckBox | auto | sro | hidden
-  Rating | RatingDisplay | Rating | 110px | -ro
+  Rating | RatingDisplay | Rating | 110px | sro
 Share [host=Grid]
   # | PlaylistPosition | RightAligned | 44px | sr-
   (blank) | IsPlaying | PlayIndicator | 30px | ---
@@ -91,7 +91,7 @@ DeviceKind:Music [host=Grid]
   Plays | PlayCount | RightAligned | 60px | sro | hidden
   Extension | Extension | Text | auto | sro | hidden
   Has Album Art | HasAlbumArt | CheckBox | auto | sro | hidden
-  Rating | RatingDisplay | Rating | 110px | -ro
+  Rating | RatingDisplay | Rating | 110px | sro
 DeviceKind:Podcast [host=Grid, group=Album]
   (blank) | IsPlaying | PlayIndicator | 30px | ---
   Episode | Title | Text | 2* | sro
@@ -107,7 +107,7 @@ DeviceKind:Audiobook [host=Grid]
   Plays | PlayCount | RightAligned | 60px | sro | hidden
   Extension | Extension | Text | auto | sro | hidden
   Has Album Art | HasAlbumArt | CheckBox | auto | sro | hidden
-  Rating | RatingDisplay | Rating | 110px | -ro
+  Rating | RatingDisplay | Rating | 110px | sro
 DevicePlaylist [host=Grid]
   (blank) | IsPlaying | PlayIndicator | 30px | ---
   # | PlaylistPosition | RightAligned | 44px | sr-
@@ -132,4 +132,4 @@ Playlist [host=Grid]
   Plays | PlayCount | RightAligned | 60px | sro | hidden
   Extension | Extension | Text | auto | sro | hidden
   Has Album Art | HasAlbumArt | CheckBox | auto | sro | hidden
-  Rating | RatingDisplay | Rating | 110px | -ro
+  Rating | RatingDisplay | Rating | 110px | sro

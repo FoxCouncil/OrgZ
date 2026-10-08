@@ -168,6 +168,9 @@ public partial class MediaItem : ObservableObject
     [ObservableProperty]
     private uint? _disc;
 
+    /// <summary>What the Track # column sorts by: disc first, then track. "3 of 12" as text would sort after "10 of 12".</summary>
+    public long TrackSortKey => ((long)(Disc ?? 0) << 32) | (Track ?? 0);
+
     [ObservableProperty]
     private uint? _totalDiscs;
 

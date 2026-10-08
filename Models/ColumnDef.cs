@@ -33,6 +33,12 @@ public record ColumnDef
     public string? StringFormat { get; init; }
 
     /// <summary>
+    /// The property a header click sorts by, when it isn't <see cref="BindingPath"/> - a column that shows
+    /// text made from a number ("3 of 12", "320 kbps") must sort by the number, or 10 lands before 3.
+    /// </summary>
+    public string? SortPath { get; init; }
+
+    /// <summary>
     /// Whether this column is visible when the view loads for the first time with no
     /// saved user preference. Users can toggle visibility via the column-header right-
     /// click menu, and that override is persisted per view; this flag only controls

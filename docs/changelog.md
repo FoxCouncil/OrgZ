@@ -1,6 +1,18 @@
 # Changelog
 
-## v0.17.27 (Current)
+## v0.17.28 (Current)
+
+### Library
+
+- Fixed column sorting. Title, Duration, Year, Plays, Track #, Bit Rate, Codec and Country headers did nothing
+- A column sort stays when the list refreshes
+- Track # sorts by disc and track, Bit Rate by number
+- Rating column is sortable
+- Fixed clicking the album art jumping to the wrong row in a sorted list. The playing track is centred
+- Playing from a sorted list follows the sorted order
+- Drag reordering in a playlist is off while a column sort is on
+
+## v0.17.27
 
 ### Devices
 

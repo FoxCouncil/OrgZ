@@ -708,6 +708,19 @@ internal partial class MainWindowViewModel : ObservableObject, IDisposable
     internal const string UnreadableIPodMessage =
         "This iPod appears to be corrupted. You may need to restore it before it can be used. You may also try disconnecting and reconnecting the iPod.";
 
+    /// <summary>
+    /// The rows in the order the grid shows them - after a header sort. <see cref="FilteredItems"/> is the
+    /// view's own order, before any header sort; anything that plays, scrolls to or picks "the first row"
+    /// must use this instead, or a sorted view plays and jumps in the unsorted order.
+    /// </summary>
+    internal List<MediaItem> DisplayedItems
+        => FilteredItemsView is { SortDescriptions.Count: > 0 } view ? view.OfType<MediaItem>().ToList() : FilteredItems;
+
+    /// <summary>True when a header sort is applied over the view's own order, so a row's place on screen is not
+    /// its place in the playlist or on the device - drag-reordering can't work then.</summary>
+    internal bool HasHeaderSort
+        => FilteredItemsView is { } view && view.SortDescriptions.Count > (view.GroupDescriptions.Count > 0 ? 1 : 0);
+
     internal static string DescribeEmptyView(SidebarItem? view)
     {
         if (view is null)
@@ -1426,6 +1439,16 @@ internal partial class MainWindowViewModel : ObservableObject, IDisposable
         return true;
     }
 
+    /// <summary>Marks a view's cached rows out of date so the next visit rebuilds them. The entry is kept, not
+    /// removed, so the rebuild still finds the view's header sort and carries it over.</summary>
+    private void InvalidateView(string viewKey)
+    {
+        if (_viewCache.TryGetValue(viewKey, out var cached))
+        {
+            _viewCache[viewKey] = cached with { Version = -1 };
+        }
+    }
+
     private void ApplyFilter(bool fromViewSwitch = false)
     {
         if (_activeViewConfig == null)
@@ -1542,9 +1565,23 @@ internal partial class MainWindowViewModel : ObservableObject, IDisposable
             // the first-seen genre wins the top slot regardless of name).
             var source = new ObservableCollection<MediaItem>(list);
             var view = new DataGridCollectionView(source);
+
             if (_activeViewConfig.GroupByPath != null)
             {
                 view.GroupDescriptions.Add(new DataGridPathGroupDescription(_activeViewConfig.GroupByPath));
+            }
+
+            // A header sort lives on the view, so a rebuilt view would silently drop it - which made sorting
+            // look like it worked only sometimes. Carry it over; it already holds the group sort when grouped.
+            if (_viewCache.TryGetValue(viewKey, out var prior) && prior.View.SortDescriptions.Count > 0)
+            {
+                foreach (var sort in prior.View.SortDescriptions)
+                {
+                    view.SortDescriptions.Add(sort);
+                }
+            }
+            else if (_activeViewConfig.GroupByPath != null)
+            {
                 view.SortDescriptions.Add(DataGridSortDescription.FromPath(
                     _activeViewConfig.GroupByPath,
                     System.ComponentModel.ListSortDirection.Ascending));
@@ -2213,9 +2250,9 @@ internal partial class MainWindowViewModel : ObservableObject, IDisposable
                 {
                     PlayRadioStation(SelectedItem);
                 }
-                else if (FilteredItems.Count > 0)
+                else if (DisplayedItems.FirstOrDefault() is { } firstStation)
                 {
-                    PlayRadioStation(FilteredItems[0]);
+                    PlayRadioStation(firstStation);
                 }
                 return;
             }
@@ -2224,9 +2261,9 @@ internal partial class MainWindowViewModel : ObservableObject, IDisposable
             {
                 PlayMusicItem(SelectedItem);
             }
-            else if (FilteredItems.Count > 0)
+            else if (DisplayedItems.FirstOrDefault() is { } firstTrack)
             {
-                PlayMusicItem(FilteredItems[0]);
+                PlayMusicItem(firstTrack);
             }
         });
     }
@@ -2952,8 +2989,10 @@ internal partial class MainWindowViewModel : ObservableObject, IDisposable
             // produces the same source list -- so a search that narrows the
             // visible tracks rebuilds the queue against the filtered set
             // (otherwise shuffle would pick from the wider pre-search list).
+            // Play on in the order the list is shown - a header sort included.
+            var shown = DisplayedItems;
             if (_playbackContext != null
-                && _playbackContext.MatchesSource(FilteredItems)
+                && _playbackContext.MatchesSource(shown)
                 && _playbackContext.JumpTo(file))
             {
                 OnPropertyChanged(nameof(PlaybackContextUpcoming));
@@ -2962,7 +3001,7 @@ internal partial class MainWindowViewModel : ObservableObject, IDisposable
             }
 
             _playbackContext?.Release();
-            _playbackContext = new PlaybackContext(FilteredItems, file, ShuffleMode == ShuffleMode.On, ShuffleByPreference) { RepeatMode = RepeatMode };
+            _playbackContext = new PlaybackContext(shown, file, ShuffleMode == ShuffleMode.On, ShuffleByPreference) { RepeatMode = RepeatMode };
             OnPropertyChanged(nameof(PlaybackContextUpcoming));
             ExecutePlayMusic(file);
         });
@@ -3002,8 +3041,9 @@ internal partial class MainWindowViewModel : ObservableObject, IDisposable
 
                 _playbackOriginViewKey = SelectedSidebarItem?.ViewConfigKey;
 
+                var shownStations = DisplayedItems;
                 if (_playbackContext != null
-                    && _playbackContext.MatchesSource(FilteredItems)
+                    && _playbackContext.MatchesSource(shownStations)
                     && _playbackContext.JumpTo(station))
                 {
                     OnPropertyChanged(nameof(PlaybackContextUpcoming));
@@ -3012,7 +3052,7 @@ internal partial class MainWindowViewModel : ObservableObject, IDisposable
                 }
 
                 _playbackContext?.Release();
-                _playbackContext = new PlaybackContext(FilteredItems, station, ShuffleMode == ShuffleMode.On, ShuffleByPreference) { RepeatMode = RepeatMode };
+                _playbackContext = new PlaybackContext(shownStations, station, ShuffleMode == ShuffleMode.On, ShuffleByPreference) { RepeatMode = RepeatMode };
                 // See PlayMusicItem: the origin is the view the user picked in.
                 OnPropertyChanged(nameof(PlaybackContextUpcoming));
                 ExecutePlayRadio(station);
@@ -4254,7 +4294,7 @@ internal partial class MainWindowViewModel : ObservableObject, IDisposable
 
         // Same stale-cache hole as playlists: switching views never bumps the version, so the
         // Favorites cache must die now or the next visit serves the pre-toggle list.
-        _viewCache.Remove("Favorites");
+        InvalidateView("Favorites");
 
         // Only rebuild the list when viewing Favorites (item may need to appear/disappear)
         if (SelectedSidebarItem?.IsFavorites == true)
@@ -4277,7 +4317,7 @@ internal partial class MainWindowViewModel : ObservableObject, IDisposable
         }
         item.IsFavorite = true;
         PersistFavorite(item);
-        _viewCache.Remove("Favorites");   // see ToggleFavorite - a view switch alone reuses stale caches
+        InvalidateView("Favorites");   // see ToggleFavorite - a view switch alone reuses stale caches
         if (SelectedSidebarItem?.IsFavorites == true)
         {
             ApplyFilter();
@@ -4312,8 +4352,8 @@ internal partial class MainWindowViewModel : ObservableObject, IDisposable
 
         MediaCache.RemoveUserStation(station.Id);
         _allItems.Remove(station);
-        _viewCache.Remove("Radio");
-        _viewCache.Remove("Favorites");
+        InvalidateView("Radio");
+        InvalidateView("Favorites");
         ApplyFilter();
         UpdateMainStatus($"Removed “{station.Title}”.");
     }

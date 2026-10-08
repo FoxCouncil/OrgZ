@@ -314,7 +314,8 @@ public partial class MainWindow : Window
             return;
         }
 
-        var items = _viewModel.FilteredItems;
+        // The rows as shown: after a header sort, a track's place on screen isn't its place in the view's own order.
+        var items = _viewModel.DisplayedItems;
         var index = items.FindIndex(i => i.Id == item.Id);
         if (index < 0)
         {
@@ -358,8 +359,8 @@ public partial class MainWindow : Window
             return;
         }
 
-        // Match by Id, not reference: a rebuilt view hands back equal-but-new instances.
-        var items = _viewModel.FilteredItems;
+        // Match by Id, not reference: a rebuilt view hands back equal-but-new instances. Rows as shown.
+        var items = _viewModel.DisplayedItems;
         var index = items.FindIndex(i => i.Id == anchor.Id);
         if (index < 0 || items.Count == 0)
         {
@@ -1057,6 +1058,10 @@ public partial class MainWindow : Window
 
             col.Width = new DataGridLength(def.WidthValue, def.WidthType);
             col.CanUserSort = def.CanUserSort;
+
+            // Template columns have no binding the grid can sort by, so without this a header click on
+            // Title, Duration, Year, Plays, Track #, Bit Rate, Codec, Country or Rating did nothing.
+            col.SortMemberPath = def.SortPath ?? def.BindingPath;
             col.CanUserResize = def.CanUserResize;
             col.CanUserReorder = def.CanUserReorder;
 
@@ -1720,9 +1725,9 @@ public partial class MainWindow : Window
                 e.Handled = true;
                 return;
             }
-            if (_viewModel.FilteredItems.Count > 0)
+            if (_viewModel.DisplayedItems.FirstOrDefault() is { } first)
             {
-                _viewModel.SelectedItem = _viewModel.FilteredItems[0];
+                _viewModel.SelectedItem = first;
                 _viewModel.DataGridRowDoubleClick();
                 e.Handled = true;
                 return;
@@ -1937,7 +1942,9 @@ public partial class MainWindow : Window
         var data = new DataTransfer();
         data.Add(DataTransferItem.Create(Sidebar.MediaItemDragFormat, "media"));
 
-        if (_viewModel.ActivePlaylistId.HasValue && _gridDragRowIndex >= 0)
+        // Reordering by drag only makes sense in the playlist's own order - with a header sort on, a row's
+        // place on screen isn't its place in the playlist, and the drop moved the wrong track.
+        if (_viewModel.ActivePlaylistId.HasValue && _gridDragRowIndex >= 0 && !_viewModel.HasHeaderSort)
         {
             data.Add(DataTransferItem.Create(PlaylistRowDragFormat, "row"));
         }

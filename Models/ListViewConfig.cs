@@ -94,7 +94,7 @@ public static class ListViewConfigs
                 new ColumnDef { Header = "Plays", BindingPath = "PlayCount", Type = ColumnType.RightAligned, WidthType = DataGridLengthUnitType.Pixel, WidthValue = 60, IsDefaultVisible = false },
                 new ColumnDef { Header = "Extension", BindingPath = "Extension", IsDefaultVisible = false },
                 new ColumnDef { Header = "Has Album Art", BindingPath = "HasAlbumArt", Type = ColumnType.CheckBox, IsDefaultVisible = false },
-                new ColumnDef { Header = "Rating", BindingPath = "RatingDisplay", Type = ColumnType.Rating, WidthType = DataGridLengthUnitType.Pixel, WidthValue = 110, CanUserSort = false },
+                new ColumnDef { Header = "Rating", BindingPath = "RatingDisplay", SortPath = nameof(MediaItem.Rating), Type = ColumnType.Rating, WidthType = DataGridLengthUnitType.Pixel, WidthValue = 110 },
             ],
             // Local library audiobooks only - a connected iPod's audiobooks belong to its own
             // device Audiobooks node, the same partition the Music view keeps.
@@ -472,7 +472,7 @@ public static class ListViewConfigs
         new ColumnDef { Header = "", BindingPath = "IsPlaying", Type = ColumnType.PlayIndicator, WidthType = DataGridLengthUnitType.Pixel, WidthValue = 30, CanUserSort = false, CanUserResize = false, CanUserReorder = false },
         new ColumnDef { Header = "Title", BindingPath = "Title", Type = ColumnType.FavoriteTitle, WidthType = DataGridLengthUnitType.Star, WidthValue = 1 },
         new ColumnDef { Header = "Artist", BindingPath = "Artist", WidthType = DataGridLengthUnitType.Star, WidthValue = 1 },
-        new ColumnDef { Header = "Track #", BindingPath = "TrackDisplay", WidthType = DataGridLengthUnitType.Pixel, WidthValue = 65, Type = ColumnType.RightAligned, FontSize = 11, LetterSpacing = -0.5 },
+        new ColumnDef { Header = "Track #", BindingPath = "TrackDisplay", SortPath = nameof(MediaItem.TrackSortKey), WidthType = DataGridLengthUnitType.Pixel, WidthValue = 65, Type = ColumnType.RightAligned, FontSize = 11, LetterSpacing = -0.5 },
         new ColumnDef { Header = "Album", BindingPath = "Album", WidthType = DataGridLengthUnitType.Star, WidthValue = 1 },
         new ColumnDef { Header = "Duration", BindingPath = "Duration", Type = ColumnType.Centered, WidthType = DataGridLengthUnitType.Pixel, WidthValue = 80, StringFormat = "m\\:ss" },
         new ColumnDef { Header = "Year", BindingPath = "Year", WidthType = DataGridLengthUnitType.Pixel, WidthValue = 60, Type = ColumnType.Centered },
@@ -480,7 +480,7 @@ public static class ListViewConfigs
         new ColumnDef { Header = "Plays", BindingPath = "PlayCount", Type = ColumnType.RightAligned, WidthType = DataGridLengthUnitType.Pixel, WidthValue = 60, IsDefaultVisible = false },
         new ColumnDef { Header = "Extension", BindingPath = "Extension", IsDefaultVisible = false },
         new ColumnDef { Header = "Has Album Art", BindingPath = "HasAlbumArt", Type = ColumnType.CheckBox, IsDefaultVisible = false },
-        new ColumnDef { Header = "Rating", BindingPath = "RatingDisplay", Type = ColumnType.Rating, WidthType = DataGridLengthUnitType.Pixel, WidthValue = 110, CanUserSort = false },
+        new ColumnDef { Header = "Rating", BindingPath = "RatingDisplay", SortPath = nameof(MediaItem.Rating), Type = ColumnType.Rating, WidthType = DataGridLengthUnitType.Pixel, WidthValue = 110 },
     ];
 
     /// <summary>
@@ -494,7 +494,7 @@ public static class ListViewConfigs
             .Where(c => c.Type != ColumnType.Rating)
             .Select(c => c.Type != ColumnType.FavoriteTitle
                 ? c
-                : new ColumnDef { Header = c.Header, BindingPath = c.BindingPath, WidthType = c.WidthType, WidthValue = c.WidthValue }),
+                : new ColumnDef { Header = c.Header, BindingPath = c.BindingPath, SortPath = c.SortPath, WidthType = c.WidthType, WidthValue = c.WidthValue }),
     ];
 
     /// <summary>
@@ -542,7 +542,7 @@ public static class ListViewConfigs
                 new ColumnDef { Header = "", BindingPath = "IsPlaying", Type = ColumnType.PlayIndicator, WidthType = DataGridLengthUnitType.Pixel, WidthValue = 30, CanUserSort = false, CanUserResize = false, CanUserReorder = false },
                 new ColumnDef { Header = "Stream", BindingPath = "Title", Type = ColumnType.FavoriteTitle, WidthType = DataGridLengthUnitType.Star, WidthValue = 2 },
                 new ColumnDef { Header = "Country", BindingPath = "CountryCode", Type = ColumnType.Flag, WidthType = DataGridLengthUnitType.Pixel, WidthValue = 60 },
-                new ColumnDef { Header = "Bit Rate", BindingPath = "BitrateLabel", Type = ColumnType.RightAligned, WidthType = DataGridLengthUnitType.Pixel, WidthValue = 70, FontSize = 11 },
+                new ColumnDef { Header = "Bit Rate", BindingPath = "BitrateLabel", SortPath = nameof(MediaItem.Bitrate), Type = ColumnType.RightAligned, WidthType = DataGridLengthUnitType.Pixel, WidthValue = 70, FontSize = 11 },
                 new ColumnDef { Header = "Codec", BindingPath = "CodecLabel", Type = ColumnType.Badge, WidthType = DataGridLengthUnitType.Pixel, WidthValue = 70 },
             ],
             BaseFilter = item => item.Kind == MediaKind.Radio,
