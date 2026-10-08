@@ -747,47 +747,52 @@ internal partial class MainWindowViewModel
 
     private async Task MirrorRemoveAsync(ConnectedDevice dev, IPodDevice ipod, SyncPlan plan)
     {
-        var keep = new DeviceTrackIdentity.KeepSet();
-        void Note(MediaItem t) => keep.Add(t);
-
-        if (plan.EntireLibrary)
-        {
-            foreach (var m in _allItems.Where(i => IsLocalLibraryFile(i) && i.Kind == MediaKind.Music))
-            {
-                Note(m);
-            }
-        }
-        if (plan.SyncsFavorites)
-        {
-            foreach (var f in FavoriteMusicFiles())
-            {
-                Note(f);
-            }
-        }
-        var keepLookup = BuildItemLookup();
-        foreach (var pid in PlaylistIdsFor(plan, ipod))
-        {
-            foreach (var t in await Task.Run(() => GetPlaylistMediaItems(pid, keepLookup)))
-            {
-                Note(t);
-            }
-        }
-        if (plan.Audiobooks)
-        {
-            foreach (var a in _allItems.Where(i => IsLocalLibraryFile(i) && i.Kind == MediaKind.Audiobook))
-            {
-                Note(a);
-            }
-        }
-
-        // What the mirror prunes: always music + audiobooks (keep-sets come from the library), and
-        // podcasts only when they're deselected entirely - pruning stale episodes WHILE subscribed
-        // needs the downloaded-episode enumeration and is a follow-up.
+        // Snapshots on the UI thread (the live collections belong to it); everything heavy after that runs in
+        // the background. Hashing every library path and checking every device track against them is
+        // seconds of work on a big library, and on the UI thread it froze the window before the prompt.
         var deviceSource = $"device:{dev.MountPath}";
-        var prune = _allItems.Where(i =>
-            i.Source == deviceSource &&
-            (i.Kind == MediaKind.Music || i.Kind == MediaKind.Audiobook || (i.Kind == MediaKind.Podcast && !plan.Podcasts)));
-        var toRemove = MirrorRemovals(prune, keep);
+        var library = _allItems.ToList();
+        var favorites = plan.SyncsFavorites ? FavoriteMusicFiles() : [];
+        var keepLookup = BuildItemLookup();
+
+        var toRemove = await Task.Run(() =>
+        {
+            var keep = new DeviceTrackIdentity.KeepSet();
+
+            if (plan.EntireLibrary)
+            {
+                foreach (var m in library.Where(i => IsLocalLibraryFile(i) && i.Kind == MediaKind.Music))
+                {
+                    keep.Add(m);
+                }
+            }
+            foreach (var f in favorites)
+            {
+                keep.Add(f);
+            }
+            foreach (var pid in PlaylistIdsFor(plan, ipod))
+            {
+                foreach (var t in GetPlaylistMediaItems(pid, keepLookup))
+                {
+                    keep.Add(t);
+                }
+            }
+            if (plan.Audiobooks)
+            {
+                foreach (var a in library.Where(i => IsLocalLibraryFile(i) && i.Kind == MediaKind.Audiobook))
+                {
+                    keep.Add(a);
+                }
+            }
+
+            // What the mirror prunes: always music + audiobooks (keep-sets come from the library), and
+            // podcasts only when they're deselected entirely - pruning stale episodes WHILE subscribed
+            // needs the downloaded-episode enumeration and is a follow-up.
+            var prune = library.Where(i =>
+                i.Source == deviceSource &&
+                (i.Kind == MediaKind.Music || i.Kind == MediaKind.Audiobook || (i.Kind == MediaKind.Podcast && !plan.Podcasts)));
+            return MirrorRemovals(prune, keep);
+        });
 
         // Orphaned playlists: device playlists the plan no longer names. Favorites (when selected) and
         // the Podcasts container are protected here; the master/Library list is protected by the tier.
@@ -796,7 +801,7 @@ internal partial class MainWindowViewModel
         {
             keepNames.Add("Favorites");
         }
-        var keptPlaylists = PlaylistIdsFor(plan, ipod);
+        var keptPlaylists = await Task.Run(() => PlaylistIdsFor(plan, ipod));
         if (keptPlaylists.Count > 0)
         {
             var nameById = await Task.Run(() => MediaCache.LoadAllPlaylists().ToDictionary(p => p.Id, p => p.Name));
@@ -824,13 +829,19 @@ internal partial class MainWindowViewModel
             return;   // kept - this sync stays additive
         }
 
+        // Shown on the LCD's second row as it goes - removing hundreds of tracks takes a while, and a sync
+        // that goes quiet looks like one that has stopped.
         int removed = 0;
-        foreach (var item in toRemove)
+        int steps = toRemove.Count + orphanPlaylists.Count;
+        var gone = new HashSet<MediaItem>(ReferenceEqualityComparer.Instance);
+        for (int i = 0; i < toRemove.Count; i++)
         {
+            var item = toRemove[i];
+            SetLcdBusy($"Removing “{item.Title}”", (double)i / steps);
             try
             {
                 await ipod.RemoveTrackAsync(item);
-                _allItems.Remove(item);
+                gone.Add(item);
                 removed++;
             }
             catch (Exception ex)
@@ -838,8 +849,13 @@ internal partial class MainWindowViewModel
                 _log.Warning(ex, "Mirror sync: failed to remove {Track} from {Device}", item.Title, dev.MountPath);
             }
         }
-        foreach (var pl in orphanPlaylists)
+        // One pass over the library, not one per removed track.
+        _allItems.RemoveAll(gone.Contains);
+
+        for (int i = 0; i < orphanPlaylists.Count; i++)
         {
+            var pl = orphanPlaylists[i];
+            SetLcdBusy($"Removing playlist “{pl.Name}”", (double)(toRemove.Count + i) / steps);
             try
             {
                 await ipod.RemovePlaylistAsync(pl.Name);

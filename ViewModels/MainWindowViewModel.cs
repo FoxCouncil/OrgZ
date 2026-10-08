@@ -784,7 +784,9 @@ internal partial class MainWindowViewModel : ObservableObject, IDisposable
     private readonly Dictionary<string, CachedFilterView> _viewCache = new(StringComparer.Ordinal);
     private int _dataVersion;
 
-    private sealed record CachedFilterView(List<MediaItem> Items, DataGridCollectionView View, int Version, string Signature);
+    /// <param name="Source">The live collection the view wraps. Changing it in place updates the grid row by row,
+    /// instead of handing it a new list and redrawing every row.</param>
+    private sealed record CachedFilterView(List<MediaItem> Items, DataGridCollectionView View, int Version, string Signature, ObservableCollection<MediaItem> Source);
 
     // -- Radio Filters --
     //
@@ -1379,6 +1381,51 @@ internal partial class MainWindowViewModel : ObservableObject, IDisposable
         }
     }
 
+    /// <summary>Above this many added or removed rows, one redraw is cheaper than that many row updates.</summary>
+    internal const int MaxInPlaceChanges = 2000;
+
+    /// <summary>
+    /// Turns <paramref name="shown"/> into <paramref name="wanted"/> by removing and inserting rows, when the rows
+    /// they share are in the same order and there aren't too many changes. False - nothing touched - when it
+    /// can't, and the caller rebuilds instead. Rows are compared by identity: they are the same objects.
+    /// </summary>
+    internal static bool UpdateInPlace(ObservableCollection<MediaItem> shown, IReadOnlyList<MediaItem> wanted)
+    {
+        if (shown.Count == wanted.Count && shown.Select((item, i) => ReferenceEquals(item, wanted[i])).All(same => same))
+        {
+            return true;
+        }
+
+        var wantedSet = new HashSet<MediaItem>(wanted, ReferenceEqualityComparer.Instance);
+        var shownSet = new HashSet<MediaItem>(shown, ReferenceEqualityComparer.Instance);
+        int removals = shown.Count(i => !wantedSet.Contains(i));
+        int additions = wanted.Count(i => !shownSet.Contains(i));
+        if (removals + additions > MaxInPlaceChanges)
+        {
+            return false;
+        }
+        if (!shown.Where(wantedSet.Contains).SequenceEqual(wanted.Where(shownSet.Contains), ReferenceEqualityComparer.Instance))
+        {
+            return false;   // reordered: a rebuild is the honest way to show that
+        }
+
+        for (int i = shown.Count - 1; i >= 0; i--)
+        {
+            if (!wantedSet.Contains(shown[i]))
+            {
+                shown.RemoveAt(i);
+            }
+        }
+        for (int i = 0; i < wanted.Count; i++)
+        {
+            if (i >= shown.Count || !ReferenceEquals(shown[i], wanted[i]))
+            {
+                shown.Insert(i, wanted[i]);
+            }
+        }
+        return true;
+    }
+
     private void ApplyFilter(bool fromViewSwitch = false)
     {
         if (_activeViewConfig == null)
@@ -1468,6 +1515,24 @@ internal partial class MainWindowViewModel : ObservableObject, IDisposable
             }
 
             var list = items.ToList();
+
+            // The same view with the same filter: keep the grid's rows and change them in place. Handing
+            // the grid a new list redraws every row - 31,000 on a full iPod - which is the blank blink, and
+            // a sync triggered it after every playlist even when nothing on screen had changed.
+            if (_viewCache.TryGetValue(viewKey, out var previous)
+                && previous.Signature == signature
+                && UpdateInPlace(previous.Source, list))
+            {
+                FilteredItems = list;
+                _viewCache[viewKey] = previous with { Items = list, Version = _dataVersion };
+                FilteredItemsView = previous.View;
+                UpdateViewStats(_activeViewConfig, list);
+                UpdateNavigationButtons();
+                sw.Stop();
+                _log.Debug("ApplyFilter in place: ViewKey={ViewKey} Filtered={FilteredCount} Version={Version} Elapsed={ElapsedMs}ms", viewKey, list.Count, _dataVersion, sw.ElapsedMilliseconds);
+                return;
+            }
+
             FilteredItems = list;
 
             // Build the DataGridCollectionView wrapper. If the view config asks for grouping,
@@ -1475,7 +1540,8 @@ internal partial class MainWindowViewModel : ObservableObject, IDisposable
             // matching SortDescription so the group headers appear in alphabetical order
             // (otherwise DataGridCollectionView falls back to insertion order, which means
             // the first-seen genre wins the top slot regardless of name).
-            var view = new DataGridCollectionView(list);
+            var source = new ObservableCollection<MediaItem>(list);
+            var view = new DataGridCollectionView(source);
             if (_activeViewConfig.GroupByPath != null)
             {
                 view.GroupDescriptions.Add(new DataGridPathGroupDescription(_activeViewConfig.GroupByPath));
@@ -1484,7 +1550,7 @@ internal partial class MainWindowViewModel : ObservableObject, IDisposable
                     System.ComponentModel.ListSortDirection.Ascending));
             }
 
-            _viewCache[viewKey] = new CachedFilterView(list, view, _dataVersion, signature);
+            _viewCache[viewKey] = new CachedFilterView(list, view, _dataVersion, signature, source);
             FilteredItemsView = view;
 
             UpdateViewStats(_activeViewConfig, list);

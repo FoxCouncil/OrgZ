@@ -1,6 +1,16 @@
 # Changelog
 
-## v0.17.26 (Current)
+## v0.17.27 (Current)
+
+### Devices
+
+- Fixed OrgZ going "Not Responding" before a sync asks to remove tracks. Working out what to
+  remove from a large iPod now happens in the background
+- Removing tracks and playlists during a sync now shows its progress, track by track
+- Fixed the track list blinking blank during a sync. It used to be redrawn in full after every
+  playlist the sync wrote; now only the rows that actually change are updated
+
+## v0.17.26
 
 ### Devices
 
