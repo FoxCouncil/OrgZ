@@ -1,6 +1,14 @@
 # Changelog
 
-## v0.17.24 (Current)
+## v0.17.25 (Current)
+
+### Devices
+
+- Fixed OrgZ freezing for up to half a minute at the end of a sync to an iPod with many
+  playlists. The iPod's playlist list in the sidebar was rebuilt once per synced playlist;
+  it is now updated once, and only when it has actually changed
+
+## v0.17.24
 
 ### Podcasts
 

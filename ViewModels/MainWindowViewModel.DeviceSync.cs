@@ -228,7 +228,7 @@ internal partial class MainWindowViewModel
 
                 // Reflect the new playlist in OrgZ's device tree right away.
                 var pl = new DevicePlaylist { Name = name, Key = SanitizeFileName(name), TrackIds = playlistItems.Select(x => x.Id).ToList() };
-                PublishDevicePlaylists(device, WithPlaylist(device.Playlists, pl));
+                PublishDevicePlaylists(device, WithPlaylist(LatestDevicePlaylists(device), pl));
             }
 
             IPodArtworkReader.Invalidate(device.MountPath);
@@ -1910,61 +1910,103 @@ internal partial class MainWindowViewModel
     /// "Playlists" node. Also registers/unregisters the per-playlist view configs so
     /// selecting a playlist in the sidebar filters the grid correctly.
     /// </summary>
+    /// <summary>Playlist lists waiting to be shown, per device. A sync writes one playlist at a time and
+    /// publishes after each; only the newest list matters by the time the UI gets to it.</summary>
+    private readonly Helpers.LatestOnlyQueue<IReadOnlyList<DevicePlaylist>> _pendingDevicePlaylists = new();
+
+    /// <summary>The device's playlists as last published - including one still waiting to be shown - so a
+    /// change made on top of them doesn't lose the ones published just before it.</summary>
+    internal IReadOnlyList<DevicePlaylist> LatestDevicePlaylists(ConnectedDevice device)
+    {
+        return _pendingDevicePlaylists.TryPeek(device.MountPath, out var pending) ? pending : device.Playlists.ToList();
+    }
+
+    /// <summary>
+    /// Shows a device's playlists under it in the sidebar. Calls that arrive before the UI has shown the last
+    /// one merge into a single update with the newest list: a sync of 85 playlists used to queue 85 rebuilds
+    /// of all 85 rows, and the window froze for half a minute laying them out.
+    /// </summary>
     private void PublishDevicePlaylists(ConnectedDevice device, IReadOnlyList<DevicePlaylist> playlists)
     {
+        if (!_pendingDevicePlaylists.Offer(device.MountPath, playlists))
+        {
+            return;   // the update already queued will show this newer list
+        }
+
         Dispatcher.UIThread.Post(() =>
         {
-            var mountPath = device.MountPath;
-
-            // Swap the device's playlist collection atomically - callers can bind to it
-            // if we ever want a device-level playlist header.
-            device.Playlists.Clear();
-            foreach (var pl in playlists)
+            if (_pendingDevicePlaylists.TryTake(device.MountPath, out var latest))
             {
-                device.Playlists.Add(pl);
+                ApplyDevicePlaylists(device, latest);
             }
-
-            // Playlists hang directly off the device node (no "Playlists" grouping node).
-            // If the user disconnected between scan completion and this dispatch, the device
-            // item won't be there - just bail.
-            var deviceViewKey = $"Device:{mountPath}";
-            var deviceParent = DeviceItems.FirstOrDefault(d => d.ViewConfigKey == deviceViewKey);
-            if (deviceParent == null)
-            {
-                return;
-            }
-
-            // Drop previously-published playlist rows (+ their view configs) so a rescan
-            // replaces them cleanly. Identified by the per-playlist view-key prefix, so the
-            // Podcasts / Audiobooks placeholders are left in place.
-            var playlistPrefix = $"Device:{mountPath}:Playlist:";
-            foreach (var stale in deviceParent.Children.Where(c => c.ViewConfigKey?.StartsWith(playlistPrefix, StringComparison.Ordinal) == true).ToList())
-            {
-                if (stale.ViewConfigKey != null)
-                {
-                    ListViewConfigs.Remove(stale.ViewConfigKey);
-                }
-                deviceParent.Children.Remove(stale);
-            }
-
-            // Append the playlists below the Podcasts / Audiobooks nodes - same level, not nested.
-            foreach (var pl in playlists)
-            {
-                var viewKey = $"Device:{mountPath}:Playlist:{pl.Key}";
-                ListViewConfigs.Register(viewKey, ListViewConfigs.BuildDevicePlaylistConfig(viewKey, pl.TrackIds));
-
-                deviceParent.Children.Add(new SidebarItem
-                {
-                    Name = pl.Name,
-                    Icon = "fa-solid fa-list-ul",
-                    Category = "DEVICE",
-                    IsEnabled = true,
-                    ViewConfigKey = viewKey,
-                });
-            }
-
-            _log.Information("Device playlists published: MountPath={MountPath} Count={Count}", mountPath, playlists.Count);
         });
+    }
+
+    private void ApplyDevicePlaylists(ConnectedDevice device, IReadOnlyList<DevicePlaylist> playlists)
+    {
+        var mountPath = device.MountPath;
+
+        // Swap the device's playlist collection atomically - callers can bind to it
+        // if we ever want a device-level playlist header.
+        device.Playlists.Clear();
+        foreach (var pl in playlists)
+        {
+            device.Playlists.Add(pl);
+        }
+
+        // Playlists hang directly off the device node (no "Playlists" grouping node).
+        // If the user disconnected between scan completion and this dispatch, the device
+        // item won't be there - just bail.
+        var deviceViewKey = $"Device:{mountPath}";
+        var deviceParent = DeviceItems.FirstOrDefault(d => d.ViewConfigKey == deviceViewKey);
+        if (deviceParent == null)
+        {
+            return;
+        }
+
+        // Each playlist's track list may have changed even when its name hasn't, so its view is always refreshed.
+        var playlistPrefix = $"Device:{mountPath}:Playlist:";
+        var wanted = playlists.Select(pl => (Key: playlistPrefix + pl.Key, pl.Name)).ToList();
+        foreach (var pl in playlists)
+        {
+            var viewKey = playlistPrefix + pl.Key;
+            ListViewConfigs.Register(viewKey, ListViewConfigs.BuildDevicePlaylistConfig(viewKey, pl.TrackIds));
+        }
+
+        // The rows only change when the list of playlists does. Rebuilding identical rows is what made
+        // a sync's end freeze the window - and it would also drop a selected playlist's row from under it.
+        var shown = deviceParent.Children.Where(c => c.ViewConfigKey?.StartsWith(playlistPrefix, StringComparison.Ordinal) == true).ToList();
+        if (shown.Select(c => (Key: c.ViewConfigKey!, c.Name)).SequenceEqual(wanted))
+        {
+            return;
+        }
+
+        // Drop previously-published playlist rows (+ the views of playlists that are gone). Identified by the
+        // per-playlist view-key prefix, so the Podcasts / Audiobooks placeholders are left in place.
+        var wantedKeys = wanted.Select(w => w.Key).ToHashSet(StringComparer.Ordinal);
+        foreach (var stale in shown)
+        {
+            if (stale.ViewConfigKey != null && !wantedKeys.Contains(stale.ViewConfigKey))
+            {
+                ListViewConfigs.Remove(stale.ViewConfigKey);
+            }
+            deviceParent.Children.Remove(stale);
+        }
+
+        // Append the playlists below the Podcasts / Audiobooks nodes - same level, not nested.
+        foreach (var (viewKey, name) in wanted)
+        {
+            deviceParent.Children.Add(new SidebarItem
+            {
+                Name = name,
+                Icon = "fa-solid fa-list-ul",
+                Category = "DEVICE",
+                IsEnabled = true,
+                ViewConfigKey = viewKey,
+            });
+        }
+
+        _log.Information("Device playlists published: MountPath={MountPath} Count={Count}", mountPath, playlists.Count);
     }
 
 }
