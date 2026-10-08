@@ -1,6 +1,16 @@
 # Changelog
 
-## v0.17.23 (Current)
+## v0.17.24 (Current)
+
+### Podcasts
+
+- **Add RSS Feed…** now adds private and premium feeds - Patreon, Supercast, members-only
+  and self-hosted shows. A feed the podcast directory doesn't list is read straight from its
+  address instead of being refused. A user name and password in the address are sent for
+  feeds that need them. **Import OPML…** brings these feeds in too
+- Private feed keys are kept out of OrgZ's log files
+
+## v0.17.23
 
 ### Devices
 

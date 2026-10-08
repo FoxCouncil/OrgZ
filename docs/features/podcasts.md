@@ -12,6 +12,19 @@ Click **Podcasts** in the sidebar to open the podcast view. It shows featured sh
 
 Open a show to see its episodes, then **Subscribe**. Once you have at least one subscription, an indented **Subscriptions** row appears under **Podcasts** in the sidebar for quick access to the shows you follow.
 
+### Adding a feed by its address
+
+In **Subscriptions**, **Add RSS Feed…** takes a feed's address. This is how you add a
+private or premium feed - Patreon, Supercast, a members-only show - or a self-hosted one.
+OrgZ looks the address up in the podcast directory first; when the directory doesn't list
+it, OrgZ reads the feed itself. A feed protected by a user name and password can be added
+as `https://name:password@example.com/feed`.
+
+Private feed addresses carry their key, so OrgZ leaves the key out of its log files.
+
+**Import OPML…** adds every feed in an OPML file - the subscription list most podcast apps
+export - the same way, private feeds included. **Export OPML…** saves yours.
+
 ## Subscription rules
 
 New episodes are handled automatically according to the defaults in **Settings → Podcasts**:

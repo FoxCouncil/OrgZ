@@ -201,6 +201,17 @@ public static class PodcastCache
         return list;
     }
 
+    /// <summary>The RSS URL a subscription was made from, or null when there is no such subscription.</summary>
+    public static string? GetFeedUrl(long feedId)
+    {
+        using var connection = new SqliteConnection(ConnectionString);
+        connection.Open();
+        using var cmd = connection.CreateCommand();
+        cmd.CommandText = "SELECT FeedUrl FROM PodcastSubscription WHERE FeedId = @id LIMIT 1";
+        cmd.Parameters.AddWithValue("@id", feedId);
+        return cmd.ExecuteScalar() as string;
+    }
+
     public static bool IsSubscribed(long feedId)
     {
         using var connection = new SqliteConnection(ConnectionString);

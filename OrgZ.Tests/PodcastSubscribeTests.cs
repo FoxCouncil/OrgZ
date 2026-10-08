@@ -8,9 +8,10 @@ namespace OrgZ.Tests;
 
 /// <summary>
 /// Subscribing from the Subscriptions view: Add RSS Feed, Import OPML and Export OPML, end to end through
-/// the view model and the subscription store. The PodcastIndex lookup is replaced with a fake directory so
-/// every outcome - found, not listed, already subscribed - is exercised without the network. The store is
-/// redirected to a temp directory so the real library is never touched.
+/// the view model and the subscription store. The PodcastIndex lookup and the direct RSS read are both
+/// replaced with fakes, so every outcome - listed, unlisted but readable (a private feed), unreadable,
+/// already subscribed - is exercised without the network. The store is redirected to a temp directory so
+/// the real library is never touched.
 /// </summary>
 [Collection(LibraryDbCollection.Name)]
 public class PodcastSubscribeTests : IDisposable
@@ -22,6 +23,16 @@ public class PodcastSubscribeTests : IDisposable
 
     /// <summary>Every URL the view model asked the directory about, in order.</summary>
     private readonly List<string> _lookups = [];
+
+    /// <summary>Feeds that can be read straight from their RSS - private ones the directory doesn't list.</summary>
+    private readonly Dictionary<string, DirectFeed.Result> _rss = new(StringComparer.OrdinalIgnoreCase);
+
+    private DirectFeed.Result Private(string title, string url)
+    {
+        var result = new DirectFeed.Result(new PodcastFeed { Id = DirectFeed.FeedIdFor(url), Title = title, FeedUrl = url, Author = "Me" }, []);
+        _rss[url] = result;
+        return result;
+    }
 
     public PodcastSubscribeTests()
     {
@@ -52,6 +63,9 @@ public class PodcastSubscribeTests : IDisposable
                 _lookups.Add(url);
                 return Task.FromResult(_directory.GetValueOrDefault(url));
             },
+            DirectFetch = (url, _) => _rss.TryGetValue(url, out var feed)
+                ? Task.FromResult(feed)
+                : Task.FromException<DirectFeed.Result>(new HttpRequestException("The server answered 404 Not Found.")),
         };
         vm.ReloadSubscriptions();   // drop the designer's sample tiles; start from the (empty) store
         return vm;
@@ -86,15 +100,42 @@ public class PodcastSubscribeTests : IDisposable
     }
 
     [Fact]
-    public async Task A_feed_the_directory_does_not_know_is_refused_and_nothing_is_stored()
+    public async Task A_private_feed_the_directory_does_not_list_is_read_from_its_own_url()
     {
+        Private("My Patreon Show", "https://private.example/patreon-feed?token=abc");
         var vm = ViewModel();
 
         await vm.AddByRssUrlAsync("https://private.example/patreon-feed?token=abc");
 
+        var sub = Assert.Single(PodcastCache.GetSubscriptions());
+        Assert.True(DirectFeed.IsDirect(sub.FeedId));
+        Assert.Equal("My Patreon Show", sub.Title);
+        Assert.Equal("https://private.example/patreon-feed?token=abc", sub.FeedUrl);
+        Assert.Equal("Subscribed to “My Patreon Show”.", vm.SubscriptionsStatus);
+    }
+
+    [Fact]
+    public async Task A_listed_feed_is_taken_from_the_directory_not_read_directly()
+    {
+        Listed(101, "Radiolab", "https://feeds.example/radiolab.xml");
+        Private("Radiolab (raw)", "https://feeds.example/radiolab.xml");
+        var vm = ViewModel();
+
+        await vm.AddByRssUrlAsync("https://feeds.example/radiolab.xml");
+
+        Assert.Equal(101, Assert.Single(PodcastCache.GetSubscriptions()).FeedId);
+    }
+
+    [Fact]
+    public async Task A_feed_that_is_neither_listed_nor_readable_is_refused_with_the_reason()
+    {
+        var vm = ViewModel();
+
+        await vm.AddByRssUrlAsync("https://private.example/gone.xml");
+
         Assert.Empty(PodcastCache.GetSubscriptions());
         Assert.Empty(vm.Subscriptions);
-        Assert.Equal("That RSS URL isn't in the PodcastIndex directory.", vm.SubscriptionsStatus);
+        Assert.Equal("Couldn't read that feed: The server answered 404 Not Found.", vm.SubscriptionsStatus);
     }
 
     [Fact]
@@ -106,7 +147,19 @@ public class PodcastSubscribeTests : IDisposable
         await vm.AddByRssUrlAsync("https://feeds.example/zero.xml");
 
         Assert.Empty(PodcastCache.GetSubscriptions());
-        Assert.Equal("That RSS URL isn't in the PodcastIndex directory.", vm.SubscriptionsStatus);
+        Assert.StartsWith("Couldn't read that feed:", vm.SubscriptionsStatus);
+    }
+
+    [Fact]
+    public async Task Adding_the_same_private_feed_twice_keeps_one_subscription()
+    {
+        Private("My Patreon Show", "https://private.example/feed?token=abc");
+        var vm = ViewModel();
+
+        await vm.AddByRssUrlAsync("https://private.example/feed?token=abc");
+        await vm.AddByRssUrlAsync("  https://private.example/feed?token=abc  ");
+
+        Assert.Single(PodcastCache.GetSubscriptions());
     }
 
     [Fact]
@@ -171,7 +224,7 @@ public class PodcastSubscribeTests : IDisposable
 
         Assert.Equal([101L, 202L, 303L], PodcastCache.GetSubscriptions().Select(s => s.FeedId).OrderBy(id => id));
         Assert.Equal(3, vm.Subscriptions.Count);
-        Assert.Equal("Imported 2 feed(s), 1 already subscribed, 1 not in the directory.", vm.SubscriptionsStatus);
+        Assert.Equal("Imported 2 feed(s), 1 already subscribed, 1 couldn't be read.", vm.SubscriptionsStatus);
     }
 
     [Fact]
@@ -236,14 +289,42 @@ public class PodcastSubscribeTests : IDisposable
     }
 
     [Fact]
-    public async Task A_file_whose_feeds_are_all_unlisted_imports_nothing()
+    public async Task A_file_whose_feeds_cannot_be_read_imports_nothing()
     {
         var vm = ViewModel();
 
         await vm.ImportOpmlAsync(Opml("https://private.example/a.xml", "https://private.example/b.xml"));
 
         Assert.Empty(PodcastCache.GetSubscriptions());
-        Assert.Equal("Imported 0 feed(s), 2 not in the directory.", vm.SubscriptionsStatus);
+        Assert.Equal("Imported 0 feed(s), 2 couldn't be read.", vm.SubscriptionsStatus);
+    }
+
+    [Fact]
+    public async Task Importing_brings_in_private_feeds_alongside_listed_ones()
+    {
+        Listed(101, "Radiolab", "https://feeds.example/radiolab.xml");
+        var mine = Private("My Patreon Show", "https://private.example/feed?token=abc");
+        var vm = ViewModel();
+
+        await vm.ImportOpmlAsync(Opml("https://feeds.example/radiolab.xml", "https://private.example/feed?token=abc"));
+
+        Assert.Equal([101L, mine.Feed.Id], PodcastCache.GetSubscriptions().Select(s => s.FeedId).OrderBy(id => id));
+        Assert.Equal("Imported 2 feed(s).", vm.SubscriptionsStatus);
+    }
+
+    [Fact]
+    public async Task A_private_feed_survives_an_export_and_reimport()
+    {
+        var mine = Private("My Patreon Show", "https://private.example/feed?token=abc");
+        var vm = ViewModel();
+        await vm.AddByRssUrlAsync("https://private.example/feed?token=abc");
+        var exported = vm.ExportOpml();
+
+        PodcastCache.RemoveSubscription(mine.Feed.Id);
+        await vm.ImportOpmlAsync(exported);
+
+        // Same URL, same id - its downloads and per-feed settings still line up after a round trip.
+        Assert.Equal(mine.Feed.Id, Assert.Single(PodcastCache.GetSubscriptions()).FeedId);
     }
 
     // ── Export OPML ──

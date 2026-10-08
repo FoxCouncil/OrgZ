@@ -1,0 +1,357 @@
+// Copyright (c) 2026 FoxCouncil (https://github.com/FoxCouncil/OrgZ)
+
+using System.Net;
+using System.Net.Sockets;
+using System.Text;
+using OrgZ.Services.Podcast;
+
+namespace OrgZ.Tests;
+
+/// <summary>
+/// Reading a podcast straight from its RSS - the path for private, premium and self-hosted feeds the
+/// directory doesn't list. Parsing is checked against feeds shaped like the real ones; fetching is checked
+/// against a tiny local web server, including the user name and password a private feed asks for.
+/// </summary>
+[Collection(LibraryDbCollection.Name)]
+public class DirectFeedTests : IDisposable
+{
+    private readonly string _tempDir = Path.Combine(Path.GetTempPath(), "OrgZ-DirectFeed-" + Path.GetRandomFileName());
+    private readonly string _previousCacheDir = PodcastIndexClient.CacheDir;
+
+    public DirectFeedTests()
+    {
+        Directory.CreateDirectory(_tempDir);
+        PodcastIndexClient.CacheDir = Path.Combine(_tempDir, "cache");
+        PodcastCache.OverrideCacheDirectory(_tempDir);
+        PodcastCache.EnsureCreated();
+    }
+
+    public void Dispose()
+    {
+        PodcastIndexClient.CacheDir = _previousCacheDir;
+        PodcastCache.OverrideCacheDirectory(null);
+        try { Directory.Delete(_tempDir, recursive: true); } catch { }
+    }
+
+    private const string FeedUrl = "https://private.example/feed?token=s3cret";
+
+    private const string Rss = """
+        <?xml version="1.0" encoding="UTF-8"?>
+        <rss version="2.0" xmlns:itunes="http://www.itunes.com/dtds/podcast-1.0.dtd" xmlns:content="http://purl.org/rss/1.0/modules/content/">
+          <channel>
+            <title>Members Only Show</title>
+            <link>https://show.example</link>
+            <description>Bonus episodes for supporters.</description>
+            <language>en-us</language>
+            <itunes:author>Fox Council</itunes:author>
+            <itunes:image href="https://show.example/cover.jpg" />
+            <itunes:explicit>yes</itunes:explicit>
+            <item>
+              <title>Episode 1: Hello</title>
+              <guid isPermaLink="false">ep-0001</guid>
+              <pubDate>Mon, 05 Oct 2026 09:00:00 GMT</pubDate>
+              <enclosure url="https://cdn.example/ep1.mp3?token=s3cret" length="31457280" type="audio/mpeg" />
+              <itunes:duration>1:02:03</itunes:duration>
+              <description>Plain notes.</description>
+              <content:encoded><![CDATA[<p>Rich notes.</p>]]></content:encoded>
+            </item>
+            <item>
+              <title>Episode 2: Again</title>
+              <guid>ep-0002</guid>
+              <pubDate>Tue, 06 Oct 2026 09:00:00 PDT</pubDate>
+              <enclosure url="https://cdn.example/ep2.m4a" length="1000" type="audio/x-m4a" />
+              <itunes:duration>754</itunes:duration>
+              <itunes:image href="https://show.example/ep2.jpg" />
+            </item>
+            <item>
+              <title>A text-only post, no audio</title>
+              <guid>post-1</guid>
+              <pubDate>Wed, 07 Oct 2026 09:00:00 GMT</pubDate>
+            </item>
+          </channel>
+        </rss>
+        """;
+
+    // ── reading a feed ──
+
+    [Fact]
+    public void The_show_is_read_from_the_channel()
+    {
+        var feed = DirectFeed.Parse(FeedUrl, Rss).Feed;
+
+        Assert.Equal(DirectFeed.FeedIdFor(FeedUrl), feed.Id);
+        Assert.True(DirectFeed.IsDirect(feed.Id));
+        Assert.Equal("Members Only Show", feed.Title);
+        Assert.Equal(FeedUrl, feed.FeedUrl);
+        Assert.Equal("https://show.example", feed.HomepageUrl);
+        Assert.Equal("Bonus episodes for supporters.", feed.Description);
+        Assert.Equal("Fox Council", feed.Author);
+        Assert.Equal("https://show.example/cover.jpg", feed.DisplayImage);
+        Assert.Equal("en-us", feed.Language);
+        Assert.True(feed.Explicit);
+        Assert.Equal(2, feed.EpisodeCount);
+    }
+
+    [Fact]
+    public void Episodes_are_read_newest_first_and_posts_without_audio_are_skipped()
+    {
+        var episodes = DirectFeed.Parse(FeedUrl, Rss).Episodes;
+
+        Assert.Equal(["Episode 2: Again", "Episode 1: Hello"], episodes.Select(e => e.Title));
+    }
+
+    [Fact]
+    public void An_episode_carries_everything_the_player_and_downloader_need()
+    {
+        var feedId = DirectFeed.FeedIdFor(FeedUrl);
+        var ep1 = DirectFeed.Parse(FeedUrl, Rss).Episodes.Single(e => e.Guid == "ep-0001");
+
+        Assert.Equal(DirectFeed.EpisodeIdFor(FeedUrl, "ep-0001"), ep1.Id);
+        Assert.True(DirectFeed.IsDirect(ep1.Id));
+        Assert.Equal("https://cdn.example/ep1.mp3?token=s3cret", ep1.EnclosureUrl);
+        Assert.Equal("audio/mpeg", ep1.EnclosureType);
+        Assert.Equal(31457280, ep1.EnclosureLength);
+        Assert.Equal(3723, ep1.DurationSec);
+        Assert.Equal(new DateTimeOffset(2026, 10, 5, 9, 0, 0, TimeSpan.Zero).ToUnixTimeSeconds(), ep1.DatePublishedEpoch);
+        Assert.Equal("<p>Rich notes.</p>", ep1.Description);   // content:encoded wins over the plain description
+        Assert.Equal("https://show.example/cover.jpg", ep1.Image); // no art of its own: the show's
+        Assert.Equal(feedId, ep1.FeedId);
+        Assert.Equal("Members Only Show", ep1.FeedTitle);
+    }
+
+    [Fact]
+    public void An_episode_with_its_own_art_and_a_named_time_zone_is_read()
+    {
+        var ep2 = DirectFeed.Parse(FeedUrl, Rss).Episodes.Single(e => e.Guid == "ep-0002");
+
+        Assert.Equal("https://show.example/ep2.jpg", ep2.Image);
+        Assert.Equal(754, ep2.DurationSec);
+        Assert.Equal(new DateTimeOffset(2026, 10, 6, 16, 0, 0, TimeSpan.Zero).ToUnixTimeSeconds(), ep2.DatePublishedEpoch);  // 09:00 PDT
+    }
+
+    [Fact]
+    public void An_episode_without_a_guid_is_known_by_its_audio_url()
+    {
+        const string rss = """<rss version="2.0"><channel><title>T</title><item><title>X</title><enclosure url="https://cdn.example/x.mp3" type="audio/mpeg" /></item></channel></rss>""";
+
+        var ep = Assert.Single(DirectFeed.Parse(FeedUrl, rss).Episodes);
+
+        Assert.Equal(DirectFeed.EpisodeIdFor(FeedUrl, "https://cdn.example/x.mp3"), ep.Id);
+    }
+
+    [Theory]
+    [InlineData("<html><body>Log in to continue</body></html>")]
+    [InlineData("""{"error":"unauthorized"}""")]
+    [InlineData("<?xml version=\"1.0\"?><feed xmlns=\"http://www.w3.org/2005/Atom\"></feed>")]
+    public void Something_that_is_not_an_rss_feed_is_refused(string body)
+    {
+        Assert.Throws<FormatException>(() => DirectFeed.Parse(FeedUrl, body));
+    }
+
+    [Fact]
+    public void A_feed_with_no_title_is_named_by_its_url()
+    {
+        Assert.Equal(FeedUrl, DirectFeed.Parse(FeedUrl, "<rss><channel></channel></rss>").Feed.Title);
+    }
+
+    // ── ids ──
+
+    [Fact]
+    public void Ids_are_stable_per_url_distinct_between_urls_and_clear_of_the_directory_range()
+    {
+        Assert.Equal(DirectFeed.FeedIdFor(FeedUrl), DirectFeed.FeedIdFor(FeedUrl));
+        Assert.Equal(DirectFeed.FeedIdFor(FeedUrl), DirectFeed.FeedIdFor("  HTTPS://PRIVATE.EXAMPLE/feed?token=s3cret  "));
+        Assert.NotEqual(DirectFeed.FeedIdFor(FeedUrl), DirectFeed.FeedIdFor("https://private.example/feed?token=other"));
+        Assert.NotEqual(DirectFeed.FeedIdFor(FeedUrl), DirectFeed.EpisodeIdFor(FeedUrl, ""));
+        Assert.False(DirectFeed.IsDirect(75075));              // a real PodcastIndex feed id
+        Assert.False(DirectFeed.IsDirect(41_234_567_890));     // a real PodcastIndex episode id
+        Assert.True(DirectFeed.FeedIdFor(FeedUrl) > 0);       // positive: folder and file names stay plain numbers
+    }
+
+    // ── field formats ──
+
+    [Theory]
+    [InlineData("3600", 3600)]
+    [InlineData("45:30", 2730)]
+    [InlineData("1:02:03", 3723)]
+    [InlineData("754.5", 754)]
+    [InlineData("", 0)]
+    [InlineData("about an hour", 0)]
+    [InlineData("1:2:3:4", 0)]
+    public void Durations_are_read_in_every_form_feeds_use(string value, int seconds)
+    {
+        Assert.Equal(seconds, DirectFeed.ParseDuration(value));
+    }
+
+    [Theory]
+    [InlineData("Mon, 05 Oct 2026 09:00:00 GMT", "2026-10-05T09:00:00Z")]
+    [InlineData("Mon, 05 Oct 2026 09:00:00 -0700", "2026-10-05T16:00:00Z")]
+    [InlineData("Mon, 05 Oct 2026 09:00:00 EST", "2026-10-05T14:00:00Z")]
+    [InlineData("2026-10-05T09:00:00Z", "2026-10-05T09:00:00Z")]
+    public void Dates_are_read_in_every_form_feeds_use(string value, string utc)
+    {
+        Assert.Equal(DateTimeOffset.Parse(utc), DirectFeed.ParseDate(value));
+    }
+
+    [Fact]
+    public void A_date_that_cannot_be_read_is_no_date()
+    {
+        Assert.Null(DirectFeed.ParseDate("sometime last week"));
+    }
+
+    // ── privacy ──
+
+    [Fact]
+    public void A_private_key_never_reaches_the_log()
+    {
+        Assert.Equal("https://private.example/feed?…", DirectFeed.Redact(FeedUrl));
+        Assert.DoesNotContain("pass", DirectFeed.Redact("https://user:pass@private.example/feed"));
+        Assert.Equal("https://podcasts.foxcouncil.com/api/podcasts/byfeedurl?url=…",
+            PodcastIndexClient.RedactFeedUrl("https://podcasts.foxcouncil.com/api/podcasts/byfeedurl?url=https%3A%2F%2Fprivate.example%2Ffeed%3Ftoken%3Ds3cret"));
+    }
+
+    // ── the offline copy, and routing through the client ──
+
+    [Fact]
+    public void A_direct_feeds_cached_episodes_come_back_through_the_client()
+    {
+        var parsed = DirectFeed.Parse(FeedUrl, Rss);
+        DirectFeed.WriteCache(parsed.Feed.Id, parsed.Episodes);
+
+        var cached = PodcastIndexClient.GetCachedEpisodesByFeedId(parsed.Feed.Id);
+
+        Assert.NotNull(cached);
+        Assert.Equal(parsed.Episodes.Select(e => e.Id), cached!.Select(e => e.Id));
+        Assert.Equal("https://cdn.example/ep1.mp3?token=s3cret", cached.Single(e => e.Guid == "ep-0001").EnclosureUrl);
+    }
+
+    [Fact]
+    public void A_direct_feed_never_read_has_no_cached_episodes()
+    {
+        Assert.Null(PodcastIndexClient.GetCachedEpisodesByFeedId(DirectFeed.FeedIdFor("https://never.example/feed")));
+    }
+
+    [Fact]
+    public void The_subscribed_url_of_a_direct_feed_can_be_looked_up()
+    {
+        var feed = DirectFeed.Parse(FeedUrl, Rss).Feed;
+        PodcastCache.AddSubscription(feed);
+
+        Assert.Equal(FeedUrl, PodcastCache.GetFeedUrl(feed.Id));
+        Assert.Null(PodcastCache.GetFeedUrl(DirectFeed.FeedIdFor("https://unknown.example/feed")));
+    }
+
+    // ── fetching over HTTP ──
+
+    [Fact]
+    public async Task Fetching_reads_the_feed_and_keeps_an_offline_copy()
+    {
+        using var server = new OneShotServer(200, Rss);
+        var url = $"{server.Url}feed.xml?token=s3cret";
+
+        var result = await DirectFeed.FetchAsync(url);
+
+        Assert.Equal("Members Only Show", result.Feed.Title);
+        Assert.Equal(2, result.Episodes.Count);
+        Assert.Equal(result.Episodes.Select(e => e.Id), PodcastIndexClient.GetCachedEpisodesByFeedId(result.Feed.Id)!.Select(e => e.Id));
+        Assert.Null(server.Authorization);
+    }
+
+    [Fact]
+    public async Task A_user_name_and_password_in_the_url_are_sent_as_basic_auth()
+    {
+        using var server = new OneShotServer(200, Rss);
+        var url = server.Url.Replace("http://", "http://supporter:hunter%402@") + "feed.xml";
+
+        await DirectFeed.FetchAsync(url);
+
+        Assert.Equal("Basic " + Convert.ToBase64String(Encoding.UTF8.GetBytes("supporter:hunter@2")), server.Authorization);
+    }
+
+    [Fact]
+    public async Task A_refused_request_is_reported_with_the_servers_answer()
+    {
+        using var server = new OneShotServer(401, "nope");
+
+        var ex = await Assert.ThrowsAsync<HttpRequestException>(() => DirectFeed.FetchAsync(server.Url + "feed.xml"));
+
+        Assert.Contains("401", ex.Message);
+    }
+
+    [Theory]
+    [InlineData("not a url")]
+    [InlineData("ftp://feeds.example/feed.xml")]
+    [InlineData("file:///C:/feed.xml")]
+    public async Task Only_web_addresses_are_fetched(string url)
+    {
+        await Assert.ThrowsAsync<FormatException>(() => DirectFeed.FetchAsync(url));
+    }
+
+    [Fact]
+    public async Task Refreshing_a_subscribed_direct_feed_goes_to_its_own_url()
+    {
+        using var server = new OneShotServer(200, Rss);
+        var url = server.Url + "feed.xml";
+        var feed = DirectFeed.Parse(url, Rss).Feed;
+        PodcastCache.AddSubscription(feed);
+
+        // The same call the episode list and the background refresh make for any feed.
+        var episodes = await PodcastIndexClient.GetEpisodesByFeedIdAsync(feed.Id, max: 1);
+
+        Assert.Equal("Episode 2: Again", Assert.Single(episodes).Title);
+        Assert.Equal("/feed.xml", server.Path);
+    }
+
+    [Fact]
+    public async Task Refreshing_a_direct_feed_that_cannot_be_reached_gives_no_episodes()
+    {
+        using var server = new OneShotServer(500, "down");
+        var url = server.Url + "feed.xml";
+        PodcastCache.AddSubscription(DirectFeed.Parse(url, Rss).Feed);
+
+        Assert.Empty(await PodcastIndexClient.GetEpisodesByFeedIdAsync(DirectFeed.FeedIdFor(url)));
+    }
+
+    /// <summary>Answers one HTTP request on localhost with a fixed status and body, and remembers what it was asked.</summary>
+    private sealed class OneShotServer : IDisposable
+    {
+        private readonly TcpListener _listener = new(IPAddress.Loopback, 0);
+        private readonly Task _serve;
+
+        public string Url { get; }
+        public string? Authorization { get; private set; }
+        public string? Path { get; private set; }
+
+        public OneShotServer(int status, string body)
+        {
+            _listener.Start();
+            Url = $"http://127.0.0.1:{((IPEndPoint)_listener.LocalEndpoint).Port}/";
+            _serve = Task.Run(async () =>
+            {
+                using var client = await _listener.AcceptTcpClientAsync();
+                using var stream = client.GetStream();
+                using var reader = new StreamReader(stream, Encoding.ASCII, leaveOpen: true);
+                var requestLine = await reader.ReadLineAsync();
+                Path = requestLine?.Split(' ')[1];
+                string? line;
+                while (!string.IsNullOrEmpty(line = await reader.ReadLineAsync()))
+                {
+                    if (line.StartsWith("Authorization:", StringComparison.OrdinalIgnoreCase))
+                    {
+                        Authorization = line["Authorization:".Length..].Trim();
+                    }
+                }
+                var bytes = Encoding.UTF8.GetBytes(body);
+                var head = Encoding.ASCII.GetBytes($"HTTP/1.1 {status} {(status == 200 ? "OK" : "Error")}\r\nContent-Type: application/rss+xml\r\nContent-Length: {bytes.Length}\r\nConnection: close\r\n\r\n");
+                await stream.WriteAsync(head);
+                await stream.WriteAsync(bytes);
+            });
+        }
+
+        public void Dispose()
+        {
+            try { _serve.Wait(TimeSpan.FromSeconds(5)); } catch { }
+            _listener.Stop();
+        }
+    }
+}

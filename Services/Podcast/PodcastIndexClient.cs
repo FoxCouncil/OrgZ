@@ -43,7 +43,7 @@ public static class PodcastIndexClient
     // Disk-backed response cache. Categories rarely change, trending changes
     // daily-ish; 12 hours is a sweet spot that keeps the store warm across
     // multiple launches per day without serving stale results.
-    private static readonly string CacheDir = Path.Combine(
+    internal static string CacheDir { get; set; } = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "OrgZ", "podcastcache");
     private static readonly TimeSpan CacheTtl = TimeSpan.FromHours(12);
 
@@ -90,6 +90,12 @@ public static class PodcastIndexClient
 
     public static async Task<List<PodcastEpisode>> GetEpisodesByFeedIdAsync(long feedId, int max = 50, CancellationToken ct = default)
     {
+        // A feed the directory doesn't list is read from its own RSS.
+        if (DirectFeed.IsDirect(feedId))
+        {
+            return await DirectFeed.GetEpisodesAsync(feedId, max, ct);
+        }
+
         var url = $"{BaseUrl}/episodes/byfeedid?id={feedId}&max={max}";
         var resp = await GetAsync<PodcastEpisodesResponse>(url, ct);
         return resp?.Items ?? [];
@@ -99,6 +105,11 @@ public static class PodcastIndexClient
     /// sync can resolve episode publish dates while staying offline. Returns null when nothing's cached.</summary>
     public static List<PodcastEpisode>? GetCachedEpisodesByFeedId(long feedId)
     {
+        if (DirectFeed.IsDirect(feedId))
+        {
+            return DirectFeed.ReadCache(feedId) is { Count: > 0 } kept ? kept : null;
+        }
+
         foreach (var max in new[] { 200, 50 })
         {
             var cachePath = Path.Combine(CacheDir, $"{UrlHash($"{BaseUrl}/episodes/byfeedid?id={feedId}&max={max}")}.v{CacheVersion}.json");
@@ -209,9 +220,17 @@ public static class PodcastIndexClient
         }
         catch (Exception ex)
         {
-            _log.Warning("PodcastIndex {Url} failed: {Message}", url, ex.Message);
+            _log.Warning("PodcastIndex {Url} failed: {Message}", RedactFeedUrl(url), ex.Message);
             return null;
         }
+    }
+
+    /// <summary>A request URL fit for the log: a by-feed-URL lookup carries the feed's own address, and a private
+    /// feed's address holds its key.</summary>
+    internal static string RedactFeedUrl(string url)
+    {
+        var i = url.IndexOf("url=", StringComparison.Ordinal);
+        return i < 0 ? url : url[..(i + 4)] + "…";
     }
 
     private static string UrlHash(string url)

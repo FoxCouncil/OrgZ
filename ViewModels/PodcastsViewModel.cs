@@ -442,6 +442,33 @@ public partial class PodcastsViewModel : ObservableObject
     /// add and import flows can be exercised without the network.</summary>
     internal Func<string, CancellationToken, Task<PodcastFeed?>> FeedLookup { get; set; } = PodcastIndexClient.GetPodcastByFeedUrlAsync;
 
+    /// <summary>Reads a feed straight from its RSS, for the ones the directory doesn't list. Replaceable for the same reason.</summary>
+    internal Func<string, CancellationToken, Task<DirectFeed.Result>> DirectFetch { get; set; } = DirectFeed.FetchAsync;
+
+    /// <summary>
+    /// The feed behind an RSS URL: the directory's entry when it lists the feed, otherwise the feed read
+    /// straight from the URL - private, premium and self-hosted feeds are never in the directory, and adding
+    /// them is the point. Null, with the reason, when neither works.
+    /// </summary>
+    private async Task<(PodcastFeed? Feed, string? Problem)> ResolveFeedAsync(string url)
+    {
+        var listed = await FeedLookup(url, CancellationToken.None);
+        if (listed is { Id: > 0 })
+        {
+            return (listed, null);
+        }
+
+        try
+        {
+            return ((await DirectFetch(url.Trim(), CancellationToken.None)).Feed, null);
+        }
+        catch (Exception ex)
+        {
+            _log.Information("Couldn't read the feed at {Url}: {Message}", DirectFeed.Redact(url), ex.Message);
+            return (null, ex.Message);
+        }
+    }
+
     internal async Task AddByRssUrlAsync(string? url)
     {
         if (string.IsNullOrWhiteSpace(url))
@@ -450,10 +477,10 @@ public partial class PodcastsViewModel : ObservableObject
         }
 
         SubscriptionsStatus = "Looking up feed…";
-        var feed = await FeedLookup(url, CancellationToken.None);
-        if (feed is null || feed.Id <= 0)
+        var (feed, problem) = await ResolveFeedAsync(url);
+        if (feed is null)
         {
-            SubscriptionsStatus = "That RSS URL isn't in the PodcastIndex directory.";
+            SubscriptionsStatus = $"Couldn't read that feed: {problem}";
             return;
         }
 
@@ -489,8 +516,8 @@ public partial class PodcastsViewModel : ObservableObject
         for (int i = 0; i < urls.Count; i++)
         {
             SubscriptionsStatus = $"Importing {i + 1} of {urls.Count}…";
-            var feed = await FeedLookup(urls[i], CancellationToken.None);
-            if (feed is null || feed.Id <= 0)
+            var (feed, _) = await ResolveFeedAsync(urls[i]);
+            if (feed is null)
             {
                 unknown++;
                 continue;
@@ -507,7 +534,7 @@ public partial class PodcastsViewModel : ObservableObject
         ReloadSubscriptions();
         SubscriptionsStatus = $"Imported {added} feed(s)"
             + (already > 0 ? $", {already} already subscribed" : "")
-            + (unknown > 0 ? $", {unknown} not in the directory" : "")
+            + (unknown > 0 ? $", {unknown} couldn't be read" : "")
             + ".";
     }
 
