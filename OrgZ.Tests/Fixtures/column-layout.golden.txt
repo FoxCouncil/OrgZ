@@ -1,6 +1,6 @@
 Music [host=Grid]
   (blank) | IsChecked | RowCheck | 28px | ---
-  (blank) | IsPlaying | PlayIndicator | 30px | ---
+  (blank) | IsPlaying | PlayIndicator | 52px | s--
   Title | Title | FavoriteTitle | 1* | sro
   Artist | Artist | Text | 1* | sro
   Track # | TrackDisplay | RightAligned | 65px | sro
@@ -19,7 +19,7 @@ Radio [host=Grid, group=Tags]
   Codec | CodecLabel | Badge | 70px | sro
 Favorites [host=Grid]
   (blank) | IsChecked | RowCheck | 28px | ---
-  (blank) | IsPlaying | PlayIndicator | 30px | ---
+  (blank) | IsPlaying | PlayIndicator | 52px | s--
   Title | Title | FavoriteTitle | 1* | sro
   Artist | Artist | Text | 1* | sro
   Track # | TrackDisplay | RightAligned | 65px | sro
@@ -69,7 +69,6 @@ Device [host=Grid]
   Has Album Art | HasAlbumArt | CheckBox | auto | sro | hidden
   Rating | RatingDisplay | Rating | 110px | sro
 Share [host=Grid]
-  # | PlaylistPosition | RightAligned | 44px | sr-
   (blank) | IsPlaying | PlayIndicator | 30px | ---
   Title | Title | Text | 1* | sro
   Artist | Artist | Text | 1* | sro
@@ -109,8 +108,7 @@ DeviceKind:Audiobook [host=Grid]
   Has Album Art | HasAlbumArt | CheckBox | auto | sro | hidden
   Rating | RatingDisplay | Rating | 110px | sro
 DevicePlaylist [host=Grid]
-  (blank) | IsPlaying | PlayIndicator | 30px | ---
-  # | PlaylistPosition | RightAligned | 44px | sr-
+  (blank) | IsPlaying | PlayIndicator | 52px | s--
   Title | Title | Text | 2* | sro
   Artist | Artist | Text | 1* | sro
   Album | Album | Text | 1* | sro
@@ -121,8 +119,7 @@ DevicePlaylists [host=Grid]
   Duration | Duration | Centered | 100px | sro | fmt=h\:mm\:ss
 Playlist [host=Grid]
   (blank) | IsChecked | RowCheck | 28px | ---
-  # | PlaylistPosition | RightAligned | 44px | sr-
-  (blank) | IsPlaying | PlayIndicator | 30px | ---
+  (blank) | IsPlaying | PlayIndicator | 52px | s--
   Title | Title | FavoriteTitle | 1* | sro
   Artist | Artist | Text | 1* | sro
   Track # | TrackDisplay | RightAligned | 65px | sro

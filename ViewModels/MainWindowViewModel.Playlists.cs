@@ -387,6 +387,41 @@ internal partial class MainWindowViewModel
         PlaylistsChanged?.Invoke();
     }
 
+    /// <summary>Copy to Play Order is offered for the playlist on screen, while a header sort is applied to it.</summary>
+    internal bool CanCopyToPlayOrder(SidebarItem? item)
+        => item?.PlaylistId is int id && _activeViewConfig?.PlaylistId == id && HasHeaderSort;
+
+    /// <summary>
+    /// Makes the playlist's play order the order it is shown in now (iTunes' Copy to Play Order), and writes the
+    /// file. Tracks a search is hiding keep their places after the shown ones, in their old order.
+    /// </summary>
+    internal void CopyToPlayOrder(SidebarItem? item)
+    {
+        if (!CanCopyToPlayOrder(item) || item?.PlaylistId is not int playlistId)
+        {
+            return;
+        }
+
+        var shown = DisplayedItems.Select(i => i.Id).ToList();
+        var shownSet = shown.ToHashSet(StringComparer.Ordinal);
+        var order = shown.Concat(MediaCache.GetPlaylistTrackIds(playlistId).Where(id => !shownSet.Contains(id))).ToList();
+
+        MediaCache.ReorderPlaylistTracks(playlistId, order);
+        ExportPlaylistFile(playlistId);
+
+        var key = $"Playlist:{playlistId}";
+        ListViewConfigs.Register(key, ListViewConfigs.BuildPlaylistConfig(playlistId, order));
+        _activeViewConfig = ListViewConfigs.Get(key);
+
+        // Back to the play order - which is now this order - with the play column's arrow showing.
+        if (FilteredItemsView is { } view)
+        {
+            view.SortDescriptions.Clear();
+            view.SortDescriptions.Add(OwnOrderSort());
+        }
+        ApplyFilter();
+    }
+
     internal void MovePlaylistToFolder(SidebarItem? playlistItem, string? folder)
     {
         if (playlistItem?.PlaylistId is not int id)
@@ -2294,7 +2329,8 @@ internal partial class MainWindowViewModel
         {
             var scrollAnchor = GetScrollAnchor?.Invoke();
             FilteredItems.Add(item);
-            FilteredItemsView?.Refresh();
+            // The grid reads its own collection; changing it adds the row without redrawing the rest.
+            LiveSource?.Add(item);
             UpdateViewStats(_activeViewConfig, FilteredItems);
             RestoreScrollAnchor?.Invoke(scrollAnchor);
             NotifyLiveViewCountChanged();
@@ -2320,7 +2356,7 @@ internal partial class MainWindowViewModel
         var scrollAnchor = GetScrollAnchor?.Invoke();
         if (FilteredItems.Remove(item))
         {
-            FilteredItemsView?.Refresh();
+            LiveSource?.Remove(item);
             if (_activeViewConfig != null)
             {
                 UpdateViewStats(_activeViewConfig, FilteredItems);
@@ -2355,7 +2391,20 @@ internal partial class MainWindowViewModel
             insertIdx++;
         }
         list.Insert(Math.Clamp(insertIdx, 0, list.Count), moved);
-        FilteredItemsView?.Refresh();
+
+        // Same move on the collection the grid shows, so only that row moves.
+        if (LiveSource is { } source)
+        {
+            int from = source.IndexOf(moved);
+            int to = list.IndexOf(moved);
+            if (from >= 0 && to >= 0 && to < source.Count && from != to)
+            {
+                source.Move(from, to);
+            }
+        }
+
+        // The playlist's order changed, so its numbers did.
+        StampOwnOrder(list);
     }
 
     /// <summary>

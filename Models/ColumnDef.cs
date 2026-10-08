@@ -38,6 +38,9 @@ public record ColumnDef
     /// </summary>
     public string? SortPath { get; init; }
 
+    /// <summary>The play column also shows each row's number in the list's own order (iTunes' play-order column).</summary>
+    public bool NumbersRows { get; init; }
+
     /// <summary>
     /// Whether this column is visible when the view loads for the first time with no
     /// saved user preference. Users can toggle visibility via the column-header right-

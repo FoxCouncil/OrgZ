@@ -910,7 +910,7 @@ public partial class MainWindow : Window
                 {
                     Header = def.Header,
                     // Shows play (priority) / rip status (pending · ripping · done).
-                    CellTemplate = new FuncDataTemplate<MediaItem>((_, _) => new RipStatusIndicator()),
+                    CellTemplate = new FuncDataTemplate<MediaItem>((_, _) => new RipStatusIndicator { NumbersRows = def.NumbersRows }),
                 },
                 ColumnType.FavoriteTitle => new DataGridTemplateColumn
                 {

@@ -39,7 +39,7 @@ public partial class MediaItem : ObservableObject
     private TimeSpan? _duration;
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(ShowRipPending), nameof(ShowRipping), nameof(ShowRipDone))]
+    [NotifyPropertyChangedFor(nameof(ShowRipPending), nameof(ShowRipping), nameof(ShowRipDone), nameof(ShowPosition))]
     private bool _isPlaying;
 
     [ObservableProperty]
@@ -52,14 +52,18 @@ public partial class MediaItem : ObservableObject
     /// view's order is applied.
     /// </summary>
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ShowPosition))]
     private int? _playlistPosition;
+
+    /// <summary>The play column shows the row's number unless the row is playing or has a rip status to show.</summary>
+    public bool ShowPosition => PlaylistPosition.HasValue && !IsPlaying && RipStatus == RipState.None;
 
     /// <summary>
     /// CD-rip status surfaced in the play column. The play indicator takes priority,
     /// so the rip glyphs hide while a row is actively playing.
     /// </summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(ShowRipPending), nameof(ShowRipping), nameof(ShowRipDone))]
+    [NotifyPropertyChangedFor(nameof(ShowRipPending), nameof(ShowRipping), nameof(ShowRipDone), nameof(ShowPosition))]
     private RipState _ripStatus;
 
     public bool ShowRipPending => RipStatus == RipState.Pending && !IsPlaying;

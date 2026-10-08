@@ -22,7 +22,7 @@ OrgZ scans your selected folder for audio files and extracts metadata using TagL
 
 The Music view shows: Title, Artist, Track #, Album, Duration, Year, and Rating, behind the iTunes-style tick column.
 
-Click a column header to sort by it. Drag column headers to reorder them - the order is remembered per view. Right-click a column header to show the columns that are hidden by default: Plays, Extension, and Has Album Art.
+Click a column header to sort by it. The first column numbers tracks newest first by date added; click its header to go back to that order. Drag column headers to reorder them - the order is remembered per view. Right-click a column header to show the columns that are hidden by default: Plays, Extension, and Has Album Art.
 
 ## Searching
 

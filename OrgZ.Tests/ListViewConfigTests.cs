@@ -150,14 +150,76 @@ public class ListViewConfigTests
 
         var config = ListViewConfigs.BuildPlaylistConfig(1, ["b", "a", "c"]);
 
-        // Apply BaseFilter then Sorter - mimics ApplyFilter
-        var filtered = allItems.Where(config.BaseFilter);
+        // BaseFilter, then number rows in the list's own order, then Sorter - mimics ApplyFilter
+        var filtered = Numbered(config, allItems.Where(config.BaseFilter));
         var sorted = config.Sorter!(filtered).ToList();
 
         Assert.Equal(3, sorted.Count);
         Assert.Equal("b", sorted[0].Id);
         Assert.Equal("a", sorted[1].Id);
         Assert.Equal("c", sorted[2].Id);
+        Assert.Equal([1, 2, 3], sorted.Select(i => i.PlaylistPosition));
+    }
+
+    /// <summary>What ApplyFilter does before sorting: number the rows in the view's own order.</summary>
+    private static List<MediaItem> Numbered(ListViewConfig config, IEnumerable<MediaItem> inView)
+    {
+        var list = inView.ToList();
+        int n = 1;
+        foreach (var item in config.OwnOrder!(list))
+        {
+            item.PlaylistPosition = n++;
+        }
+        return list;
+    }
+
+    [Fact]
+    public void Music_is_numbered_newest_first()
+    {
+        var older = Music("old", title: "Old");
+        older.DateAdded = new DateTime(2020, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+        var newer = Music("new", title: "New");
+        newer.DateAdded = new DateTime(2026, 10, 1, 0, 0, 0, DateTimeKind.Utc);
+        var config = ListViewConfigs.Get("Music")!;
+
+        var shown = config.Sorter!(Numbered(config, [older, newer])).ToList();
+
+        Assert.Equal(["new", "old"], shown.Select(i => i.Id));
+        Assert.Equal(1, newer.PlaylistPosition);
+        Assert.Equal(2, older.PlaylistPosition);
+    }
+
+    [Theory]
+    [InlineData("Music")]
+    [InlineData("Favorites")]
+    public void The_library_views_number_rows_in_the_play_column(string viewKey)
+    {
+        var play = ListViewConfigs.Get(viewKey)!.Columns.Single(c => c.Type == ColumnType.PlayIndicator);
+
+        Assert.True(play.NumbersRows);
+        Assert.True(play.CanUserSort);
+        Assert.Equal(nameof(MediaItem.PlaylistPosition), play.SortPath);
+        Assert.Equal("", play.Header);
+    }
+
+    [Fact]
+    public void A_playlist_numbers_rows_in_the_play_column_and_has_no_separate_number_column()
+    {
+        var config = ListViewConfigs.BuildPlaylistConfig(1, ["a", "b"]);
+
+        Assert.True(config.Columns.Single(c => c.Type == ColumnType.PlayIndicator).NumbersRows);
+        Assert.DoesNotContain(config.Columns, c => c.BindingPath == nameof(MediaItem.PlaylistPosition));
+    }
+
+    [Fact]
+    public void Views_without_an_order_of_their_own_do_not_number_rows()
+    {
+        foreach (var key in new[] { "Radio", "CdAudio", "BadFormat" })
+        {
+            var config = ListViewConfigs.Get(key)!;
+            Assert.Null(config.OwnOrder);
+            Assert.DoesNotContain(config.Columns, c => c.NumbersRows);
+        }
     }
 
     [Fact]

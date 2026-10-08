@@ -73,11 +73,13 @@ one without opening it.
 
 ## Order
 
-The **#** column is the playlist's own running order, and it is what a playlist plays in
-and what gets written to the file. Drag rows to change it.
+The first column numbers each track in the playlist's own order, which is the order it is
+saved in. The playing track shows the play icon instead of its number. Drag rows to change
+the order; dragging only works while the list is in that order.
 
-Sorting by any other column - Artist, Duration - only changes what you are looking at. The
-saved order is untouched, and clicking **#** puts the view back.
+Sorting by another column only changes what you see. Click the first column's header to go
+back to the playlist's order. To keep a sorted order, right-click the playlist and choose
+**Copy to Play Order**.
 
 ## Playlists you already have
 

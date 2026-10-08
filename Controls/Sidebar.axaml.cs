@@ -355,6 +355,10 @@ public partial class Sidebar : UserControl
         getInfo.Click += (_, _) => _ = vm.ShowPlaylistInfo(sb);
         menu.Items.Add(getInfo);
 
+        var copyOrder = new Avalonia.Controls.MenuItem { Header = "Copy to Play Order", IsEnabled = vm.CanCopyToPlayOrder(sb) };
+        copyOrder.Click += (_, _) => vm.CopyToPlayOrder(sb);
+        menu.Items.Add(copyOrder);
+
         var rename = new Avalonia.Controls.MenuItem { Header = "Rename" };
         rename.Click += (_, _) => _ = vm.RenamePlaylist(sb);
         menu.Items.Add(rename);

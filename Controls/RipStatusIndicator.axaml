@@ -4,7 +4,7 @@
              xmlns:models="using:OrgZ.Models"
              x:Class="OrgZ.Controls.RipStatusIndicator"
              x:DataType="models:MediaItem"
-             Width="16" Height="16">
+             Height="16">
     <UserControl.Styles>
         <!-- Continuous clockwise spin for the "ripping" glyph. Animating
              RotateTransform.Angle auto-applies a RotateTransform; origin is centered
@@ -25,6 +25,11 @@
     </UserControl.Styles>
 
     <Panel>
+        <!-- The row's number in the list's own order, where the column numbers rows. -->
+        <TextBlock Text="{Binding PlaylistPosition}" FontSize="11" Opacity="0.55"
+                   HorizontalAlignment="Center" VerticalAlignment="Center"
+                   IsVisible="False"
+                   x:Name="PositionText" />
         <!-- Pending: grey, static -->
         <icons:Icon Value="fa-solid fa-spinner" FontSize="12" Foreground="#999999"
                     HorizontalAlignment="Center" VerticalAlignment="Center"

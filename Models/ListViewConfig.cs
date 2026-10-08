@@ -35,6 +35,13 @@ public record ListViewConfig
     public string? DefaultSortColumn { get; init; }
     public bool DefaultSortDescending { get; init; }
     public Func<IEnumerable<MediaItem>, IEnumerable<MediaItem>>? Sorter { get; init; }
+
+    /// <summary>
+    /// The list's own order - a playlist's play order, the library's newest-first. Each row is numbered in this
+    /// order whenever the view is shown (a track sits in many lists, so its number belongs to the list on
+    /// screen), and clicking the play column's header returns to it.
+    /// </summary>
+    public Func<IEnumerable<MediaItem>, IEnumerable<MediaItem>>? OwnOrder { get; init; }
     public int? PlaylistId { get; init; }
 
     /// <summary>
@@ -206,7 +213,7 @@ public static class ListViewConfigs
         return new ListViewConfig
         {
             Key = $"Share:{shareKey}",
-            Columns = [PlaylistPositionColumn(), .. ShareColumns()],
+            Columns = ShareColumns(),
             BaseFilter = item => item.Source == source,
             SearchFilter = (item, search) =>
                 (item.Title?.Contains(search, StringComparison.OrdinalIgnoreCase) ?? false) ||
@@ -238,28 +245,15 @@ public static class ListViewConfigs
         return new ListViewConfig
         {
             Key = viewKey,
-            Columns = ShareColumns(),
+            Columns = ShareColumns(numbered: true),
             BaseFilter = item => idSet.Contains(item.Id),
             SearchFilter = (item, search) =>
                 (item.Title?.Contains(search, StringComparison.OrdinalIgnoreCase) ?? false) ||
                 (item.Artist?.Contains(search, StringComparison.OrdinalIgnoreCase) ?? false) ||
                 (item.Album?.Contains(search, StringComparison.OrdinalIgnoreCase) ?? false),
             ContextMenuItems = BuildShareContextMenu(),
-            // Stamps each row's position while ordering, so the "#" column has something to
-            // show and something to sort on - clicking it is the way back to list order.
-            Sorter = items =>
-            {
-                var ordered = items
-                    .OrderBy(item => orderMap.TryGetValue(item.Id, out var idx) ? idx : int.MaxValue)
-                    .ToList();
-
-                for (var i = 0; i < ordered.Count; i++)
-                {
-                    ordered[i].PlaylistPosition = orderMap.TryGetValue(ordered[i].Id, out var idx) ? idx + 1 : null;
-                }
-
-                return ordered;
-            },
+            OwnOrder = InPlaylistOrder(orderMap),
+            Sorter = ByOwnNumber,
         };
     }
 
@@ -322,10 +316,8 @@ public static class ListViewConfigs
             Key = viewKey,
             Columns =
             [
-                new() { Header = "", BindingPath = "IsPlaying", Type = ColumnType.PlayIndicator, WidthType = DataGridLengthUnitType.Pixel, WidthValue = 30, CanUserSort = false, CanUserResize = false, CanUserReorder = false },
-                // Position in the playlist, not the album track number - "#" bound to Track
-                // put a track's place on its album under the header for its place in the list.
-                PlaylistPositionColumn(),
+                // Numbered in play order - a track's place in this list, not on its album.
+                PlayColumn(numbered: true),
                 new() { Header = "Title", BindingPath = "Title", WidthType = DataGridLengthUnitType.Star, WidthValue = 2 },
                 new() { Header = "Artist", BindingPath = "Artist", WidthType = DataGridLengthUnitType.Star, WidthValue = 1 },
                 new() { Header = "Album", BindingPath = "Album", WidthType = DataGridLengthUnitType.Star, WidthValue = 1 },
@@ -337,21 +329,8 @@ public static class ListViewConfigs
                 (item.Artist?.Contains(search, StringComparison.OrdinalIgnoreCase) ?? false) ||
                 (item.Album?.Contains(search, StringComparison.OrdinalIgnoreCase) ?? false),
             ContextMenuItems = BuildDeviceContextMenu(),
-            // Stamps each row's position while ordering, so the "#" column has something to
-            // show and something to sort on - clicking it is the way back to list order.
-            Sorter = items =>
-            {
-                var ordered = items
-                    .OrderBy(item => orderMap.TryGetValue(item.Id, out var idx) ? idx : int.MaxValue)
-                    .ToList();
-
-                for (var i = 0; i < ordered.Count; i++)
-                {
-                    ordered[i].PlaylistPosition = orderMap.TryGetValue(ordered[i].Id, out var idx) ? idx + 1 : null;
-                }
-
-                return ordered;
-            },
+            OwnOrder = InPlaylistOrder(orderMap),
+            Sorter = ByOwnNumber,
         };
     }
 
@@ -413,8 +392,7 @@ public static class ListViewConfigs
             Columns =
             [
                 CheckedColumn(),
-                PlaylistPositionColumn(),
-                .. MusicColumns().Where(c => c.BindingPath != "IsChecked"),
+                .. MusicColumns(numbered: true).Where(c => c.BindingPath != "IsChecked"),
             ],
             BaseFilter = item => idSet.Contains(item.Id),
             SearchFilter = (item, search) =>
@@ -423,23 +401,10 @@ public static class ListViewConfigs
                 (item.Album?.Contains(search, StringComparison.OrdinalIgnoreCase) ?? false),
             ContextMenuItems = BuildPlaylistContextMenu(),
 
-            // Stamps each row's position as it orders them, so the "#" column has something to
-            // show and something to sort on. Sorting by "#" is what gets playlist order back
-            // after a header sort - without it, clicking Artist replaced the user's order with
-            // no way to return to it.
-            Sorter = items =>
-            {
-                var ordered = items
-                    .OrderBy(item => orderMap.TryGetValue(item.Id, out var idx) ? idx : int.MaxValue)
-                    .ToList();
-
-                for (var i = 0; i < ordered.Count; i++)
-                {
-                    ordered[i].PlaylistPosition = orderMap.TryGetValue(ordered[i].Id, out var idx) ? idx + 1 : null;
-                }
-
-                return ordered;
-            },
+            // The play column numbers rows in play order, and clicking its header is the way back to it
+            // after a header sort - without that, clicking Artist replaced the order with no way back.
+            OwnOrder = InPlaylistOrder(orderMap),
+            Sorter = ByOwnNumber,
         };
     }
 
@@ -453,11 +418,34 @@ public static class ListViewConfigs
     /// unsortable, and pinned narrow at the front like iTunes had it.
     /// </summary>
     /// <summary>
-    /// The playlist's own running order. Sortable on purpose: it is the way back to playlist
-    /// order once a header sort has been applied.
+    /// The play column. Numbered, it is iTunes' play-order column: each row's number in the list's own order,
+    /// the play icon on the playing row, a blank header whose sort arrow is the way back to that order.
     /// </summary>
-    internal static ColumnDef PlaylistPositionColumn() =>
-        new() { Header = "#", BindingPath = "PlaylistPosition", Type = ColumnType.RightAligned, WidthType = DataGridLengthUnitType.Pixel, WidthValue = 44, FontSize = 11, CanUserReorder = false };
+    internal static ColumnDef PlayColumn(bool numbered = false) => new()
+    {
+        Header = "",
+        BindingPath = "IsPlaying",
+        Type = ColumnType.PlayIndicator,
+        WidthType = DataGridLengthUnitType.Pixel,
+        WidthValue = numbered ? 52 : 30,
+        CanUserSort = numbered,
+        SortPath = numbered ? nameof(MediaItem.PlaylistPosition) : null,
+        NumbersRows = numbered,
+        CanUserResize = false,
+        CanUserReorder = false,
+    };
+
+    /// <summary>The library's own order: newest additions first, like a "latest" list.</summary>
+    internal static IEnumerable<MediaItem> NewestFirst(IEnumerable<MediaItem> items)
+        => items.OrderByDescending(i => i.DateAdded).ThenBy(i => i.Id, StringComparer.Ordinal);
+
+    /// <summary>A playlist's own order: its play order.</summary>
+    internal static Func<IEnumerable<MediaItem>, IEnumerable<MediaItem>> InPlaylistOrder(Dictionary<string, int> orderMap)
+        => items => items.OrderBy(item => orderMap.TryGetValue(item.Id, out var idx) ? idx : int.MaxValue);
+
+    /// <summary>Lists a view in its own order, by the numbers <see cref="ListViewConfig.OwnOrder"/> stamped.</summary>
+    internal static IEnumerable<MediaItem> ByOwnNumber(IEnumerable<MediaItem> items)
+        => items.OrderBy(i => i.PlaylistPosition ?? int.MaxValue);
 
     internal static ColumnDef CheckedColumn() =>
         new() { Header = "", BindingPath = "IsChecked", Type = ColumnType.RowCheck, WidthType = DataGridLengthUnitType.Pixel, WidthValue = 28, CanUserSort = false, CanUserResize = false, CanUserReorder = false };
@@ -466,10 +454,10 @@ public static class ListViewConfigs
     /// Library-ish views (Music, Favorites, playlists) get the iTunes tick; device, CD,
     /// and share views don't - their contents aren't ours to include or exclude.
     /// </param>
-    private static List<ColumnDef> MusicColumns(bool withChecked = false) =>
+    private static List<ColumnDef> MusicColumns(bool withChecked = false, bool numbered = false) =>
     [
         .. withChecked ? new[] { CheckedColumn() } : [],
-        new ColumnDef { Header = "", BindingPath = "IsPlaying", Type = ColumnType.PlayIndicator, WidthType = DataGridLengthUnitType.Pixel, WidthValue = 30, CanUserSort = false, CanUserResize = false, CanUserReorder = false },
+        PlayColumn(numbered),
         new ColumnDef { Header = "Title", BindingPath = "Title", Type = ColumnType.FavoriteTitle, WidthType = DataGridLengthUnitType.Star, WidthValue = 1 },
         new ColumnDef { Header = "Artist", BindingPath = "Artist", WidthType = DataGridLengthUnitType.Star, WidthValue = 1 },
         new ColumnDef { Header = "Track #", BindingPath = "TrackDisplay", SortPath = nameof(MediaItem.TrackSortKey), WidthType = DataGridLengthUnitType.Pixel, WidthValue = 65, Type = ColumnType.RightAligned, FontSize = 11, LetterSpacing = -0.5 },
@@ -488,9 +476,9 @@ public static class ListViewConfigs
     /// star to set and no rating to store, and a control that silently does nothing is
     /// worse than no control at all.
     /// </summary>
-    private static List<ColumnDef> ShareColumns() =>
+    private static List<ColumnDef> ShareColumns(bool numbered = false) =>
     [
-        .. MusicColumns()
+        .. MusicColumns(numbered: numbered)
             .Where(c => c.Type != ColumnType.Rating)
             .Select(c => c.Type != ColumnType.FavoriteTitle
                 ? c
@@ -513,7 +501,9 @@ public static class ListViewConfigs
         return new ListViewConfig
         {
             Key = "Music",
-            Columns = MusicColumns(withChecked: true),
+            Columns = MusicColumns(withChecked: true, numbered: true),
+            OwnOrder = NewestFirst,
+            Sorter = ByOwnNumber,
             ShowCheckedColumn = true,
             // Local library view - must NOT include CD-audio tracks (Source="cdda"),
             // connected-device tracks (Source="device:{mountPath}"), or a mounted
@@ -620,7 +610,9 @@ public static class ListViewConfigs
             ShowCheckedColumn = true,
             // The library's columns. Favorites is the same songs seen through a flag, so it
             // read as a thinner grid for no reason - no Track #, no Duration, no Plays.
-            Columns = MusicColumns(withChecked: true),
+            Columns = MusicColumns(withChecked: true, numbered: true),
+            OwnOrder = NewestFirst,
+            Sorter = ByOwnNumber,
             BaseFilter = item => item.IsFavorite,
             SearchFilter = (item, search) =>
                 (item.Title?.Contains(search, StringComparison.OrdinalIgnoreCase) ?? false) ||

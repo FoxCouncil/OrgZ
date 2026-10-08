@@ -1,6 +1,16 @@
 # Changelog
 
-## v0.17.28 (Current)
+## v0.17.29 (Current)
+
+### Library
+
+- The first column numbers tracks in the list's own order. Click its header to go back to that order
+- Music and Favorites are in date added order, newest first
+- Playlists: the first column replaces the **#** column
+- **Copy to Play Order** in the playlist right-click menu saves the current sort as the playlist order
+- Fixed drag reordering in a playlist and adding single tracks not updating the list
+
+## v0.17.28
 
 ### Library
 

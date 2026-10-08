@@ -716,10 +716,40 @@ internal partial class MainWindowViewModel : ObservableObject, IDisposable
     internal List<MediaItem> DisplayedItems
         => FilteredItemsView is { SortDescriptions.Count: > 0 } view ? view.OfType<MediaItem>().ToList() : FilteredItems;
 
-    /// <summary>True when a header sort is applied over the view's own order, so a row's place on screen is not
-    /// its place in the playlist or on the device - drag-reordering can't work then.</summary>
+    /// <summary>True when a header sort other than the list's own order is applied, so a row's place on screen is
+    /// not its place in the playlist or on the device - drag-reordering can't work then.</summary>
     internal bool HasHeaderSort
-        => FilteredItemsView is { } view && view.SortDescriptions.Count > (view.GroupDescriptions.Count > 0 ? 1 : 0);
+        => FilteredItemsView is { } view && view.SortDescriptions.Any(s =>
+               !IsOwnOrderSort(s) && !(view.GroupDescriptions.Count > 0 && s.PropertyPath == _activeViewConfig?.GroupByPath));
+
+    private static DataGridSortDescription OwnOrderSort()
+        => DataGridSortDescription.FromPath(nameof(MediaItem.PlaylistPosition), System.ComponentModel.ListSortDirection.Ascending);
+
+    private static bool IsOwnOrderSort(DataGridSortDescription sort)
+        => sort.PropertyPath == nameof(MediaItem.PlaylistPosition) && sort.Direction == System.ComponentModel.ListSortDirection.Ascending;
+
+    /// <summary>
+    /// Numbers the view's rows in its own order (<see cref="ListViewConfig.OwnOrder"/>). Done every time the view
+    /// is shown, not once: a track sits in Music, Favorites and any number of playlists, and holds one number.
+    /// </summary>
+    private void StampOwnOrder(IEnumerable<MediaItem> inView)
+    {
+        if (_activeViewConfig?.OwnOrder is not { } own)
+        {
+            return;
+        }
+        int n = 1;
+        foreach (var item in own(inView))
+        {
+            item.PlaylistPosition = n++;
+        }
+    }
+
+    /// <summary>The collection the grid is showing for the active view - change it to change the rows on screen.</summary>
+    private ObservableCollection<MediaItem>? LiveSource
+        => _activeViewConfig is { } config && _viewCache.TryGetValue(config.Key, out var cached) && ReferenceEquals(cached.View, FilteredItemsView)
+            ? cached.Source
+            : null;
 
     internal static string DescribeEmptyView(SidebarItem? view)
     {
@@ -1480,6 +1510,7 @@ internal partial class MainWindowViewModel : ObservableObject, IDisposable
             // same list + DataGridCollectionView. The ItemsSource instance is unchanged, so the
             // assignment is a no-op on the binding and the grid keeps its row-group collapse +
             // scroll state - instant switch, nothing to re-collapse.
+            StampOwnOrder(_allItems.Where(_activeViewConfig.BaseFilter));
             FilteredItems = cached.Items;
             FilteredItemsView = cached.View;
             UpdateViewStats(_activeViewConfig, cached.Items);
@@ -1500,7 +1531,9 @@ internal partial class MainWindowViewModel : ObservableObject, IDisposable
             // of a snapshot is one array allocation - cheap insurance against the kind
             // of all-tabs-go-empty bug we're chasing.
             var snapshot = _allItems.ToArray();
-            IEnumerable<MediaItem> items = snapshot.Where(_activeViewConfig.BaseFilter);
+            var inView = snapshot.Where(_activeViewConfig.BaseFilter).ToList();
+            StampOwnOrder(inView);
+            IEnumerable<MediaItem> items = inView;
 
             // Unchecked tracks are NOT hidden - iTunes leaves them in place, greyed by their
             // empty tick, so you can see and re-check them. They're skipped by play-through
@@ -1585,6 +1618,10 @@ internal partial class MainWindowViewModel : ObservableObject, IDisposable
                 view.SortDescriptions.Add(DataGridSortDescription.FromPath(
                     _activeViewConfig.GroupByPath,
                     System.ComponentModel.ListSortDirection.Ascending));
+            }
+            else if (_activeViewConfig.OwnOrder != null)
+            {
+                view.SortDescriptions.Add(OwnOrderSort());
             }
 
             _viewCache[viewKey] = new CachedFilterView(list, view, _dataVersion, signature, source);

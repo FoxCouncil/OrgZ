@@ -13,6 +13,22 @@ namespace OrgZ.Controls;
 /// </summary>
 public partial class RipStatusIndicator : UserControl
 {
+    /// <summary>Whether the column this cell sits in numbers its rows. Off (the default), the number never shows.</summary>
+    public bool NumbersRows
+    {
+        get => _numbersRows;
+        init
+        {
+            _numbersRows = value;
+            if (value)
+            {
+                PositionText.Bind(IsVisibleProperty, new Avalonia.Data.Binding(nameof(Models.MediaItem.ShowPosition)));
+            }
+        }
+    }
+
+    private readonly bool _numbersRows;
+
     public RipStatusIndicator()
     {
         InitializeComponent();
