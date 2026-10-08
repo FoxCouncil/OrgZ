@@ -39,8 +39,12 @@ after setup a sync is one click.
   device playlist. Not offered on a device with no playlists, like a Shuffle.
 - **Podcasts**, **Audiobooks** - each becomes its own section on models that
   support it, and isn't offered on the rest.
-- **Sync automatically** - mirror mode: the device is made to match the plan,
-  removing what is no longer selected. Off (the default) means add-only.
+
+A sync makes the device match these choices. Music and playlists that are no longer
+chosen are removed - a playlist you deleted in OrgZ included - after OrgZ asks you to
+confirm. That includes music put on the device some other way, such as by iTunes or
+another computer: the prompt says how many tracks and playlists would go, and choosing
+not to remove them keeps everything for that sync.
 
 ## Convert to AAC
 

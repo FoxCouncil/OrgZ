@@ -89,4 +89,18 @@ public class SyncPlanTests
         Assert.True(new SyncPlan { EntireLibrary = true }.SyncsAnything);
         Assert.False(new SyncPlan().EntireLibrary);   // old saved plans deserialize to off
     }
+
+    [Fact]
+    public void A_plan_saved_with_the_old_add_only_setting_still_loads()
+    {
+        // Plans saved before Sync always mirrored carry "Automatic". It must be ignored, not break loading
+        // every saved plan (which would quietly reset every device's choices).
+        const string saved = """{"EntireLibrary":false,"Favorites":true,"AllPlaylists":false,"PlaylistIds":[3,7],"Automatic":false}""";
+
+        var plan = System.Text.Json.JsonSerializer.Deserialize<SyncPlan>(saved);
+
+        Assert.NotNull(plan);
+        Assert.True(plan!.Favorites);
+        Assert.Equal([3, 7], plan.PlaylistIds);
+    }
 }

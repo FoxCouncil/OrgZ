@@ -590,12 +590,10 @@ internal partial class MainWindowViewModel
                     }
                 }
 
-                // Auto-sync (mirror): make the device match the plan by pruning music that's no longer
-                // selected. Runs last, inside the same batch, so removals join the single CDB regen.
-                if (plan.Automatic)
-                {
-                    await MirrorRemoveAsync(dev, ipod, plan);
-                }
+                // Sync means the device ends up matching the plan: music and playlists no longer selected -
+                // a deleted playlist included - are removed, after the user confirms. Runs last, inside the
+                // same batch, so removals join the single CDB regen.
+                await MirrorRemoveAsync(dev, ipod, plan);
             }
 
             // The batch has committed: read the device back and check what a per-track view can't see -

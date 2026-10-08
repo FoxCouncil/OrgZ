@@ -1,6 +1,14 @@
 # Changelog
 
-## v0.17.25 (Current)
+## v0.17.26 (Current)
+
+### Devices
+
+- Sync now always makes a device match what you chose: a playlist you deleted, or music you
+  no longer sync, is removed from the device - after OrgZ asks you to confirm. The
+  **Sync automatically** checkbox is gone; syncing used to only ever add unless it was ticked
+
+## v0.17.25
 
 ### Devices
 

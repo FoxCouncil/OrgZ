@@ -48,9 +48,6 @@ public partial class SyncSettingsDialog : Window
 
         HeaderText.Text = $"Sync “{deviceName}”";
 
-        // Auto-sync (mirror) vs manually manage (add-only). False = the safe add-only default.
-        AutomaticCheck.IsChecked = current.Automatic;
-
         // Music is the master: ticked it means all of the music - every song, every playlist,
         // Favorites - and what sits beneath it is hidden, because there is nothing left to
         // choose. Untick it and those choices appear. A click is always all-or-nothing; the
@@ -135,7 +132,6 @@ public partial class SyncSettingsDialog : Window
     {
         var plan = new SyncPlan
         {
-            Automatic = AutomaticCheck.IsChecked == true,
             EntireLibrary = _allMusic,
             Podcasts = PodcastsCheck.IsVisible && PodcastsCheck.IsChecked == true,
             Audiobooks = AudiobooksCheck.IsVisible && AudiobooksCheck.IsChecked == true,

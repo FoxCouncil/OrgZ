@@ -51,15 +51,6 @@ public sealed class SyncPlan
     /// <summary>The bit rates offered, in kilobits per second.</summary>
     public static readonly int[] AacBitRates = [128, 192, 256];
 
-    /// <summary>
-    /// True = auto-sync (mirror): the device is made to MATCH this plan - selected items are added
-    /// AND anything on the device that's no longer selected is removed, like iTunes' automatic sync.
-    /// False = manually manage: add-only, never removes. False is the safe default and the value old
-    /// saved plans deserialize to, so an existing device is never surprised by a removal. Per-device,
-    /// mirroring iTunes' per-iPod "Manually manage music" choice.
-    /// </summary>
-    public bool Automatic { get; set; }
-
     public bool SyncsAnything => EntireLibrary || Podcasts || Audiobooks || Favorites || AllPlaylists || PlaylistIds.Count > 0;
 }
 
