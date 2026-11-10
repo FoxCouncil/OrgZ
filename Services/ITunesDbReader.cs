@@ -441,10 +441,23 @@ public static class ITunesDbReader
     /// Converts ":iPod_Control:Music:F23:ABCD.mp3" (iTunesDB format) to
     /// "E:\iPod_Control\Music\F23\ABCD.mp3" (absolute Windows path).
     /// </summary>
-    private static string ConvertIPodPath(string iPodPath, string mountPath)
+    /// <remarks>
+    /// The location is text from the device's database and may point anywhere. One that leaves
+    /// the device (<c>:..:..:Users:...</c>, or a rooted path) is reduced to its file name under
+    /// the mount folder: a track that shows as missing, instead of a path to a file on this
+    /// computer that a later "Remove from iPod" would delete.
+    /// </remarks>
+    internal static string ConvertIPodPath(string iPodPath, string mountPath)
     {
         var relative = iPodPath.TrimStart(':').Replace(':', Path.DirectorySeparatorChar);
-        return Path.Combine(mountPath, relative);
+        var combined = Path.Combine(mountPath, relative);
+
+        if (relative.Length == 0 || string.IsNullOrWhiteSpace(mountPath) || Helpers.DevicePath.IsUnder(mountPath, combined))
+        {
+            return combined;
+        }
+
+        return Path.Combine(mountPath, Path.GetFileName(combined.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)));
     }
 
     private static bool MatchMagic(byte[] bytes, int pos, string magic)

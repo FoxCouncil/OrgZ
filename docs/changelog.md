@@ -1,6 +1,12 @@
 # Changelog
 
-## v0.17.37 (Current)
+## v0.17.38 (Current)
+
+### Devices
+
+- Removing a track from a device only deletes files on that device. A damaged device database could point at a file on the computer
+
+## v0.17.37
 
 ### Devices
 

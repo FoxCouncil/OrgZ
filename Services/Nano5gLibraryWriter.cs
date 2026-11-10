@@ -640,10 +640,11 @@ public sealed class Nano5gLibraryWriter
             tx.Commit();
         }
 
-        if (relative is not null)
+        // The location is text from the device's own database. A file is deleted only when
+        // that text resolves to somewhere inside the device's Music folder.
+        if (relative is not null && Helpers.DevicePath.ResolveUnder(musicRoot, relative) is { } abs)
         {
-            var abs = Path.Combine(musicRoot, relative.Replace('/', Path.DirectorySeparatorChar));
-            if (File.Exists(abs)) { File.Delete(abs); }
+            Helpers.DevicePath.DeleteIfUnder(musicRoot, abs);
         }
 
         AtomicFile.WriteAllBytes(cbkPath, ITunesLocationsCbk.Build(File.ReadAllBytes(locPath), iv, rnd));

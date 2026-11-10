@@ -509,10 +509,9 @@ public sealed class BinaryIPod : IPodDevice
                 // Same write discipline as the add path: checksum, one-time backup, atomic swap.
                 IPodTrackImporter.CommitDb(doc, dbPath, MountPath, Device.IpodGeneration, Device.FireWireGuid);
 
-                if (!string.IsNullOrEmpty(item.FilePath) && File.Exists(item.FilePath))
-                {
-                    File.Delete(item.FilePath);
-                }
+                // The path is the database's word for where the file is. Only a file on the
+                // device itself is ever deleted on that word.
+                Helpers.DevicePath.DeleteIfUnder(MountPath, item.FilePath);
 
                 if (dbid is ulong d && d != 0)
                 {
@@ -522,9 +521,9 @@ public sealed class BinaryIPod : IPodDevice
             else
             {
                 batch.MarkDbDirty();
-                if (!string.IsNullOrEmpty(item.FilePath))
+                if (Helpers.DevicePath.WarnIfOutside(MountPath, item.FilePath))
                 {
-                    batch.DeferFileDelete(item.FilePath);
+                    batch.DeferFileDelete(item.FilePath!);
                 }
 
                 if (dbid is ulong d && d != 0)
@@ -690,7 +689,12 @@ public sealed class RockboxIPod : IPodDevice
             // Prune the track from any .m3u8 playlist that points at it (entries are root-absolute, e.g.
             // "/Music/Artist/Album/Track.mp3"), then delete the file. Rockbox rebuilds its tagcache from
             // the filesystem, so no database to touch.
-            var rooted = "/" + Path.GetRelativePath(MountPath, item.FilePath).Replace('\\', '/');
+            if (!Helpers.DevicePath.WarnIfOutside(MountPath, item.FilePath))
+            {
+                throw new InvalidOperationException($"“{item.Title}” isn't on this device.");
+            }
+
+            var rooted ="/" + Path.GetRelativePath(MountPath, item.FilePath).Replace('\\', '/');
             foreach (var m3u in Directory.EnumerateFiles(MountPath, "*.m3u8", SearchOption.AllDirectories))
             {
                 ct.ThrowIfCancellationRequested();
@@ -1104,10 +1108,7 @@ public sealed class ShuffleIPod : IPodDevice
             list.RemoveAll(e => string.Equals(e.IpodPath, ipodPath, StringComparison.OrdinalIgnoreCase));
             WriteSd(list);
             RemoveDbRow(item.FilePath);
-            if (File.Exists(item.FilePath))
-            {
-                File.Delete(item.FilePath);
-            }
+            Helpers.DevicePath.DeleteIfUnder(MountPath, item.FilePath);
         }, ct);
 
     public override Task<int> EraseAsync(CancellationToken ct = default)
