@@ -1,6 +1,12 @@
 # Changelog
 
-## v0.17.36 (Current)
+## v0.17.37 (Current)
+
+### Devices
+
+- Fixed tracks missing from a Rockbox or database-less player after a folder on it could not be read
+
+## v0.17.36
 
 ### Background service
 

@@ -18,6 +18,40 @@ public static class FilesystemLibraryScanner
 {
     private static readonly ILogger _log = Logging.For("FilesystemScan");
 
+    // Everything SearchOption.AllDirectories does - hidden and system entries included, since a
+    // player keeps its music in hidden folders - except that a folder which cannot be opened is
+    // stepped over instead of ending the walk.
+    private static readonly EnumerationOptions _walk = new()
+    {
+        RecurseSubdirectories = true,
+        IgnoreInaccessible = true,
+        AttributesToSkip = 0,
+        MatchType = MatchType.Win32,
+    };
+
+    /// <summary>
+    /// Every supported audio file under <paramref name="root"/>.
+    ///
+    /// One unreadable folder (System Volume Information on every Windows-formatted player) must
+    /// not end the walk. It used to: the whole enumeration sat inside a single catch, so the
+    /// files in every folder after the unreadable one were never seen, and the scan then pruned
+    /// their cache rows as "deleted from the device".
+    /// </summary>
+    internal static List<string> EnumerateAudioFiles(string root)
+    {
+        var files = new List<string>();
+
+        foreach (var path in Directory.EnumerateFiles(root, "*.*", _walk))
+        {
+            if (FileScanner.IsSupportedExtension(path))
+            {
+                files.Add(path);
+            }
+        }
+
+        return files;
+    }
+
     public static DeviceLibrary Scan(ConnectedDevice device, Action<IReadOnlyList<MediaItem>>? onBatch = null, Action<string>? onProgress = null, CancellationToken ct = default)
     {
         var source = $"device:{device.MountPath}";
@@ -31,21 +65,7 @@ public static class FilesystemLibraryScanner
             .ToDictionary(i => i.FilePath!, StringComparer.OrdinalIgnoreCase);
 
         onProgress?.Invoke("Walking filesystem...");
-        var files = new List<string>();
-        try
-        {
-            foreach (var path in Directory.EnumerateFiles(device.MountPath, "*.*", SearchOption.AllDirectories))
-            {
-                if (FileScanner.IsSupportedExtension(path))
-                {
-                    files.Add(path);
-                }
-            }
-        }
-        catch (UnauthorizedAccessException)
-        {
-            // Skip directories we can't enter - best effort
-        }
+        var files = EnumerateAudioFiles(device.MountPath);
 
         var items = new List<MediaItem>(files.Count);
         var pending = new List<MediaItem>(capacity: 32);
