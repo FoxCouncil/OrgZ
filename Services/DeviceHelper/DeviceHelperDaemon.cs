@@ -35,6 +35,13 @@ public static class DeviceHelperDaemon
 
             if (OperatingSystem.IsWindows())
             {
+                // Reported, not enforced: a service registered before this check existed, or by
+                // a development build, still runs. The installer refuses new ones.
+                if (!InstallLocationTrust.IsTrustedLocation(Environment.ProcessPath, out _))
+                {
+                    _log.Warning("The device helper is running as LocalSystem from a folder that is not administrator-only: {Exe}", Environment.ProcessPath);
+                }
+
                 await RunNamedPipeAsync(ct);
             }
             else

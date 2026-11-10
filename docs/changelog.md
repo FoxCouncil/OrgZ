@@ -1,6 +1,12 @@
 # Changelog
 
-## v0.17.34 (Current)
+## v0.17.35 (Current)
+
+### Background service
+
+- Windows: **Settings** refuses to install the service from a folder that can be changed without administrator rights. Use the installer
+
+## v0.17.34
 
 ### Background service
 

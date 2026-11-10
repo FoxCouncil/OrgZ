@@ -432,7 +432,32 @@ public static class DeviceHelperInstaller
 
     // ── Windows: a LocalSystem service via sc.exe, created under a UAC elevation ──
     private static Task<InstallResult> InstallWindowsAsync()
-        => RunElevatedWindowsAsync("cmd.exe", WindowsInstallArguments(ExePath));
+    {
+        if (!WindowsInstallLocationAllowed(ExePath, out var why))
+        {
+            return Task.FromResult(new InstallResult(false, why));
+        }
+
+        return RunElevatedWindowsAsync("cmd.exe", WindowsInstallArguments(ExePath));
+    }
+
+    /// <summary>
+    /// Whether the service may be registered to run from where this executable sits.
+    ///
+    /// Release builds require a folder only administrators can change
+    /// (<see cref="InstallLocationTrust"/>): a LocalSystem service started from a user-writable
+    /// folder hands LocalSystem to whoever can replace the file. Debug builds skip the check,
+    /// because a development machine runs its service straight from the build output.
+    /// </summary>
+    internal static bool WindowsInstallLocationAllowed(string exePath, out string why)
+    {
+#if DEBUG
+        why = string.Empty;
+        return true;
+#else
+        return InstallLocationTrust.IsTrustedLocation(exePath, out why);
+#endif
+    }
 
     public static async Task<InstallResult> UninstallAsync()
     {

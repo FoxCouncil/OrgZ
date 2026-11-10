@@ -29,6 +29,8 @@ the [Download](../download.md) page and follow the tab below.
 
         A **portable** copy has no installer and therefore no service, so it falls
         back to prompting each time. See [Ripping CDs](../features/ripping-cds.md).
+        **Settings** will not install the service for a copy in a folder that can be
+        changed without administrator rights.
 
         The service works for the account that installed it. An install that ran with
         nobody logged on (a deployment tool, for example) has no such account, and the
