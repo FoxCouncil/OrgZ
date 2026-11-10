@@ -116,14 +116,13 @@ public static class TagRating
     {
         try
         {
-            using var file = TagLib.File.Create(path);
-            if (!Write(file, stars))
+            // Through a copy, never in place: see AtomicFile.MutateTags.
+            if (!Helpers.AtomicFile.MutateTags(path, file => Write(file, stars)))
             {
                 _log.Debug("No rating tag home in {Path} - rating stays database-only", path);
                 return false;
             }
 
-            file.Save();
             return true;
         }
         catch (Exception ex)

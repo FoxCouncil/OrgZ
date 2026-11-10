@@ -47,20 +47,48 @@ public static class AtomicFile
     /// </para>
     /// </summary>
     public static void MutateCopy(string path, Action<string> mutate)
+        => MutateCopy(path, temp =>
+        {
+            mutate(temp);
+            return true;
+        });
+
+    /// <summary>
+    /// <see cref="MutateCopy(string, Action{string})"/> for a mutation that may find nothing to
+    /// change. When <paramref name="mutate"/> returns false the copy is discarded and the
+    /// original is left exactly as it was. Returns what <paramref name="mutate"/> returned.
+    /// </summary>
+    public static bool MutateCopy(string path, Func<string, bool> mutate)
     {
         var tmp = path + TempSuffix;
 
         try
         {
             File.Copy(path, tmp, overwrite: true);
-            mutate(tmp);
+
+            if (!mutate(tmp))
+            {
+                File.Delete(tmp);
+                return false;
+            }
 
             using (var fs = new FileStream(tmp, FileMode.Open, FileAccess.Write, FileShare.None))
             {
                 fs.Flush(flushToDisk: true);   // durable before the rename, exactly as above
             }
 
+            // The swap replaces the file, and a replaced file would otherwise show today as
+            // the day it was created.
+            try
+            {
+                File.SetCreationTimeUtc(tmp, File.GetCreationTimeUtc(path));
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
+            {
+            }
+
             File.Move(tmp, path, overwrite: true);
+            return true;
         }
         catch
         {
@@ -68,5 +96,29 @@ public static class AtomicFile
             try { File.Delete(tmp); } catch { /* best effort */ }
             throw;
         }
+    }
+
+    /// <summary>
+    /// Changes the tags of an audio file through <see cref="MutateCopy(string, Func{string, bool})"/>,
+    /// so the user's only copy of a track is never the file being rewritten. <paramref name="write"/>
+    /// sets the tags and returns true, or returns false when there is nothing to save.
+    ///
+    /// The copy has no audio extension, so the parser is chosen from the original's.
+    /// </summary>
+    public static bool MutateTags(string audioPath, Func<TagLib.File, bool> write)
+    {
+        var mimeType = "taglib/" + Path.GetExtension(audioPath).TrimStart('.').ToLowerInvariant();
+
+        return MutateCopy(audioPath, temp =>
+        {
+            using var file = TagLib.File.Create(temp, mimeType, TagLib.ReadStyle.Average);
+            if (!write(file))
+            {
+                return false;
+            }
+
+            file.Save();
+            return true;
+        });
     }
 }

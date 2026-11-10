@@ -184,7 +184,8 @@ public class AudioFileAnalyzer
             return;
         }
 
-        using (var file = TagLib.File.Create(item.FilePath))
+        // Through a copy, never in place: see AtomicFile.MutateTags.
+        Helpers.AtomicFile.MutateTags(item.FilePath, file =>
         {
             file.Tag.Title = title;
             file.Tag.Performers = string.IsNullOrWhiteSpace(artist) ? [] : [artist];
@@ -198,9 +199,8 @@ public class AudioFileAnalyzer
             file.Tag.Composers = string.IsNullOrWhiteSpace(composer) ? [] : [composer];
             file.Tag.Comment = comment;
             file.Tag.BeatsPerMinute = bpm ?? 0;
-
-            file.Save();
-        }
+            return true;
+        });
 
         // Re-read everything from the file
         item.IsAnalyzed = false;

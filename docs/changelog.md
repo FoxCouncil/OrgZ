@@ -1,6 +1,12 @@
 # Changelog
 
-## v0.17.39 (Current)
+## v0.17.40 (Current)
+
+### Library
+
+- Tag edits, cover art changes and ratings are written to a copy of the track and swapped in when complete. A crash during the write no longer damages the track
+
+## v0.17.39
 
 ### Library
 

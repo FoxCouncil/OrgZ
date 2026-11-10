@@ -113,19 +113,22 @@ public static class AlbumArtWriter
 
         try
         {
-            using var file = TagLib.File.Create(audioPath);
+            // Through a copy: a cover that outgrows the tag's padding makes TagLib move the whole
+            // audio payload, and a crash during that move would truncate the only copy.
+            Helpers.AtomicFile.MutateTags(audioPath, file =>
+            {
+                file.Tag.Pictures =
+                [
+                    new TagLib.Picture(new TagLib.ByteVector(data))
+                    {
+                        Type = TagLib.PictureType.FrontCover,
+                        MimeType = mimeType,
+                        Description = "Cover",
+                    },
+                ];
+                return true;
+            });
 
-            file.Tag.Pictures =
-            [
-                new TagLib.Picture(new TagLib.ByteVector(data))
-                {
-                    Type = TagLib.PictureType.FrontCover,
-                    MimeType = mimeType,
-                    Description = "Cover",
-                },
-            ];
-
-            file.Save();
             _log.Information("Embedded {Bytes} byte cover in {Path}", data.Length, audioPath);
             return ArtResult.Success;
         }
@@ -192,15 +195,22 @@ public static class AlbumArtWriter
 
         try
         {
-            using var file = TagLib.File.Create(audioPath);
-            if (file.Tag.Pictures is { Length: 0 })
+            var removed = Helpers.AtomicFile.MutateTags(audioPath, file =>
             {
-                return ArtResult.Success;
+                if (file.Tag.Pictures is { Length: 0 })
+                {
+                    return false;
+                }
+
+                file.Tag.Pictures = [];
+                return true;
+            });
+
+            if (removed)
+            {
+                _log.Information("Removed embedded cover from {Path}", audioPath);
             }
 
-            file.Tag.Pictures = [];
-            file.Save();
-            _log.Information("Removed embedded cover from {Path}", audioPath);
             return ArtResult.Success;
         }
         catch (TagLib.UnsupportedFormatException)
