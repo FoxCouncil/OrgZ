@@ -210,10 +210,18 @@ public static class MediaCache
     /// off disk, so the newest row carries the casing the folder has now. (Asking the filesystem
     /// which one exists is no help - on Windows both do.) The others hand over their playlist
     /// places and go. Cheap when there is nothing to do, which is the normal case.
+    ///
+    /// Only rows that name ONE file are merged. On a case-sensitive volume (Linux, some macOS
+    /// and NAS volumes) "Foo.mp3" and "foo.mp3" are two files that can sit side by side, and
+    /// merging them deleted a real track's row - with its plays and rating - at every start.
+    /// <see cref="Helpers.CaseTwins"/> reads the answer from the folder.
     /// </summary>
-    internal static void MergeCaseOnlyDuplicates(SqliteConnection connection)
+    internal static void MergeCaseOnlyDuplicates(SqliteConnection connection) => MergeCaseOnlyDuplicates(connection, Helpers.CaseTwins.AreOneFile);
+
+    /// <inheritdoc cref="MergeCaseOnlyDuplicates(SqliteConnection)"/>
+    internal static void MergeCaseOnlyDuplicates(SqliteConnection connection, Func<string, string, bool> areOneFile)
     {
-        var groups = new Dictionary<string, List<string>>(StringComparer.Ordinal);
+        var groups = new Dictionary<string, List<(string Id, string Path)>>(StringComparer.Ordinal);
         using (var find = connection.CreateCommand())
         {
             find.CommandText = """
@@ -233,7 +241,7 @@ public static class MediaCache
                 {
                     groups[key] = ids = [];
                 }
-                ids.Add(reader.GetString(0));
+                ids.Add((reader.GetString(0), reader.GetString(1)));
             }
         }
 
@@ -246,9 +254,14 @@ public static class MediaCache
         int merged = 0;
         foreach (var (_, ids) in groups)
         {
-            var keep = ids[^1];   // ordered by DateAdded, so this is the newest
-            foreach (var drop in ids.Where(id => !string.Equals(id, keep, StringComparison.Ordinal)))
+            var (keep, keepPath) = ids[^1];   // ordered by DateAdded, so this is the newest
+            foreach (var (drop, dropPath) in ids.Where(row => !string.Equals(row.Id, keep, StringComparison.Ordinal)))
             {
+                if (!areOneFile(dropPath, keepPath))
+                {
+                    continue;   // two real files whose names differ only in case
+                }
+
                 using (var move = connection.CreateCommand())
                 {
                     // The kept row may already be in the same playlist, so the move is OR IGNORE
@@ -269,7 +282,10 @@ public static class MediaCache
         }
         transaction.Commit();
 
-        _log.Information("Merged {Count} duplicate track row(s) whose paths differed only in case", merged);
+        if (merged > 0)
+        {
+            _log.Information("Merged {Count} duplicate track row(s) whose paths differed only in case", merged);
+        }
     }
 
     /// <summary>

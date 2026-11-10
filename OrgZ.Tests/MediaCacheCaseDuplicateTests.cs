@@ -95,4 +95,69 @@ public class MediaCacheCaseDuplicateTests : IDisposable
         playlist.CommandText = "SELECT MediaId FROM PlaylistTracks";
         Assert.Equal(real, playlist.ExecuteScalar() as string);
     }
+
+    /// <summary>
+    /// On a case-sensitive volume "Foo.mp3" and "foo.mp3" are two files. Merging their rows
+    /// deleted a real track - its plays, its rating, its playlist place - at every start.
+    /// </summary>
+    [Fact]
+    public void Two_real_files_whose_names_differ_only_in_case_are_both_kept()
+    {
+        var upper = Path.Combine(_dir, "Foo.mp3");
+        var lower = Path.Combine(_dir, "foo.mp3");
+
+        var dbPath = Path.Combine(_dir, "library.db");
+        using (var seed = new SqliteConnection($"Data Source={dbPath}"))
+        {
+            seed.Open();
+            using var create = seed.CreateCommand();
+            create.CommandText = """
+                CREATE TABLE Media (Id TEXT PRIMARY KEY, Kind TEXT NOT NULL, FilePath TEXT, DateAdded TEXT NOT NULL);
+                CREATE TABLE PlaylistTracks (PlaylistId INTEGER NOT NULL, MediaId TEXT NOT NULL, SortOrder INTEGER NOT NULL, AddedAt TEXT NOT NULL, PRIMARY KEY (PlaylistId, MediaId));
+                """;
+            create.ExecuteNonQuery();
+
+            foreach (var (id, added) in new[] { (upper, "2026-01-01T00:00:00Z"), (lower, "2026-02-01T00:00:00Z") })
+            {
+                using var insert = seed.CreateCommand();
+                insert.CommandText = "INSERT INTO Media (Id, Kind, FilePath, DateAdded) VALUES (@id, 'Music', @id, @added)";
+                insert.Parameters.AddWithValue("@id", id);
+                insert.Parameters.AddWithValue("@added", added);
+                insert.ExecuteNonQuery();
+            }
+
+            using var place = seed.CreateCommand();
+            place.CommandText = "INSERT INTO PlaylistTracks (PlaylistId, MediaId, SortOrder, AddedAt) VALUES (1, @id, 0, '2026-01-01T00:00:00Z')";
+            place.Parameters.AddWithValue("@id", upper);
+            place.ExecuteNonQuery();
+        }
+        SqliteConnection.ClearAllPools();
+
+        using (var open = new SqliteConnection($"Data Source={dbPath}"))
+        {
+            open.Open();
+
+            // The volume says they are two files.
+            MediaCache.MergeCaseOnlyDuplicates(open, (_, _) => false);
+        }
+        SqliteConnection.ClearAllPools();
+
+        using var check = new SqliteConnection($"Data Source={dbPath}");
+        check.Open();
+        using var read = check.CreateCommand();
+        read.CommandText = "SELECT Id FROM Media ORDER BY DateAdded";
+        var ids = new List<string>();
+        using (var r = read.ExecuteReader())
+        {
+            while (r.Read())
+            {
+                ids.Add(r.GetString(0));
+            }
+        }
+        Assert.Equal([upper, lower], ids);
+
+        using var playlist = check.CreateCommand();
+        playlist.CommandText = "SELECT MediaId FROM PlaylistTracks";
+        Assert.Equal(upper, playlist.ExecuteScalar() as string);
+    }
 }

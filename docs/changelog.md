@@ -1,6 +1,12 @@
 # Changelog
 
-## v0.17.38 (Current)
+## v0.17.39 (Current)
+
+### Library
+
+- Fixed a track being dropped at startup when two files differ only in letter case (Linux and other case-sensitive disks)
+
+## v0.17.38
 
 ### Devices
 
