@@ -231,7 +231,7 @@ public static class SyncServiceOps
                 Directory.CreateDirectory(dir);
             }
 
-            _writer = new StreamWriter(new FileStream(path, FileMode.Create, FileAccess.Write, FileShare.Read | FileShare.Delete)) { AutoFlush = true };
+            _writer = new StreamWriter(PrivilegedFile.CreateForWrite(path)) { AutoFlush = true };
         }
 
         public void Write(SyncEvent evt)

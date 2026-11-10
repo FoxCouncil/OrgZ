@@ -209,7 +209,7 @@ internal static class PrivilegedPaths
     }
 
     [System.Runtime.Versioning.SupportedOSPlatform("windows")]
-    private static string? OwnerSidOf(string target)
+    internal static string? OwnerSidOf(string target)
     {
         var owner = Directory.Exists(target)
             ? new DirectoryInfo(target).GetAccessControl().GetOwner(typeof(SecurityIdentifier))

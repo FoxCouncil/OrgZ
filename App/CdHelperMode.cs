@@ -380,7 +380,7 @@ internal static class CdHelperMode
                 Directory.CreateDirectory(dir);
             }
 
-            _writer = new StreamWriter(new FileStream(path, FileMode.Create, FileAccess.Write, FileShare.Read | FileShare.Delete))
+            _writer = new StreamWriter(Services.DeviceHelper.PrivilegedFile.CreateForWrite(path))
             {
                 AutoFlush = true,
             };

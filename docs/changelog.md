@@ -1,6 +1,12 @@
 # Changelog
 
-## v0.17.35 (Current)
+## v0.17.36 (Current)
+
+### Background service
+
+- Windows: the progress file of a disc or sync job is checked again after it is opened, so a folder swapped for a link cannot redirect it
+
+## v0.17.35
 
 ### Background service
 
