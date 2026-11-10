@@ -115,7 +115,7 @@ public static class DeviceHelperInstaller
 
         [Service]
         Type=simple
-        ExecStart={exePath} --device-helper
+        ExecStart={SystemdExecArgument(exePath)} --device-helper
         Environment=ORGZ_HELPER_OWNER_UID={ownerUid}
         Restart=on-failure
         User=root
@@ -123,6 +123,25 @@ public static class DeviceHelperInstaller
         [Install]
         WantedBy=multi-user.target
         """;
+
+    /// <summary>
+    /// One argument of an <c>ExecStart=</c> line. systemd splits the line on whitespace, expands
+    /// <c>%</c> specifiers and <c>$</c> variables, and reads <c>;</c> as a command separator, so a
+    /// path such as <c>/home/a b/OrgZ</c> written bare starts <c>/home/a</c>.
+    ///
+    /// A path with none of those characters is returned unchanged.
+    /// </summary>
+    internal static string SystemdExecArgument(string value)
+    {
+        var escaped = value.Replace("%", "%%", StringComparison.Ordinal).Replace("$", "$$", StringComparison.Ordinal);
+
+        if (escaped.AsSpan().IndexOfAny(" \t\"'\\;") < 0)
+        {
+            return escaped;
+        }
+
+        return "\"" + escaped.Replace("\\", "\\\\", StringComparison.Ordinal).Replace("\"", "\\\"", StringComparison.Ordinal) + "\"";
+    }
 
     internal static string LinuxInstallScript(string stagedUnit) =>
         $"cp '{stagedUnit}' '{LinuxUnitPath}' && systemctl daemon-reload && systemctl enable --now {LinuxUnit}.service";
@@ -352,20 +371,63 @@ public static class DeviceHelperInstaller
     private static async Task<InstallResult> InstallMacAsync()
     {
         var dotnetRoot = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".dotnet");
-        var tmp = Path.Combine(Path.GetTempPath(), $"{MacLabel}.plist");
-        await File.WriteAllTextAsync(tmp, MacPlist(ExePath, dotnetRoot, PeerCredentials.CurrentUid()));
+        var staged = StageForElevation($"{MacLabel}.plist", MacPlist(ExePath, dotnetRoot, PeerCredentials.CurrentUid()));
 
-        return await RunElevatedMacAsync(MacInstallScript(tmp), "OrgZ needs to install its device helper so it can read iPods without asking each time.");
+        try
+        {
+            return await RunElevatedMacAsync(MacInstallScript(staged), "OrgZ needs to install its device helper so it can read iPods without asking each time.");
+        }
+        finally
+        {
+            DiscardStaged(staged);
+        }
     }
 
     // ── Linux: systemd unit in /etc/systemd/system, enabled + started via systemctl ──
     private static async Task<InstallResult> InstallLinuxAsync()
     {
-        var tmp = Path.Combine(Path.GetTempPath(), $"{LinuxUnit}.service");
-        await File.WriteAllTextAsync(tmp, LinuxUnitFile(ExePath, PeerCredentials.CurrentUid()));
+        var staged = StageForElevation($"{LinuxUnit}.service", LinuxUnitFile(ExePath, PeerCredentials.CurrentUid()));
 
-        // pkexec surfaces the polkit auth dialog on a desktop session; fall back to sudo -n.
-        return await RunElevatedLinuxAsync(LinuxInstallScript(tmp));
+        try
+        {
+            // pkexec surfaces the polkit auth dialog on a desktop session; fall back to sudo -n.
+            return await RunElevatedLinuxAsync(LinuxInstallScript(staged));
+        }
+        finally
+        {
+            DiscardStaged(staged);
+        }
+    }
+
+    /// <summary>
+    /// Writes a file that a ROOT script is about to copy into a system location, inside a new
+    /// directory only this user can enter (mkdtemp, mode 0700 on unix).
+    ///
+    /// The file used to sit at a fixed name directly in the shared temp directory. Another
+    /// local account could create that name first, keep it writable, and rewrite it while the
+    /// authentication dialog was open - and root would then install their unit, not ours.
+    /// </summary>
+    internal static string StageForElevation(string fileName, string contents)
+    {
+        var directory = Directory.CreateTempSubdirectory("orgz-helper-").FullName;
+        var path = Path.Combine(directory, fileName);
+        File.WriteAllText(path, contents);
+        return path;
+    }
+
+    private static void DiscardStaged(string stagedPath)
+    {
+        try
+        {
+            if (Path.GetDirectoryName(stagedPath) is { Length: > 0 } directory)
+            {
+                Directory.Delete(directory, recursive: true);
+            }
+        }
+        catch (Exception ex)
+        {
+            _log.Debug(ex, "Could not remove the staged install file {Path}", stagedPath);
+        }
     }
 
     // ── Windows: a LocalSystem service via sc.exe, created under a UAC elevation ──

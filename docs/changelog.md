@@ -1,6 +1,13 @@
 # Changelog
 
-## v0.17.33 (Current)
+## v0.17.34 (Current)
+
+### Background service
+
+- Linux: fixed the service not starting when OrgZ is in a folder with a space in its name
+- macOS, Linux: the install file is staged in a private folder
+
+## v0.17.33
 
 ### Background service
 

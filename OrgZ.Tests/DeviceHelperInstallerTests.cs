@@ -146,6 +146,52 @@ public class DeviceHelperInstallerTests
         Assert.Contains("WantedBy=multi-user.target", unit, StringComparison.Ordinal);
     }
 
+    [Theory]
+    [InlineData("/opt/orgz/OrgZ", "/opt/orgz/OrgZ")]
+    [InlineData("/home/a b/OrgZ", "\"/home/a b/OrgZ\"")]
+    [InlineData("/opt/50%/OrgZ", "/opt/50%%/OrgZ")]
+    [InlineData("/opt/$HOME/OrgZ", "/opt/$$HOME/OrgZ")]
+    [InlineData("/opt/a;b/OrgZ", "\"/opt/a;b/OrgZ\"")]
+    [InlineData("/opt/say \"hi\"/OrgZ", "\"/opt/say \\\"hi\\\"/OrgZ\"")]
+    public void An_exec_start_path_is_written_so_systemd_reads_it_as_one_argument(string path, string expected)
+    {
+        Assert.Equal(expected, DeviceHelperInstaller.SystemdExecArgument(path));
+    }
+
+    [Fact]
+    public void A_path_with_a_space_does_not_split_the_exec_start_line()
+    {
+        var unit = DeviceHelperInstaller.LinuxUnitFile("/home/a b/OrgZ", 1000);
+
+        Assert.Contains("ExecStart=\"/home/a b/OrgZ\" --device-helper", unit, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void The_file_root_installs_is_staged_where_only_this_user_can_reach_it()
+    {
+        var first = DeviceHelperInstaller.StageForElevation("orgz-devicehelper.service", "[Unit]");
+        var second = DeviceHelperInstaller.StageForElevation("orgz-devicehelper.service", "[Unit]");
+
+        try
+        {
+            // A directory of its own, new each time: the name cannot be guessed and taken first.
+            Assert.NotEqual(Path.GetDirectoryName(first), Path.GetDirectoryName(second));
+            Assert.NotEqual(Path.GetTempPath().TrimEnd(Path.DirectorySeparatorChar), Path.GetDirectoryName(first));
+            Assert.Equal("[Unit]", File.ReadAllText(first));
+
+            if (!OperatingSystem.IsWindows())
+            {
+                var mode = File.GetUnixFileMode(Path.GetDirectoryName(first)!);
+                Assert.Equal(UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute, mode);
+            }
+        }
+        finally
+        {
+            Directory.Delete(Path.GetDirectoryName(first)!, recursive: true);
+            Directory.Delete(Path.GetDirectoryName(second)!, recursive: true);
+        }
+    }
+
     [Fact]
     public void The_linux_install_reloads_the_daemon_before_enabling_the_unit()
     {
