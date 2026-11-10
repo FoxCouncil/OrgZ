@@ -87,7 +87,18 @@ public interface IAudioSink : IDisposable
     /// them. That paces nothing, and if the bus mistakes it for a clock the decoder free-runs
     /// and the track races through at many times speed.
     /// </summary>
-    bool ProvidesClock => IsOpen;
+    bool ProvidesClock => IsOpen && !IsDeviceLost;
+
+    /// <summary>
+    /// True when the sink is open but the device behind it no longer takes audio: unplugged,
+    /// driver removed, sound server gone.
+    ///
+    /// A lost device consumes nothing, so it is not a clock. The bus paces playback itself and
+    /// reports the loss once (<see cref="AudioSinkBus.SinkFailed"/> with
+    /// <see cref="SinkFailure.DeviceLost"/> set). The flag clears when the sink is closed or the
+    /// device takes audio again.
+    /// </summary>
+    bool IsDeviceLost => false;
 
     /// <summary>
     /// Whether this output wants to be opened the moment it is SELECTED, rather than waiting

@@ -369,6 +369,19 @@ public sealed class AudioOutputManager : IDisposable
         ApplySelections(selections, unattended: true);
     }
 
+    /// <summary>
+    /// Replaces the whole selection with the system default output. Returns its display name,
+    /// or null when the machine has no local output device left.
+    ///
+    /// Used after the only selected output was unplugged. The caller pauses playback first, so
+    /// the new output stays silent until the user presses play.
+    /// </summary>
+    public string? SelectDefaultOutput()
+    {
+        ApplySelections(DefaultSelection());
+        return _bus.Sinks.FirstOrDefault()?.DisplayName;
+    }
+
     private List<SinkSelection> DefaultSelection()
     {
         // Pick the first default device from the first local (non-AirPlay)

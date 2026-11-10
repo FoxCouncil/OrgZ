@@ -176,7 +176,14 @@ internal sealed class PulseAudioSink : IAudioSink
         }
     }
 
-    private bool _writeFailing;
+    // Read by the bus from the audio thread and by the UI through IsDeviceLost.
+    private volatile bool _writeFailing;
+
+    /// <summary>
+    /// True while the server refuses audio. A refused write returns at once, so this sink is
+    /// no clock for as long as it lasts.
+    /// </summary>
+    public bool IsDeviceLost => _writeFailing;
 
 
     public void Pause()
@@ -251,6 +258,7 @@ internal sealed class PulseAudioSink : IAudioSink
             {
                 PulseNative.pa_simple_free(_stream);
                 _stream = IntPtr.Zero;
+                _writeFailing = false;
                 CurrentFormat = null;
             }
         }

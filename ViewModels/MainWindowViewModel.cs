@@ -2402,6 +2402,12 @@ internal partial class MainWindowViewModel : ObservableObject, IDisposable
     /// </summary>
     private void HandleSinkFailure(Services.AudioOutput.SinkFailure failure)
     {
+        if (failure.DeviceLost)
+        {
+            HandleLostOutput(failure);
+            return;
+        }
+
         UpdateMainStatus(failure.Reason);
 
         if (failure.NeedsPassword && _airPlayPrompted.Add(failure.SinkId))
@@ -2410,6 +2416,104 @@ internal partial class MainWindowViewModel : ObservableObject, IDisposable
                 PromptForAirPlayPasswordAsync(failure.SinkId, failure.DisplayName, rejected: true),
                 "AirPlay password prompt");
         }
+    }
+
+    /// <summary>What to do when an output's device goes away.</summary>
+    internal enum LostOutputAction
+    {
+        /// <summary>Other outputs still play. Say which one went and carry on.</summary>
+        ReportOnly,
+
+        /// <summary>It was the only output: pause, then select the default output.</summary>
+        PauseThenSwitch,
+
+        /// <summary>It was the only output and live radio is playing: stop, then select the default output.</summary>
+        StopThenSwitch,
+
+        /// <summary>It was the only output and nothing is playing: select the default output now.</summary>
+        SwitchNow,
+    }
+
+    /// <summary>
+    /// The rule for a lost output, as a pure function. An iPod that loses its headphones pauses;
+    /// it does not carry on through the speaker. Live radio cannot pause, so it stops, the same
+    /// as the play/pause button does.
+    /// </summary>
+    internal static LostOutputAction DecideLostOutput(int outputsRemaining, bool isPlaying, bool isLiveRadio)
+    {
+        if (outputsRemaining > 0)
+        {
+            return LostOutputAction.ReportOnly;
+        }
+
+        if (!isPlaying)
+        {
+            return LostOutputAction.SwitchNow;
+        }
+
+        return isLiveRadio ? LostOutputAction.StopThenSwitch : LostOutputAction.PauseThenSwitch;
+    }
+
+    // Display name of an only-output that was lost while playing, until playback has actually
+    // paused or stopped. The default output is selected at that point and not before, so no
+    // buffer reaches it ahead of the user pressing play.
+    private string? _lostOutputAwaitingPause;
+
+    private bool IsLiveRadioPlaying => CurrentStation != null && _currentPodcastStream == null;
+
+    private void HandleLostOutput(Services.AudioOutput.SinkFailure failure)
+    {
+        _audioOutput.Bus.Remove(failure.SinkId);
+
+        var isPlaying = EngineActive ? _flacEngine!.IsPlaying : _player?.IsPlaying == true;
+
+        switch (DecideLostOutput(_audioOutput.Bus.Sinks.Count, isPlaying, IsLiveRadioPlaying))
+        {
+            case LostOutputAction.ReportOnly:
+            {
+                UpdateMainStatus(failure.Reason);
+            }
+            break;
+
+            case LostOutputAction.PauseThenSwitch:
+            {
+                _lostOutputAwaitingPause = failure.DisplayName;
+                Pause();
+            }
+            break;
+
+            case LostOutputAction.StopThenSwitch:
+            {
+                _lostOutputAwaitingPause = failure.DisplayName;
+                Stop();
+            }
+            break;
+
+            case LostOutputAction.SwitchNow:
+            {
+                _lostOutputAwaitingPause = failure.DisplayName;
+                SwitchToDefaultOutputAfterLoss();
+            }
+            break;
+        }
+    }
+
+    /// <summary>
+    /// Second half of a lost-output recovery, run once playback has paused or stopped. No-op
+    /// when no loss is pending.
+    /// </summary>
+    private void SwitchToDefaultOutputAfterLoss()
+    {
+        if (_lostOutputAwaitingPause is not { } lostName)
+        {
+            return;
+        }
+
+        _lostOutputAwaitingPause = null;
+
+        var replacement = _audioOutput.SelectDefaultOutput();
+        _log.Information("Output {Lost} was lost; default output is now {Replacement}", lostName, replacement ?? "(none)");
+        UpdateMainStatus(replacement is null ? "No audio output device" : $"{lostName} disconnected");
     }
 
     /// <summary>Asks for the password of every selected receiver that advertises needing one.</summary>
@@ -4259,6 +4363,21 @@ internal partial class MainWindowViewModel : ObservableObject, IDisposable
             return;
         }
 
+        // The only output was lost while a track change was already in flight, so the pause
+        // landed on the track that was ending. Pause the one that just started.
+        if (_lostOutputAwaitingPause != null)
+        {
+            if (IsLiveRadioPlaying)
+            {
+                Stop();
+            }
+            else
+            {
+                Pause();
+            }
+            return;
+        }
+
         ButtonPlayPauseIcon = ICON_PAUSE;
         ButtonPlayPausePadding = ICON_PAUSE_PADDING;
 
@@ -4281,6 +4400,7 @@ internal partial class MainWindowViewModel : ObservableObject, IDisposable
         _nowPlaying?.SetPlaybackStatus("Paused");
 
         UpdateMainStatus("Paused");
+        SwitchToDefaultOutputAfterLoss();
     }
 
     private void UiShowStopped()
@@ -4295,6 +4415,7 @@ internal partial class MainWindowViewModel : ObservableObject, IDisposable
         _nowPlaying?.SetPlaybackStatus("Stopped");
 
         UpdateMainStatus("Stopped");
+        SwitchToDefaultOutputAfterLoss();
     }
 
     #endregion

@@ -1,6 +1,14 @@
 # Changelog
 
-## v0.17.30 (Current)
+## v0.17.31 (Current)
+
+### Playback
+
+- Fixed a track playing at many times speed after its output device was unplugged
+- When the only output is unplugged, playback pauses and the default output is selected. Radio stops
+- With no output device left, the status bar says so
+
+## v0.17.30
 
 ### Background service
 

@@ -8,8 +8,10 @@ namespace OrgZ.Services.AudioOutput;
 /// One output that stopped working, and why - phrased for the status bar.
 /// <paramref name="NeedsPassword"/> marks the one failure the user can actually fix from
 /// here, so the UI can offer a password prompt instead of just reporting it.
+/// <paramref name="DeviceLost"/> marks an output that was working and whose device then went
+/// away (unplugged, driver removed), as opposed to one that never opened.
 /// </summary>
-public sealed record SinkFailure(string SinkId, string DisplayName, string Reason, bool NeedsPassword = false);
+public sealed record SinkFailure(string SinkId, string DisplayName, string Reason, bool NeedsPassword = false, bool DeviceLost = false);
 
 /// <summary>
 /// Composite audio output - holds a collection of active <see cref="IAudioSink"/>s
@@ -278,6 +280,7 @@ public sealed class AudioSinkBus : IDisposable
         {
             _delays.TryRemove(removed.Id, out _);
             _unmeasured.TryRemove(removed.Id, out _);
+            _lostReported.TryRemove(removed.Id, out _);
             UnhookRemoteControl(removed);
             _log.Information("AudioSinkBus: removed sink {Id}", removed.Id);
             removed.Dispose();
@@ -382,6 +385,7 @@ public sealed class AudioSinkBus : IDisposable
             _sinkSnapshot = [];
             _delays.Clear();
             _unmeasured.Clear();
+            _lostReported.Clear();
         }
 
         foreach (var sink in drained)
@@ -535,6 +539,40 @@ public sealed class AudioSinkBus : IDisposable
         if (measured)
         {
             Realign();
+        }
+
+        ReportLostDevices(sinks);
+    }
+
+    // Sinks whose loss has been reported, so the report goes out once and not ~20 times a second.
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, byte> _lostReported = new(StringComparer.Ordinal);
+
+    /// <summary>
+    /// Reports each sink whose device has gone away, once per loss.
+    ///
+    /// The bus cannot repair this itself: which output replaces the lost one, and whether
+    /// playback continues, are decisions for the code that owns the selection. Until that code
+    /// acts, <see cref="PaceIfUnclocked"/> holds the decoder to real time, because a lost sink
+    /// no longer reports itself as a clock.
+    /// </summary>
+    private void ReportLostDevices(IAudioSink[] sinks)
+    {
+        foreach (var sink in sinks)
+        {
+            if (!sink.IsDeviceLost)
+            {
+                if (!_lostReported.IsEmpty)
+                {
+                    _lostReported.TryRemove(sink.Id, out _);
+                }
+                continue;
+            }
+
+            if (_lostReported.TryAdd(sink.Id, 0))
+            {
+                _log.Warning("AudioSinkBus: {Id} ({Name}) stopped taking audio - its device is gone", sink.Id, sink.DisplayName);
+                ReportSinkFailure(sink.Id, sink.DisplayName, $"{sink.DisplayName} is no longer available.", deviceLost: true);
+            }
         }
     }
 
@@ -878,7 +916,7 @@ public sealed class AudioSinkBus : IDisposable
     public event EventHandler<SinkFailure>? SinkFailed;
 
     /// <summary>Lets a sink report an asynchronous failure (e.g. a network handshake that fails after Open).</summary>
-    internal void ReportSinkFailure(string id, string displayName, string reason, bool needsPassword = false)
+    internal void ReportSinkFailure(string id, string displayName, string reason, bool needsPassword = false, bool deviceLost = false)
     {
         // A sink dropping out changes which output is the slowest, and the delay lines were
         // primed for the old answer. Without this the local speakers keep running two seconds
@@ -887,7 +925,7 @@ public sealed class AudioSinkBus : IDisposable
         ResetDelays();
         Realign();
 
-        SinkFailed?.Invoke(this, new SinkFailure(id, displayName, reason, needsPassword));
+        SinkFailed?.Invoke(this, new SinkFailure(id, displayName, reason, needsPassword, deviceLost));
     }
 
     public void Dispose()

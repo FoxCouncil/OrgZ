@@ -24,6 +24,10 @@ public class AudioSinkBusTests
         public bool IsMuted { get; set; }
         public bool IsOpen => CurrentFormat.HasValue;
 
+        /// <summary>Set to play the part of a device that was unplugged while open.</summary>
+        public bool DeviceLost { get; set; }
+        public bool IsDeviceLost => DeviceLost;
+
         public int PauseCount { get; private set; }
         public int ResumeCount { get; private set; }
         public int FlushCount { get; private set; }
@@ -110,6 +114,117 @@ public class AudioSinkBusTests
         // A whole second of audio through a non-blocking sink should be near-instant.
         Assert.True(started.Elapsed.TotalSeconds < 0.25,
             $"a sink was open, so the bus should not have paced - took {started.Elapsed.TotalSeconds:0.00}s");
+    }
+
+    // ── A device that goes away while its sink is open ────────
+    //
+    // The sink still says it is open, and its writes return at once. If the bus keeps treating
+    // it as the clock, the decoder runs free and the track plays at many times speed.
+
+    private static double SecondsToWrite(AudioSinkBus bus, double audioSeconds)
+    {
+        var chunk = PatternedPcm(TargetBytes);
+        var chunks = Math.Max(1, (int)(AudioFormat.CdDaStereo16.BytesPerSecond * audioSeconds) / TargetBytes);
+
+        var started = System.Diagnostics.Stopwatch.StartNew();
+        for (var i = 0; i < chunks; i++)
+        {
+            bus.Write(chunk);
+        }
+        started.Stop();
+        return started.Elapsed.TotalSeconds;
+    }
+
+    [Fact]
+    public void Write_Paces_In_Real_Time_When_The_Only_Sinks_Device_Is_Lost()
+    {
+        using var bus = new AudioSinkBus();
+        bus.SetFormat(AudioFormat.CdDaStereo16);
+        bus.Add(new FakeSink("a") { DeviceLost = true });
+
+        var took = SecondsToWrite(bus, audioSeconds: 0.5);
+
+        Assert.True(took > 0.5 * 0.7, $"expected ~0.50s of pacing with the only output gone, took {took:0.00}s");
+    }
+
+    [Fact]
+    public void A_Working_Sink_Stays_The_Clock_When_Another_Sinks_Device_Is_Lost()
+    {
+        using var bus = new AudioSinkBus();
+        bus.SetFormat(AudioFormat.CdDaStereo16);
+        bus.Add(new FakeSink("gone") { DeviceLost = true });
+        bus.Add(new FakeSink("working"));
+
+        var took = SecondsToWrite(bus, audioSeconds: 1.0);
+
+        Assert.True(took < 0.25, $"a working sink was open, so the bus should not have paced - took {took:0.00}s");
+    }
+
+    [Fact]
+    public void A_Lost_Device_Is_Reported_Once_With_The_Sink_It_Belongs_To()
+    {
+        using var bus = new AudioSinkBus();
+        var failures = new List<SinkFailure>();
+        bus.SinkFailed += (_, f) => failures.Add(f);
+        bus.SetFormat(AudioFormat.CdDaStereo16);
+        var sink = new FakeSink("a", "USB DAC");
+        bus.Add(sink);
+
+        bus.Write(PatternedPcm(TargetBytes));
+        Assert.Empty(failures);
+
+        sink.DeviceLost = true;
+        for (var i = 0; i < 5; i++)
+        {
+            bus.Write(PatternedPcm(TargetBytes));
+        }
+
+        var failure = Assert.Single(failures);
+        Assert.Equal("a", failure.SinkId);
+        Assert.Equal("USB DAC", failure.DisplayName);
+        Assert.True(failure.DeviceLost);
+        Assert.False(failure.NeedsPassword);
+    }
+
+    [Fact]
+    public void A_Device_Lost_Again_After_It_Came_Back_Is_Reported_Again()
+    {
+        using var bus = new AudioSinkBus();
+        var failures = new List<SinkFailure>();
+        bus.SinkFailed += (_, f) => failures.Add(f);
+        bus.SetFormat(AudioFormat.CdDaStereo16);
+        var working = new FakeSink("working");
+        var flaky = new FakeSink("flaky");
+        bus.Add(working);
+        bus.Add(flaky);
+
+        flaky.DeviceLost = true;
+        bus.Write(PatternedPcm(TargetBytes));
+        flaky.DeviceLost = false;
+        bus.Write(PatternedPcm(TargetBytes));
+        flaky.DeviceLost = true;
+        bus.Write(PatternedPcm(TargetBytes));
+
+        Assert.Equal(2, failures.Count);
+        Assert.All(failures, f => Assert.Equal("flaky", f.SinkId));
+    }
+
+    [Fact]
+    public void A_Removed_Sink_Readded_Under_The_Same_Id_Starts_With_A_Clean_Record()
+    {
+        using var bus = new AudioSinkBus();
+        var failures = new List<SinkFailure>();
+        bus.SinkFailed += (_, f) => failures.Add(f);
+        bus.SetFormat(AudioFormat.CdDaStereo16);
+        bus.Add(new FakeSink("working"));
+        bus.Add(new FakeSink("a") { DeviceLost = true });
+
+        bus.Write(PatternedPcm(TargetBytes));
+        bus.Remove("a");
+        bus.Add(new FakeSink("a") { DeviceLost = true });
+        bus.Write(PatternedPcm(TargetBytes));
+
+        Assert.Equal(2, failures.Count);
     }
 
     [Fact]

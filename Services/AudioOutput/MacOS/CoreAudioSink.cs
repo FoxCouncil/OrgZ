@@ -72,6 +72,17 @@ internal sealed class CoreAudioSink : IAudioSink
     public AudioFormat? CurrentFormat { get; private set; }
     public bool IsOpen => _queue != IntPtr.Zero;
 
+    // Enqueues refused in a row. One refusal is a race with Stop; a run of them while audio
+    // keeps arriving is a queue that no longer plays.
+    private volatile int _enqueueFailures;
+    private const int EnqueueFailuresBeforeLost = 4;
+
+    /// <summary>
+    /// True while the queue refuses buffers. A refused enqueue returns at once, so this sink
+    /// is no clock for as long as it lasts.
+    /// </summary>
+    public bool IsDeviceLost => _enqueueFailures >= EnqueueFailuresBeforeLost;
+
     // The size of the last buffer handed over, so latency is reported in time rather than
     // in slots.
     private volatile int _lastWriteBytes;
@@ -155,6 +166,7 @@ internal sealed class CoreAudioSink : IAudioSink
             {
                 _selfHandle.Free();
                 _queue = IntPtr.Zero;
+                _enqueueFailures = 0;
                 throw new InvalidOperationException($"AudioQueueNewOutput failed: OSStatus {rc}");
             }
 
@@ -333,9 +345,15 @@ internal sealed class CoreAudioSink : IAudioSink
                         _freeBuffers.Enqueue(bufPtr);
                         System.Threading.Monitor.Pulse(_poolLock);
                     }
-                    _log.Warning("CoreAudioSink {Id}: AudioQueueEnqueueBuffer failed: OSStatus {Rc}", Id, rc);
+                    if (_enqueueFailures < EnqueueFailuresBeforeLost)
+                    {
+                        _enqueueFailures++;
+                        _log.Warning("CoreAudioSink {Id}: AudioQueueEnqueueBuffer failed: OSStatus {Rc}", Id, rc);
+                    }
                     return;
                 }
+
+                _enqueueFailures = 0;
 
                 written += chunkLen;
                 _bufferedSinceStart++;
@@ -489,6 +507,7 @@ internal sealed class CoreAudioSink : IAudioSink
                 CoreAudioNative.AudioQueueStop(_queue, true);
                 CoreAudioNative.AudioQueueDispose(_queue, true);
                 _queue = IntPtr.Zero;
+                _enqueueFailures = 0;
             }
             if (_selfHandle.IsAllocated)
             {

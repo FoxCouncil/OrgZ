@@ -56,3 +56,5 @@ OrgZ mirrors playback to the operating system so hardware and on-screen media co
 ## Where the sound goes
 
 The speaker icon beside the volume slider picks the output device, and more than one can be ticked at a time - including AirPlay receivers on your network. See [AirPlay](airplay.md).
+
+If the only output is unplugged while something plays, playback pauses and OrgZ selects the system default output. Press play to carry on there. Live radio stops instead of pausing. Other ticked outputs keep playing when one of several is unplugged.

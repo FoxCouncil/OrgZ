@@ -58,6 +58,29 @@ internal sealed class WaveOutSink : IAudioSink
     public AudioFormat? CurrentFormat { get; private set; }
     public bool IsOpen => _handle != IntPtr.Zero;
 
+    // Set when the device stops taking audio. The handle stays open after an unplug, so
+    // IsOpen alone says nothing about whether anything is still playing.
+    private volatile bool _deviceLost;
+
+    // When each slot was handed to the device (Stopwatch ticks, 0 = not tracked), and how many
+    // slots in a row came back sooner than they could have been played.
+    private readonly long[] _slotSubmittedAt = new long[RingSize];
+    private readonly int[] _slotBytes = new int[RingSize];
+    private int _fastCompletions;
+
+    public bool IsDeviceLost => _deviceLost;
+
+    private void MarkDeviceLost(string why)
+    {
+        if (_deviceLost)
+        {
+            return;
+        }
+
+        _deviceLost = true;
+        _log.Warning("WaveOutSink {Id}: device lost ({Why})", Id, why);
+    }
+
     // The size of the last buffer handed over, so latency can be reported in time rather
     // than in slots - the same four slots are 200ms of 50ms writes and 372ms of 93ms ones.
     private volatile int _lastWriteBytes;
@@ -189,7 +212,9 @@ internal sealed class WaveOutSink : IAudioSink
 
     private void WriteLocked(ReadOnlySpan<byte> pcm)
     {
-        if (_disposed || pcm.Length == 0 || _handle == IntPtr.Zero)
+        // A lost device gets nothing more: every call on its handle fails or lies, and the bus
+        // has already taken over the clock.
+        if (_disposed || pcm.Length == 0 || _handle == IntPtr.Zero || _deviceLost)
         {
             return;
         }
@@ -208,12 +233,28 @@ internal sealed class WaveOutSink : IAudioSink
             {
                 if (Environment.TickCount64 > deadline)
                 {
-                    _log.Warning("WaveOutSink {Id} slot {Slot} never completed — skipping", Id, slot);
+                    MarkDeviceLost($"slot {slot} never completed");
                     return;
                 }
                 System.Threading.Thread.SpinWait(200);
             }
             UnprepareSlot(slot);
+
+            // The slot is done. A real device needed at least the buffer's own length to get
+            // here; one that was unplugged can report done at once, with the write succeeding.
+            if (_slotSubmittedAt[slot] != 0 && CurrentFormat is { } format
+                && DeviceLossRule.CompletedTooFast(System.Diagnostics.Stopwatch.GetElapsedTime(_slotSubmittedAt[slot]), _slotBytes[slot], format.BytesPerSecond))
+            {
+                if (++_fastCompletions >= DeviceLossRule.ConsecutiveFastCompletions)
+                {
+                    MarkDeviceLost("buffers complete without being played");
+                    return;
+                }
+            }
+            else
+            {
+                _fastCompletions = 0;
+            }
         }
 
         // The IsAllocated check matters after a Close/Open cycle (native-rate
@@ -248,9 +289,13 @@ internal sealed class WaveOutSink : IAudioSink
         };
         Marshal.StructureToPtr(header, headerPtr, fDeleteOld: false);
 
+        // A refused buffer returns at once. Returning quietly here is what let a track race
+        // through at many times speed after its output was unplugged: nothing played, nothing
+        // blocked, and the sink still called itself open.
         var prep = WaveNative.waveOutPrepareHeader(_handle, headerPtr, (uint)HeaderSize);
         if (prep != WaveNative.MMSYSERR_NOERROR)
         {
+            MarkDeviceLost($"waveOutPrepareHeader MMRESULT {prep}");
             return;
         }
 
@@ -258,10 +303,23 @@ internal sealed class WaveOutSink : IAudioSink
         if (wr != WaveNative.MMSYSERR_NOERROR)
         {
             WaveNative.waveOutUnprepareHeader(_handle, headerPtr, (uint)HeaderSize);
+            MarkDeviceLost($"waveOutWrite MMRESULT {wr}");
             return;
         }
 
         _slotInFlight[slot] = true;
+        _slotSubmittedAt[slot] = System.Diagnostics.Stopwatch.GetTimestamp();
+        _slotBytes[slot] = pcm.Length;
+    }
+
+    /// <summary>
+    /// Forgets when the queued slots were submitted. waveOutReset marks them all done at once,
+    /// which is a flush, not a device that stopped playing.
+    /// </summary>
+    private void ForgetSlotTimings()
+    {
+        Array.Clear(_slotSubmittedAt);
+        _fastCompletions = 0;
     }
 
     private bool IsSlotDone(int slot)
@@ -361,6 +419,7 @@ internal sealed class WaveOutSink : IAudioSink
             // can reuse them without waiting.  The audio stops instantly at
             // the hardware level - this is what makes Pause / Seek feel crisp.
             WaveNative.waveOutReset(_handle);
+            ForgetSlotTimings();
         }
     }
 
@@ -419,6 +478,11 @@ internal sealed class WaveOutSink : IAudioSink
                 _buffers[i] = null!;
             }
             _next = 0;
+            ForgetSlotTimings();
+
+            // A closed sink is not a lost one: the next Open gets a fresh handle and a fresh
+            // verdict.
+            _deviceLost = false;
 
             // The measured write size belongs to the format that just closed. Carrying it into
             // the next Open makes OutputLatency report a 44.1 kHz buffer's worth of time for a
