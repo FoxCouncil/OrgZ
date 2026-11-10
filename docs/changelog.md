@@ -1,6 +1,12 @@
 # Changelog
 
-## v0.17.32 (Current)
+## v0.17.33 (Current)
+
+### Background service
+
+- A service installed with nobody logged on refuses disc, sync and sharing jobs until it is installed again from Settings. Before, it accepted them from any account
+
+## v0.17.32
 
 ### Background service
 

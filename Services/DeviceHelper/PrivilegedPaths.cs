@@ -32,7 +32,8 @@ internal static class PrivilegedPaths
     /// the caller could have created it unaided.
     ///
     /// Fails CLOSED on Windows whenever an owner is recorded and the target is owned by
-    /// somebody else. On unix it defers to the connection's kernel-verified peer UID gate,
+    /// somebody else, and whenever the process is LocalSystem with no owner recorded at all
+    /// (<see cref="DecideWithoutOwner"/>). On unix it defers to the connection's kernel-verified peer UID gate,
     /// which has already established that the caller IS the owner before any op runs.
     /// </summary>
     internal static bool MayUse(string? path, out string reason) => MayUse(path, mayCreate: false, out reason);
@@ -58,14 +59,59 @@ internal static class PrivilegedPaths
         var owner = Environment.GetEnvironmentVariable("ORGZ_HELPER_OWNER_SID");
         if (string.IsNullOrWhiteSpace(owner))
         {
-            // No recorded owner: a legacy install, or an in-process host where the code is
-            // already running as the user. Checked FIRST, and before anything else about the
-            // path, so this adds no new rejections anywhere the privilege boundary is absent -
-            // callers keep whatever validation they already had.
-            return true;
+            return DecideWithoutOwner(_runningAsLocalSystem.Value, out reason);
         }
 
         return Decide(path, mayCreate, owner, OwnerSidOf, out reason);
+    }
+
+    /// <summary>Shown when the service has nobody to compare a path's owner against.</summary>
+    internal const string NoOwnerReason = "the background service has no recorded owner - install it again from Settings";
+
+    // Decided once: the account a process runs as does not change.
+    private static readonly Lazy<bool> _runningAsLocalSystem = new(() =>
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            return false;
+        }
+
+        try
+        {
+            using var identity = WindowsIdentity.GetCurrent();
+            return identity.IsSystem;
+        }
+        catch (Exception ex)
+        {
+            // Cannot tell who we are. Treat it as the privileged case: refusing a path costs a
+            // retry, allowing one as LocalSystem costs the machine.
+            _log.Warning(ex, "Could not read the process identity; treating it as LocalSystem");
+            return true;
+        }
+    });
+
+    /// <summary>
+    /// The answer when NO owner was recorded, which depends on who is asking.
+    ///
+    /// A process running as the user - the GUI hosting a share itself, the UAC-elevated disc
+    /// helper - has no privilege boundary to guard, so every path is allowed and callers keep
+    /// whatever validation they already had.
+    ///
+    /// LocalSystem with no owner is the other case: an install that ran with nobody logged on.
+    /// There is no account to compare a path's owner against, so there is no way to tell the
+    /// person the service works for from any other local user. Every path is refused. Ops that
+    /// take no path (device identity reads) are not affected.
+    /// </summary>
+    internal static bool DecideWithoutOwner(bool runningAsLocalSystem, out string reason)
+    {
+        if (runningAsLocalSystem)
+        {
+            reason = NoOwnerReason;
+            return false;
+        }
+
+        reason = string.Empty;
+        return true;
     }
 
     /// <summary>

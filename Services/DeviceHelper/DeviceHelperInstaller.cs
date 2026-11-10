@@ -179,8 +179,9 @@ public static class DeviceHelperInstaller
     /// daemon's pipe ACL and caller check are enforced against. Returns null for the machine
     /// accounts: if the install hook happens to run as LocalSystem there is no human behind it
     /// to record, and stamping SYSTEM would lock out the very user who just installed OrgZ.
-    /// Null means "no owner recorded", which both the ACL and the caller check treat as the
-    /// legacy fail-open case rather than a lockout.
+    /// Null means "no owner recorded". The pipe ACL and the caller check still let any
+    /// authenticated caller connect, so device identity reads keep working, but every op that
+    /// takes a path is refused (<see cref="PrivilegedPaths.DecideWithoutOwner"/>).
     /// </summary>
     internal static string? WindowsOwnerSid()
     {
@@ -217,8 +218,10 @@ public static class DeviceHelperInstaller
                     return consoleSid;
                 }
 
-                // Unattended or nobody logged in - no owner to record, so this stays fail-open.
-                _log.Warning("Install is running as a machine account with no console user; the device helper will accept any authenticated caller");
+                // Unattended or nobody logged in - no owner to record. The service then refuses
+                // every op that takes a path (PrivilegedPaths.DecideWithoutOwner) until it is
+                // installed again by a logged-on user; identity reads still work.
+                _log.Warning("Install is running as a machine account with no console user; the device helper will refuse disc, sync and sharing jobs until it is installed again from Settings");
                 return null;
             }
 

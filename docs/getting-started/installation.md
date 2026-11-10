@@ -30,6 +30,11 @@ the [Download](../download.md) page and follow the tab below.
         A **portable** copy has no installer and therefore no service, so it falls
         back to prompting each time. See [Ripping CDs](../features/ripping-cds.md).
 
+        The service works for the account that installed it. An install that ran with
+        nobody logged on (a deployment tool, for example) has no such account, and the
+        service refuses disc, sync and sharing jobs until it is installed again from
+        **Settings** by a logged-on user.
+
 === "macOS"
 
     **Architecture:** Apple Silicon and Intel · **Requires:** macOS 11 (Big Sur) or newer

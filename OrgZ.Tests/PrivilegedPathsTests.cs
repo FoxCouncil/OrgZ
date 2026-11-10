@@ -34,6 +34,33 @@ public class PrivilegedPathsTests : IDisposable
         return path;
     }
 
+    // ── No owner recorded ─────────────────────────────────────
+
+    [Fact]
+    public void With_no_owner_a_process_running_as_the_user_may_use_any_path()
+    {
+        // The GUI hosting a share itself, or the UAC disc helper: no privilege boundary exists.
+        Assert.True(PrivilegedPaths.DecideWithoutOwner(runningAsLocalSystem: false, out var reason));
+        Assert.Equal(string.Empty, reason);
+    }
+
+    [Fact]
+    public void With_no_owner_the_service_refuses_every_path()
+    {
+        // An install that ran with nobody logged on. There is no account to compare against,
+        // so "the person this service works for" cannot be told from any other local user.
+        Assert.False(PrivilegedPaths.DecideWithoutOwner(runningAsLocalSystem: true, out var reason));
+        Assert.Equal(PrivilegedPaths.NoOwnerReason, reason);
+    }
+
+    [Fact]
+    public void The_no_owner_refusal_says_how_to_fix_it()
+    {
+        Assert.Contains("Settings", PrivilegedPaths.NoOwnerReason);
+    }
+
+    // ── Owner recorded ────────────────────────────────────────
+
     [Fact]
     public void A_file_the_owner_owns_is_allowed()
     {
