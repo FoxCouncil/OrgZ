@@ -1,6 +1,12 @@
 # Changelog
 
-## v0.17.29 (Current)
+## v0.17.30 (Current)
+
+### Background service
+
+- Fixed disc jobs reading burn files and writing rip folders that belong to another account
+
+## v0.17.29
 
 ### Library
 

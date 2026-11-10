@@ -72,7 +72,45 @@ internal static class CdHelperMode
     /// and the background service's cd-run op - same spec file in, same progress events out.
     /// The caller owns logging lifetime.
     /// </summary>
-    public static int RunSpec(string specPath, string progressPath)
+    public static int RunSpec(string specPath, string progressPath) => RunSpec(specPath, progressPath, RefusalFor);
+
+    /// <summary>
+    /// The paths a spec carries, each with whether the job CREATES there (a rip's output folder)
+    /// or only reads (burn sources). The spec file's own path is not the whole story: the
+    /// service checks who owns the spec, but the spec then names files of its own, and those
+    /// are opened as LocalSystem too. A new path-bearing field belongs in this list.
+    /// </summary>
+    internal static IEnumerable<(string Label, string Path, bool MayCreate)> SpecPaths(CdHelperSpec spec)
+    {
+        if (!string.IsNullOrWhiteSpace(spec.OutputDirectory))
+        {
+            yield return ("output folder", spec.OutputDirectory, true);
+        }
+
+        foreach (var track in spec.Tracks ?? [])
+        {
+            if (!string.IsNullOrWhiteSpace(track.WavFilePath))
+            {
+                yield return ("burn audio", track.WavFilePath, false);
+            }
+
+            if (!string.IsNullOrWhiteSpace(track.SourcePath))
+            {
+                yield return ("burn source", track.SourcePath, false);
+            }
+        }
+    }
+
+    /// <summary>Null when the path may be used, otherwise why not. The production gate.</summary>
+    private static string? RefusalFor(string label, string path, bool mayCreate)
+        => Services.DeviceHelper.PrivilegedPaths.Refuse($"cd-run {label}", path, mayCreate, out var message) ? message : null;
+
+    /// <summary>
+    /// <see cref="RunSpec(string, string)"/> with the path gate passed in. The gate is asked
+    /// about the spec that was actually parsed, immediately before the job starts, so a spec
+    /// file rewritten after the service accepted it is still held to the rule.
+    /// </summary>
+    internal static int RunSpec(string specPath, string progressPath, Func<string, string, bool, string?> refusalFor)
     {
         var log = Logging.For("CdHelper");
 
@@ -84,6 +122,14 @@ internal static class CdHelperMode
             var spec = JsonSerializer.Deserialize(specJson, CdHelperJsonContext.Default.CdHelperSpec) ?? throw new InvalidDataException("Empty spec");
 
             log.Information("cd-helper: operation={Op} drive={Drive}", spec.Operation, spec.DrivePath);
+
+            foreach (var (label, path, mayCreate) in SpecPaths(spec))
+            {
+                if (refusalFor(label, path, mayCreate) is { } refusal)
+                {
+                    return FailWith(progressWriter, refusal);
+                }
+            }
 
             return spec.Operation switch
             {

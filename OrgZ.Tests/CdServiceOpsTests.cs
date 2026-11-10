@@ -104,6 +104,98 @@ public class CdServiceOpsTests
         }
     }
 
+    // ── Paths inside the spec ─────────────────────────────────
+    //
+    // The service checks who owns the spec FILE. The spec then names files of its own - burn
+    // sources it reads, a rip folder it writes - and those are opened as LocalSystem too.
+
+    [Fact]
+    public void Every_path_a_spec_carries_is_put_to_the_gate()
+    {
+        var spec = new CdHelperSpec
+        {
+            Operation = "rip",
+            OutputDirectory = @"C:\out",
+            Tracks =
+            [
+                new CdHelperTrack { TrackNumber = 1, WavFilePath = @"C:\a.wav" },
+                new CdHelperTrack { TrackNumber = 2, SourcePath = @"C:\b.mp3", DiscPath = "b.mp3" },
+                new CdHelperTrack { TrackNumber = 3 },
+            ],
+        };
+
+        var paths = CdHelperMode.SpecPaths(spec).ToList();
+
+        Assert.Equal(
+        [
+            ("output folder", @"C:\out", true),
+            ("burn audio", @"C:\a.wav", false),
+            ("burn source", @"C:\b.mp3", false),
+        ], paths);
+    }
+
+    [Fact]
+    public void A_spec_with_no_paths_asks_the_gate_nothing()
+    {
+        Assert.Empty(CdHelperMode.SpecPaths(new CdHelperSpec { Operation = "erase", DrivePath = "E:" }));
+    }
+
+    [Theory]
+    [InlineData("burn-data")]
+    [InlineData("burn")]
+    [InlineData("rip")]
+    public void A_refused_path_ends_the_job_before_it_touches_the_drive(string operation)
+    {
+        var dir = Directory.CreateTempSubdirectory("orgz-cdrun-").FullName;
+        var specPath = Path.Combine(dir, "spec.json");
+        var progressPath = Path.Combine(dir, "progress.jsonl");
+        const string secret = @"C:\Windows\System32\config\SAM";
+        const string refusal = "cd-run: refusing path (not the helper's owner)";
+
+        try
+        {
+            var spec = new CdHelperSpec
+            {
+                Operation = operation,
+                DrivePath = "E:",
+                OutputDirectory = operation == "rip" ? secret : null,
+                Tracks =
+                [
+                    new CdHelperTrack
+                    {
+                        TrackNumber = 1,
+                        WavFilePath = operation == "burn" ? secret : null,
+                        SourcePath = operation == "burn-data" ? secret : null,
+                        DiscPath = operation == "burn-data" ? "SAM" : null,
+                    },
+                ],
+            };
+            File.WriteAllText(specPath, System.Text.Json.JsonSerializer.Serialize(spec, CdHelperJsonContext.Default.CdHelperSpec));
+
+            var asked = new List<string>();
+            var exit = CdHelperMode.RunSpec(specPath, progressPath, (_, path, _) =>
+            {
+                asked.Add(path);
+                return path == secret ? refusal : null;
+            });
+
+            Assert.Equal(1, exit);
+            Assert.Contains(secret, asked);
+
+            // The refusal is the ONLY event: no progress, no drive error from a job that started.
+            var events = File.ReadAllLines(progressPath)
+                .Select(l => System.Text.Json.JsonSerializer.Deserialize(l, CdHelperJsonContext.Default.CdHelperEvent)!)
+                .ToList();
+            var only = Assert.Single(events);
+            Assert.Equal("error", only.Type);
+            Assert.Equal(refusal, only.Message);
+        }
+        finally
+        {
+            Directory.Delete(dir, recursive: true);
+        }
+    }
+
     // ── Terminal-event contract (client tail) ─────────────────
 
     [Theory]

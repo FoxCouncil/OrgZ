@@ -35,7 +35,15 @@ internal static class PrivilegedPaths
     /// somebody else. On unix it defers to the connection's kernel-verified peer UID gate,
     /// which has already established that the caller IS the owner before any op runs.
     /// </summary>
-    internal static bool MayUse(string? path, out string reason)
+    internal static bool MayUse(string? path, out string reason) => MayUse(path, mayCreate: false, out reason);
+
+    /// <summary>
+    /// <see cref="MayUse(string?, out string)"/> for a DIRECTORY the daemon may have to create,
+    /// possibly several levels deep (a rip's Artist\Album output folder). The nearest directory
+    /// that already exists is the one whose owner is checked, since that is where the first new
+    /// folder is made.
+    /// </summary>
+    internal static bool MayUse(string? path, bool mayCreate, out string reason)
     {
         reason = string.Empty;
 
@@ -57,6 +65,17 @@ internal static class PrivilegedPaths
             return true;
         }
 
+        return Decide(path, mayCreate, owner, OwnerSidOf, out reason);
+    }
+
+    /// <summary>
+    /// The decision itself, with the recorded owner and the filesystem's answer to "who owns
+    /// this" passed in, so the rule is testable on any OS without touching a real ACL.
+    /// </summary>
+    internal static bool Decide(string? path, bool mayCreate, string ownerSid, Func<string, string?> ownerOf, out string reason)
+    {
+        reason = string.Empty;
+
         if (string.IsNullOrWhiteSpace(path) || !Path.IsPathRooted(path))
         {
             reason = "path is not rooted";
@@ -66,7 +85,9 @@ internal static class PrivilegedPaths
         try
         {
             var full = Path.GetFullPath(path);
-            var target = File.Exists(full) ? full : Path.GetDirectoryName(full);
+            var target = mayCreate
+                ? NearestExistingDirectory(full)
+                : File.Exists(full) ? full : Path.GetDirectoryName(full);
 
             if (string.IsNullOrEmpty(target) || !Directory.Exists(target) && !File.Exists(target))
             {
@@ -74,7 +95,7 @@ internal static class PrivilegedPaths
                 return false;
             }
 
-            var sid = OwnerSidOf(target);
+            var sid = ownerOf(target);
             if (sid is null)
             {
                 reason = "owner could not be read";
@@ -83,7 +104,7 @@ internal static class PrivilegedPaths
 
             // The owner themselves, or a path the caller could not have written anyway because
             // it belongs to an administrator - the latter is the case worth refusing loudly.
-            if (!string.Equals(sid, owner, StringComparison.OrdinalIgnoreCase))
+            if (!string.Equals(sid, ownerSid, StringComparison.OrdinalIgnoreCase))
             {
                 reason = $"owned by {sid}, not the helper's owner";
                 return false;
@@ -99,10 +120,38 @@ internal static class PrivilegedPaths
         }
     }
 
-    /// <summary>Logs and returns false when a client-named path is refused, so callers stay one line.</summary>
-    internal static bool Refuse(string op, string? path, out string message)
+    /// <summary>
+    /// The first directory at or above <paramref name="full"/> that exists, or null when a FILE
+    /// sits where a folder has to go - that path can never become the directory it names.
+    /// </summary>
+    private static string? NearestExistingDirectory(string full)
     {
-        if (MayUse(path, out var reason))
+        var current = full;
+        while (!string.IsNullOrEmpty(current))
+        {
+            if (Directory.Exists(current))
+            {
+                return current;
+            }
+
+            if (File.Exists(current))
+            {
+                return null;
+            }
+
+            current = Path.GetDirectoryName(current);
+        }
+
+        return null;
+    }
+
+    /// <summary>Logs and returns false when a client-named path is refused, so callers stay one line.</summary>
+    internal static bool Refuse(string op, string? path, out string message) => Refuse(op, path, mayCreate: false, out message);
+
+    /// <inheritdoc cref="Refuse(string, string?, out string)"/>
+    internal static bool Refuse(string op, string? path, bool mayCreate, out string message)
+    {
+        if (MayUse(path, mayCreate, out var reason))
         {
             message = string.Empty;
             return false;
