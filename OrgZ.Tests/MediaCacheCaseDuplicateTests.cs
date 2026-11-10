@@ -25,6 +25,10 @@ public class MediaCacheCaseDuplicateTests : IDisposable
     public void Dispose()
     {
         Environment.SetEnvironmentVariable("ORGZ_DATA_DIR", _previous);
+
+        // The pool keeps library.db open after the last connection is disposed, and a folder
+        // holding an open file cannot be removed: every run used to leave its folder behind.
+        SqliteConnection.ClearAllPools();
         try { Directory.Delete(_dir, true); } catch { }
     }
 
