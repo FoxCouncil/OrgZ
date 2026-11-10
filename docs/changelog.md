@@ -1,6 +1,12 @@
 # Changelog
 
-## v0.17.31 (Current)
+## v0.17.32 (Current)
+
+### Background service
+
+- Fixed device sync copying files that belong to another account
+
+## v0.17.31
 
 ### Playback
 

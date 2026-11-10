@@ -138,10 +138,22 @@ public static class SyncServiceOps
         }
 
         var byId = MediaCache.LoadAll().ToDictionary(i => i.Id, StringComparer.Ordinal);
-        var tracks = payload.MediaIds.Where(byId.ContainsKey).Select(id => byId[id]).ToList();
-        if (tracks.Count == 0)
+        var requested = payload.MediaIds.Where(byId.ContainsKey).Select(id => byId[id]).ToList();
+        if (requested.Count == 0)
         {
             progress.Write(new SyncEvent("error", Message: "none of the requested tracks are in the library"));
+            return;
+        }
+
+        var (tracks, refused) = SplitByOwnership(requested, path => !PrivilegedPaths.Refuse("sync-run track", path, out _));
+        foreach (var track in refused)
+        {
+            progress.Write(new SyncEvent("sync-track-failed", track.Title ?? track.FileName ?? "track", 0, requested.Count, Message: RefusedTrackMessage));
+        }
+
+        if (tracks.Count == 0)
+        {
+            progress.Write(new SyncEvent("error", Message: RefusedTrackMessage));
             return;
         }
 
@@ -169,6 +181,31 @@ public static class SyncServiceOps
         IPodArtworkReader.Invalidate(device.MountPath);
         progress.Write(new SyncEvent("sync-done", Index: done, Count: tracks.Count));
         _log.Information("sync-run finished: {Done}/{Total} to {Mount}", done, tracks.Count, payload.MountPath);
+    }
+
+    /// <summary>What a refused track reports. The path and the owner go to the log, not to the user.</summary>
+    internal const string RefusedTrackMessage = "This file belongs to another account.";
+
+    /// <summary>
+    /// Splits the requested tracks into those whose FILE the helper's owner could have read
+    /// unaided and those it could not.
+    ///
+    /// The database is the caller's own, and that is checked - but its rows are only text. A
+    /// row may name any file on the machine, and the service would open it as LocalSystem and
+    /// copy it to whatever volume the caller mounted. The library database's owner is one
+    /// question; each file it points at is another, asked here.
+    /// </summary>
+    internal static (List<MediaItem> Allowed, List<MediaItem> Refused) SplitByOwnership(IEnumerable<MediaItem> tracks, Func<string?, bool> mayRead)
+    {
+        var allowed = new List<MediaItem>();
+        var refused = new List<MediaItem>();
+
+        foreach (var track in tracks)
+        {
+            (mayRead(track.FilePath) ? allowed : refused).Add(track);
+        }
+
+        return (allowed, refused);
     }
 
     /// <summary>One progress line the GUI tails; mirrors the CD helper's event shape.</summary>

@@ -92,6 +92,54 @@ public class SyncServiceOpsTests
         }
     }
 
+    // ── The files the database points at ──────────────────────
+    //
+    // The service checks who owns the library database. Its rows are still only text: a row
+    // can name any file on the machine, and the service opens it as LocalSystem.
+
+    [Fact]
+    public void Tracks_whose_file_the_owner_could_not_read_are_split_off()
+    {
+        var mine = new MediaItem { Id = "a", Kind = MediaKind.Music, FilePath = @"C:\Users\me\Music\a.mp3" };
+        var theirs = new MediaItem { Id = "b", Kind = MediaKind.Music, FilePath = @"C:\Windows\System32\config\SAM" };
+        var alsoMine = new MediaItem { Id = "c", Kind = MediaKind.Music, FilePath = @"C:\Users\me\Music\c.flac" };
+
+        var (allowed, refused) = SyncServiceOps.SplitByOwnership([mine, theirs, alsoMine],
+            path => path!.StartsWith(@"C:\Users\me\", StringComparison.Ordinal));
+
+        Assert.Equal([mine, alsoMine], allowed);
+        Assert.Equal([theirs], refused);
+    }
+
+    [Fact]
+    public void Every_track_is_asked_about_by_its_file_path()
+    {
+        var asked = new List<string?>();
+        var tracks = new[]
+        {
+            new MediaItem { Id = "a", Kind = MediaKind.Music, FilePath = @"C:\a.mp3" },
+            new MediaItem { Id = "b", Kind = MediaKind.Music, FilePath = null },
+        };
+
+        var (allowed, refused) = SyncServiceOps.SplitByOwnership(tracks, path =>
+        {
+            asked.Add(path);
+            return path is not null;
+        });
+
+        Assert.Equal([@"C:\a.mp3", null], asked);
+        Assert.Single(allowed);
+        Assert.Single(refused);
+    }
+
+    [Fact]
+    public void A_refusal_names_no_path_and_no_account()
+    {
+        // The detail goes to the log. The progress file is read by the GUI and shown as is.
+        Assert.DoesNotContain("S-1-", SyncServiceOps.RefusedTrackMessage);
+        Assert.DoesNotContain(@"\", SyncServiceOps.RefusedTrackMessage);
+    }
+
     // ── GUI hand-off gate ─────────────────────────────────────
 
     [Fact]
