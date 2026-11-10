@@ -50,18 +50,19 @@ public class PrivilegedFileTests : IDisposable
     public void A_new_file_is_judged_by_the_folder_it_really_landed_in()
     {
         string? asked = null;
+        var folder = Path.Combine(_root, "AppData");
 
-        var refusal = PrivilegedFile.RefusalFor(@"C:\Users\me\AppData\p.jsonl", created: true, Owner,
+        var refusal = PrivilegedFile.RefusalFor(Path.Combine(folder, "p.jsonl"), created: true, Owner,
             dir => { asked = dir; return Owner; }, () => throw new InvalidOperationException("a new file's own owner is the daemon"));
 
         Assert.Null(refusal);
-        Assert.Equal(@"C:\Users\me\AppData", asked);
+        Assert.Equal(folder, asked);
     }
 
     [Fact]
     public void A_new_file_that_landed_in_somebody_elses_folder_is_refused()
     {
-        var refusal = PrivilegedFile.RefusalFor(@"C:\Windows\System32\p.jsonl", created: true, Owner, _ => Stranger, () => Owner);
+        var refusal = PrivilegedFile.RefusalFor(Path.Combine(_root, "System32", "p.jsonl"), created: true, Owner, _ => Stranger, () => Owner);
 
         Assert.NotNull(refusal);
         Assert.Contains(Stranger, refusal);
