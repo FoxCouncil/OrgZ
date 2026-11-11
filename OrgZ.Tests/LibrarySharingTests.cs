@@ -193,6 +193,127 @@ public class LibrarySharingTests
         ("_dacp._tcp.local", RemoteInstance),
     ];
 
+    // ── What a packet gets back, from its bytes ───────────────
+
+    /// <summary>A real query packet: the given id, then each question as name, type PTR, class IN.</summary>
+    private static byte[] QueryPacket(ushort id, params string[] names)
+    {
+        var packet = new List<byte> { (byte)(id >> 8), (byte)id, 0, 0, (byte)(names.Length >> 8), (byte)names.Length, 0, 0, 0, 0, 0, 0 };
+
+        foreach (var name in names)
+        {
+            foreach (var label in name.Split('.'))
+            {
+                packet.Add((byte)label.Length);
+                packet.AddRange(System.Text.Encoding.ASCII.GetBytes(label));
+            }
+
+            packet.Add(0);
+            packet.AddRange([0, (byte)MdnsWire.TypePtr, 0, 1]);
+        }
+
+        return [.. packet];
+    }
+
+    private static bool OnHomeLink(IPAddress source) => MdnsAdvertiser.IsOnLink(source, HomeInterfaces);
+
+    private static readonly IPEndPoint Neighbour = new(IPAddress.Parse("192.168.1.172"), 51234);
+    private static readonly IPEndPoint Stranger = new(IPAddress.Parse("203.0.113.50"), 51234);
+
+    [Fact]
+    public void A_neighbours_one_shot_query_gets_one_reply_it_can_use()
+    {
+        var (response, replies) = MdnsAdvertiser.RespondTo(QueryPacket(0xBEEF, MdnsWire.ServiceType), Neighbour, Published, HomeInterfaces, OnHomeLink);
+
+        Assert.Equal(MdnsAdvertiser.QueryResponse.Unicast, response);
+        var reply = Assert.Single(replies);
+
+        // What the querier reads out of the bytes: this share, at the address on ITS network,
+        // under the id it asked with.
+        Assert.Equal(0xBEEF, MdnsWire.ReadId(reply));
+        var found = Assert.Single(MdnsWire.ReadResponse(reply));
+        Assert.Equal("Fox", found.InstanceName);
+        Assert.Equal(7391, found.Port);
+        Assert.Equal("192.168.1.20", found.Address);
+    }
+
+    [Fact]
+    public void A_strangers_query_gets_nothing_back()
+    {
+        var (response, replies) = MdnsAdvertiser.RespondTo(QueryPacket(0xBEEF, MdnsWire.ServiceType), Stranger, Published, HomeInterfaces, OnHomeLink);
+
+        Assert.Equal(MdnsAdvertiser.QueryResponse.None, response);
+        Assert.Empty(replies);
+    }
+
+    [Fact]
+    public void A_strangers_query_from_the_mdns_port_gets_no_announcement_either()
+    {
+        var source = new IPEndPoint(Stranger.Address, MdnsWire.Port);
+
+        var (response, _) = MdnsAdvertiser.RespondTo(QueryPacket(0, MdnsWire.ServiceType), source, Published, HomeInterfaces, OnHomeLink);
+
+        Assert.Equal(MdnsAdvertiser.QueryResponse.None, response);
+    }
+
+    [Fact]
+    public void Five_hundred_questions_in_one_packet_get_one_reply()
+    {
+        // The whole point of the limit, measured in bytes on the wire: without it this one
+        // packet drew five hundred replies, each larger than the question that asked for it.
+        var query = QueryPacket(7, Enumerable.Repeat(MdnsWire.ServiceType, 500).ToArray());
+
+        var (response, replies) = MdnsAdvertiser.RespondTo(query, Neighbour, Published, HomeInterfaces, OnHomeLink);
+
+        Assert.Equal(MdnsAdvertiser.QueryResponse.Unicast, response);
+        Assert.Single(replies);
+        Assert.True(replies.Sum(r => r.Length) < query.Length, $"{replies.Sum(r => r.Length)} bytes back for {query.Length} bytes in");
+    }
+
+    [Fact]
+    public void A_packet_that_asks_about_both_services_gets_a_reply_for_each()
+    {
+        var query = QueryPacket(9, MdnsWire.ServiceType, "_dacp._tcp.local", MdnsWire.ServiceType, "_dacp._tcp.local");
+
+        var (_, replies) = MdnsAdvertiser.RespondTo(query, Neighbour, Published, HomeInterfaces, OnHomeLink);
+
+        Assert.Equal(2, replies.Count);
+        Assert.Equal("Fox", Assert.Single(MdnsWire.ReadResponse(replies[0])).InstanceName);
+        Assert.Equal("iTunes_Ctrl_1", Assert.Single(MdnsWire.ReadResponse(replies[1], "_dacp._tcp.local")).InstanceName);
+    }
+
+    [Fact]
+    public void A_neighbours_multicast_query_gets_an_announcement_not_a_private_reply()
+    {
+        var source = new IPEndPoint(Neighbour.Address, MdnsWire.Port);
+
+        var (response, replies) = MdnsAdvertiser.RespondTo(QueryPacket(0, MdnsWire.ServiceType), source, Published, HomeInterfaces, OnHomeLink);
+
+        Assert.Equal(MdnsAdvertiser.QueryResponse.Announce, response);
+        Assert.Empty(replies);
+    }
+
+    [Fact]
+    public void A_query_about_something_not_published_gets_nothing_back()
+    {
+        var (response, replies) = MdnsAdvertiser.RespondTo(QueryPacket(1, "_airplay._tcp.local"), Neighbour, Published, HomeInterfaces, OnHomeLink);
+
+        Assert.Equal(MdnsAdvertiser.QueryResponse.None, response);
+        Assert.Empty(replies);
+    }
+
+    [Theory]
+    [InlineData(new byte[0])]
+    [InlineData(new byte[] { 1, 2, 3 })]
+    [InlineData(new byte[] { 0, 0, 0, 0, 0xFF, 0xFF, 0, 0, 0, 0, 0, 0, 5 })]
+    public void A_packet_that_is_not_a_whole_query_gets_nothing_back(byte[] junk)
+    {
+        var (response, replies) = MdnsAdvertiser.RespondTo(junk, Neighbour, Published, HomeInterfaces, OnHomeLink);
+
+        Assert.Equal(MdnsAdvertiser.QueryResponse.None, response);
+        Assert.Empty(replies);
+    }
+
     [Fact]
     public void A_packet_that_repeats_one_question_gets_one_answer()
     {

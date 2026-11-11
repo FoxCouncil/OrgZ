@@ -54,11 +54,17 @@ public class DacpTokenStateTests
     }
 
     [Theory]
-    [InlineData("matches")]
-    [InlineData("differs")]
-    [InlineData("absent")]
-    public void The_record_never_holds_the_token(string state)
+    [InlineData("Active-Remote: 1804289383")]
+    [InlineData("Active-Remote: 99999")]
+    [InlineData("X-Other: 1804289383")]
+    public void What_is_recorded_never_holds_a_token(string header)
     {
-        Assert.DoesNotContain(Ours, state);
+        var request = $"GET /ctrl-int/1/pause HTTP/1.1\r\n{header}\r\n\r\n";
+
+        var recorded = DacpControlServer.TokenState(request, Ours);
+
+        // Neither the sender's token nor the one the caller presented goes into the log.
+        Assert.DoesNotContain(Ours, recorded);
+        Assert.DoesNotContain("99999", recorded);
     }
 }

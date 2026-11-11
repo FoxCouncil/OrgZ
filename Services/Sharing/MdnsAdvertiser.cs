@@ -460,6 +460,71 @@ public sealed class MdnsAdvertiser : IDisposable
         return source.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork && BestAddressFor(source, interfaces) is not null;
     }
 
+    /// <summary>What a query gets back.</summary>
+    internal enum QueryResponse
+    {
+        /// <summary>Nothing: it asks about nothing published here, or it is not from this link.</summary>
+        None,
+
+        /// <summary>Reply packets, sent to the querier alone.</summary>
+        Unicast,
+
+        /// <summary>One multicast announcement of everything published.</summary>
+        Announce,
+    }
+
+    /// <summary>
+    /// Decides what one received packet gets back, and builds the packets when the answer goes
+    /// to the querier alone. No socket is touched here, so the whole decision can be tested
+    /// with real packet bytes.
+    ///
+    /// RFC 6762 section 11: a query whose source is not on one of this computer's own
+    /// networks is ignored. mDNS is for the local link only. A packet from anywhere else
+    /// carries a source address nobody on this link vouches for, and an answer to it is an
+    /// answer sent to a stranger - or to a victim the sender named.
+    ///
+    /// RFC 6762 section 6.7: a query from any port but 5353 is a one-shot "legacy" query, and
+    /// the reply must go unicast to that exact source - a multicast answer to :5353 is a
+    /// packet an ephemeral-port querier (our own ShareDiscovery included) can never receive.
+    /// Legacy replies echo the query id, keep a short TTL, clear the cache-flush bit - and
+    /// carry the A record the QUERIER can reach: our address on its subnet, not whatever the
+    /// default route says. One reply per service, however many questions the packet asked
+    /// about it.
+    /// </summary>
+    internal static (QueryResponse Response, List<byte[]> Replies) RespondTo(
+        byte[] query,
+        IPEndPoint source,
+        IReadOnlyList<(string ServiceType, MdnsWire.ServiceInstance Instance)> published,
+        IReadOnlyList<(IPAddress Address, IPAddress Mask)> interfaces,
+        Func<IPAddress, bool> onLink)
+    {
+        var wanted = AnswersFor(MdnsWire.ReadQuestions(query), published);
+        if (wanted.Count == 0)
+        {
+            return (QueryResponse.None, []);
+        }
+
+        if (!onLink(source.Address))
+        {
+            _log.Debug("Ignoring an mDNS query from {Source}: not on a local network", source.Address);
+            return (QueryResponse.None, []);
+        }
+
+        if (source.Port == MdnsWire.Port)
+        {
+            return (QueryResponse.Announce, []);
+        }
+
+        var replies = new List<byte[]>(wanted.Count);
+        foreach (var (serviceType, instance) in wanted)
+        {
+            var reachable = BestAddressFor(source.Address, interfaces)?.ToString() ?? instance.Address;
+            replies.Add(MdnsWire.BuildResponse(instance with { Address = reachable }, serviceType, ttlSeconds: 10, id: MdnsWire.ReadId(query), cacheFlush: false));
+        }
+
+        return (QueryResponse.Unicast, replies);
+    }
+
     /// <summary>
     /// The published services a packet's questions ask about: each service once, in the order
     /// first asked. Browse (PTR for the type), direct resolve (SRV/TXT for the instance) and
@@ -713,42 +778,25 @@ public sealed class MdnsAdvertiser : IDisposable
             }
             published.AddRange(ExtraServices());
 
-            var wanted = AnswersFor(MdnsWire.ReadQuestions(packet.Buffer), published);
-            if (wanted.Count == 0)
-            {
-                continue;
-            }
+            var (response, replies) = RespondTo(
+                packet.Buffer,
+                packet.RemoteEndPoint,
+                published,
+                _interfaces,
+                source => IsOnLink(source, _interfaces) || IsOnLink(source, CurrentInterfaces()));
 
-            // RFC 6762 section 11: a query whose source is not on one of this computer's own
-            // networks is ignored. mDNS is for the local link only. A packet from anywhere else
-            // carries a source address nobody on this link vouches for, and an answer to it is
-            // an answer sent to a stranger - or to a victim the sender named.
-            if (!IsOnLink(packet.RemoteEndPoint.Address, _interfaces) && !IsOnLink(packet.RemoteEndPoint.Address, CurrentInterfaces()))
+            if (response == QueryResponse.Unicast)
             {
-                _log.Debug("Ignoring an mDNS query from {Source}: not on a local network", packet.RemoteEndPoint.Address);
-                continue;
-            }
-
-            if (packet.RemoteEndPoint.Port != MdnsWire.Port)
-            {
-                // RFC 6762 section 6.7: a query from any port but 5353 is a one-shot
-                // "legacy" query, and the reply must go unicast to that exact
-                // source - a multicast answer to :5353 is a packet an
-                // ephemeral-port querier (our own ShareDiscovery included) can
-                // never receive. Legacy replies echo the query id, keep a short
-                // TTL, clear the cache-flush bit - and carry the A record the
-                // QUERIER can reach: our address on its subnet, not whatever
-                // the default route says.
-                //
-                // One reply per service, however many questions the packet asked about it:
-                // AnswersFor names each service once.
-                foreach (var (serviceType, instance) in wanted)
+                foreach (var reply in replies)
                 {
-                    var reachable = BestAddressFor(packet.RemoteEndPoint.Address, _interfaces)?.ToString() ?? instance.Address;
-                    var legacy = MdnsWire.BuildResponse(instance with { Address = reachable }, serviceType, ttlSeconds: 10, id: MdnsWire.ReadId(packet.Buffer), cacheFlush: false);
-                    await SendAsync(legacy, packet.RemoteEndPoint, ct);
+                    await SendAsync(reply, packet.RemoteEndPoint, ct);
                 }
 
+                continue;
+            }
+
+            if (response != QueryResponse.Announce)
+            {
                 continue;
             }
 

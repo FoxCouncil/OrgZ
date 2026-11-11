@@ -372,9 +372,48 @@ public class DirectFeedTests : IDisposable
     }
 
     [Fact]
-    public void The_limit_is_above_the_largest_real_feeds()
+    public async Task Fetching_a_feed_that_never_ends_stops_at_the_limit()
     {
-        Assert.True(DirectFeed.MaxFeedBytes >= 32L * 1024 * 1024);
+        // The whole path, over a real socket: a server that says no size and keeps sending.
+        // The fetch must give up near the limit, not when the computer runs out of memory.
+        using var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        var url = $"http://127.0.0.1:{((IPEndPoint)listener.LocalEndpoint).Port}/feed.xml";
+        long sent = 0;
+
+        var serve = Task.Run(async () =>
+        {
+            using var client = await listener.AcceptTcpClientAsync();
+            using var stream = client.GetStream();
+            using var reader = new StreamReader(stream, Encoding.ASCII, leaveOpen: true);
+            while (!string.IsNullOrEmpty(await reader.ReadLineAsync()))
+            {
+            }
+
+            await stream.WriteAsync(Encoding.ASCII.GetBytes("HTTP/1.1 200 OK\r\nContent-Type: application/rss+xml\r\nConnection: close\r\n\r\n"));
+
+            var chunk = new byte[1024 * 1024];
+            Array.Fill(chunk, (byte)' ');
+            try
+            {
+                // Three times the limit is offered. A fetch with no limit takes all of it.
+                while (sent < DirectFeed.MaxFeedBytes * 3)
+                {
+                    await stream.WriteAsync(chunk);
+                    sent += chunk.Length;
+                }
+            }
+            catch (IOException)
+            {
+                // The fetch hung up: the wanted result.
+            }
+        });
+
+        var ex = await Assert.ThrowsAsync<FormatException>(() => DirectFeed.FetchAsync(url));
+        await serve;
+
+        Assert.Contains("too large", ex.Message);
+        Assert.True(sent < DirectFeed.MaxFeedBytes * 3, $"The server was allowed to send all {sent} bytes");
     }
 
     [Theory]
