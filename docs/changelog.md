@@ -1,6 +1,12 @@
 # Changelog
 
-## v0.17.44 (Current)
+## v0.17.45 (Current)
+
+### Devices
+
+- Fixed wrong cover art on the rest of a sync after one track's artwork failed to write
+
+## v0.17.44
 
 ### Devices
 

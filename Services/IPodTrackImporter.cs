@@ -600,6 +600,17 @@ public static class IPodTrackImporter
 
         internal void AdvanceIthmb(string path, int bytes) => _ithmbEnds[path] = IthmbEnd(path) + bytes;
 
+        /// <summary>
+        /// Sets the recorded end of an .ithmb file to the file's real length. Called after a
+        /// failed track's thumbnails are trimmed back off: the next track's offset is taken from
+        /// this number, so it must be where the next append really lands.
+        /// </summary>
+        internal void ResyncIthmb(string path)
+        {
+            IthmbEnd(path);
+            _ithmbEnds[path] = File.Exists(path) ? new FileInfo(path).Length : 0;
+        }
+
         /// <summary>How long a batch holds its changes before <see cref="MaybeCheckpoint"/> writes them out.
         /// A full iTunesDB write takes a second or two on a large iPod; once a minute keeps that to a few
         /// percent of a long sync while bounding what an interruption can lose.</summary>
@@ -1213,13 +1224,16 @@ public static class IPodTrackImporter
                         _log.Information("Artwork format {Format} rolls over to {File} (previous file at the size ceiling)", formatId, Path.GetFileName(ithmb));
                     }
 
+                    // Recorded BEFORE the write: a write that fails part-way has still made the
+                    // file longer, and the rollback must take those bytes back off too.
+                    appended.Add((ithmb, offset));
+
                     await using (var fs = new FileStream(ithmb, FileMode.Append, FileAccess.Write))
                     {
                         await fs.WriteAsync(raw, ct);
                         await fs.FlushAsync(ct);
                     }
 
-                    appended.Add((ithmb, offset));
                     batch?.AdvanceIthmb(ithmb, raw.Length);
                     thumbs.Add(new ArtThumb(formatId, w, h, (int)offset, raw.Length, fileIndex));
                     totalSize += raw.Length;
@@ -1227,10 +1241,7 @@ public static class IPodTrackImporter
             }
             catch
             {
-                foreach (var (path, offset) in appended)
-                {
-                    try { using var t = new FileStream(path, FileMode.Open, FileAccess.Write); t.SetLength(offset); } catch { }
-                }
+                RollBackThumbnailAppends(appended, batch);
                 throw;
             }
 
@@ -1262,6 +1273,34 @@ public static class IPodTrackImporter
         {
             _log.Warning(ex, "Artwork generation failed; importing without art");
             return (false, 0, 0);
+        }
+    }
+
+    /// <summary>
+    /// Takes one track's thumbnails back off the .ithmb files after its artwork failed, newest
+    /// first, so each file ends where it did before the track. Under a batch the recorded end of
+    /// each file is then read back from disk: the next track's offset comes from that number, and
+    /// a number left ahead of the file made every later cover in the sync point at the wrong bytes.
+    /// </summary>
+    internal static void RollBackThumbnailAppends(IReadOnlyList<(string Path, long Offset)> appended, BinaryBatch? batch)
+    {
+        for (int i = appended.Count - 1; i >= 0; i--)
+        {
+            var (path, offset) = appended[i];
+            try
+            {
+                if (File.Exists(path))
+                {
+                    using var trim = new FileStream(path, FileMode.Open, FileAccess.Write);
+                    trim.SetLength(offset);
+                }
+            }
+            catch (Exception ex)
+            {
+                _log.Warning(ex, "Could not trim {Path} back to {Offset} after a failed artwork write", path, offset);
+            }
+
+            batch?.ResyncIthmb(path);
         }
     }
 
