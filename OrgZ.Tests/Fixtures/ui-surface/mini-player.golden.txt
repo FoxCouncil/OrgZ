@@ -1,0 +1,21 @@
+Window "OrgZ Mini-Player"
+  Right-click menu
+    Item "Play / Pause"
+    Item "Previous Track"
+    Item "Next Track"
+    ---
+    Item "Switch LCD View"
+    ---
+    Item "Switch to Full Player"
+    Item "Always on Top"
+  Button "<fa-solid fa-xmark>"  tip="Close"
+  Button "<fa-solid fa-up-right-and-down-left-from-center>"  tip="Switch to full player"
+  Button "<fa-solid fa-window-minimize>"  tip="Minimize"
+  Button "<fa-solid fa-backward-step>"  tip="Previous"  (disabled)
+  Button "<fa-solid fa-play>"  tip="Play / Pause"
+  Button "<fa-solid fa-forward-step>"  tip="Next"  (disabled)
+  Button "<fa-solid fa-volume-low>"  tip="Mute"
+  Slider
+  Button "<fa-solid fa-volume-high>"  tip="Max volume"
+  [LcdDisplay]
+  Button "<fa-solid fa-volume-high>"  tip="Audio output devices"

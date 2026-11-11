@@ -1,0 +1,3 @@
+Window "Sync Complete"
+  Text "12 tracks copied."
+  Button "OK"

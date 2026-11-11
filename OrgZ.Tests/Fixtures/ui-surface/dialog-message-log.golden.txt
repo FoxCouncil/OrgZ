@@ -1,0 +1,8 @@
+Window "Messages"
+  Text "Messages"
+  Text "(2)"
+  Button "Copy"
+  Button "Clear"
+  Button "Close"
+  Text "First message"
+  Text "Second message"

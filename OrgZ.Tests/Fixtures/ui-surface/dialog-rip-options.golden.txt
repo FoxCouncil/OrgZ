@@ -1,0 +1,7 @@
+Window "Rip Options"
+  Text "Format:"
+  List "FLAC (lossless)" of [WAV (lossless, uncompressed), FLAC (lossless), MP3 (lossy, LAME)]
+  Text "Compression:"
+  List "5 — Balanced (default)" of [0 — Fast (least compression), 3 — Faster, 5 — Balanced (default), 6 — Better, 8 — Best (slowest)]
+  Button "Rip"  (Enter)
+  Button "Cancel"  (Escape)

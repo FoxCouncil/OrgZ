@@ -779,6 +779,14 @@ public static class DeviceHelperInstaller
     /// </summary>
     public static async Task<ServiceState> QueryStateAsync()
     {
+        // The same switch that keeps the screenshot harness and the window tests off the
+        // machine-wide pipe: without it a window rendered for a screenshot or a test shows
+        // whatever service the computer it runs on happens to have.
+        if (DeviceHelperClient.OfflineForScreenshots)
+        {
+            return ServiceState.NotInstalled;
+        }
+
         try
         {
             if (OperatingSystem.IsWindows())

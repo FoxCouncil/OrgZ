@@ -2,8 +2,6 @@
 
 using Avalonia;
 using Avalonia.Headless;
-using Avalonia.Markup.Xaml.Styling;
-using Avalonia.Themes.Fluent;
 using Avalonia.Threading;
 using Xunit.Abstractions;
 using Xunit.Sdk;
@@ -39,55 +37,23 @@ namespace OrgZ.Tests;
 ///     dispatcher thread executes this module's own code, and blocking the initializer on it
 ///     deadlocks the loader.)
 ///
-/// The app is built in C# rather than XAML because the test project has no Avalonia XAML
-/// compilation, and OrgZ's own `App` runs the whole library/service startup in
-/// `OnFrameworkInitializationCompleted`. A DataGrid test needs only the two style sets below.
+/// The application is OrgZ's own <see cref="OrgZ.App"/>, so every style and resource a real
+/// window needs is present and a test can open the real windows. With no desktop lifetime
+/// (<c>SetupWithoutStarting</c>) the app builds no main window and starts no service; a test
+/// builds the window it wants. Before this, the suite ran a bare application with two style
+/// sets, which was enough for a lone DataGrid and nothing else.
 /// </summary>
-public sealed class HeadlessApp : Application
-{
-    public override void Initialize()
-    {
-        Styles.Add(new FluentTheme());
-        Styles.Add(new StyleInclude(new Uri("avares://OrgZ/App/App.axaml"))
-        {
-            Source = new Uri("avares://Avalonia.Controls.DataGrid/Themes/Fluent.xaml"),
-        });
-    }
-}
-
-/// <summary>
-/// The assembly's xunit test framework: stock behaviour plus claiming the Avalonia UI thread
-/// before anything else can. See <see cref="HeadlessApp"/> for why.
-/// </summary>
-public sealed class HeadlessUiTestFramework : XunitTestFramework
-{
-    public HeadlessUiTestFramework(IMessageSink messageSink) : base(messageSink)
-    {
-        HeadlessUi.EnsureStarted();
-    }
-}
-
-/// <summary>
-/// The xunit collection every HeadlessUi-dispatching test class joins. All headless UI work
-/// funnels through the single dispatcher thread, so parallel classes never really ran
-/// concurrently; the collection makes that explicit and keeps their dispatches ordered.
-/// </summary>
-[CollectionDefinition(Name)]
-public sealed class HeadlessUiCollection
-{
-    public const string Name = "HeadlessUi";
-}
-
-/// <summary>Entry point + dispatch helper for headless UI tests.</summary>
 public static class HeadlessUi
 {
     private static readonly Lock Gate = new();
     private static Dispatcher? _dispatcher;
 
     public static AppBuilder BuildAvaloniaApp() => AppBuilder
-        .Configure<HeadlessApp>()
+        .Configure<OrgZ.App>()
         .UseSkia()
-        .UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = true });
+        .UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = true })
+        .WithInterFont()
+        .WithIcons();
 
     internal static void EnsureStarted() => DispatcherThread();
 
@@ -157,4 +123,27 @@ public static class HeadlessUi
 
     /// <summary>Runs <paramref name="body"/> on the Avalonia UI thread.</summary>
     public static Task RunAsync(Action body) => DispatcherThread().InvokeAsync(body).GetTask();
+}
+
+/// <summary>
+/// The assembly's xunit test framework: stock behaviour plus claiming the Avalonia UI thread
+/// before anything else can. See <see cref="HeadlessUi"/> for why.
+/// </summary>
+public sealed class HeadlessUiTestFramework : XunitTestFramework
+{
+    public HeadlessUiTestFramework(IMessageSink messageSink) : base(messageSink)
+    {
+        HeadlessUi.EnsureStarted();
+    }
+}
+
+/// <summary>
+/// The xunit collection every HeadlessUi-dispatching test class joins. All headless UI work
+/// funnels through the single dispatcher thread, so parallel classes never really ran
+/// concurrently; the collection makes that explicit and keeps their dispatches ordered.
+/// </summary>
+[CollectionDefinition(Name)]
+public sealed class HeadlessUiCollection
+{
+    public const string Name = "HeadlessUi";
 }

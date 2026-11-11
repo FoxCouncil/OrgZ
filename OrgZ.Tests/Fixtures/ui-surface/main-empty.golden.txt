@@ -1,0 +1,84 @@
+Window "OrgZ"
+  Menu bar
+    File
+      New Playlist...
+      New Folder...
+      ---
+      Import Playlist...
+      Export Library...
+      ---
+      Settings...
+      ---
+      Exit  [Ctrl+Q]
+    Playback
+      Play / Pause
+      Previous Track  [Ctrl+Left]
+      Next Track  [Ctrl+Right]
+    Window
+      Switch to Mini-Player  [Shift+Alt+M]
+    Help
+      OrgZ Manual
+      Report a Bug
+      OrgZ on GitHub
+      ---
+      Check for Updates...
+      ---
+      About OrgZ
+  Button "<fa-solid fa-shuffle>"
+  Button "<fa-solid fa-backward-fast>"  (disabled)
+  Button "<fa-solid fa-play>"
+  Button "<fa-solid fa-forward-fast>"  (disabled)
+  Button "<fa-solid fa-repeat>"
+  Button "<fa-solid fa-volume-low>"
+  Slider
+  Button "<fa-solid fa-volume-high>"
+  [LcdDisplay]
+  Button "<fa-solid fa-volume-high>"  tip="Audio output devices"
+  Button "<fa-solid fa-list>"  tip="Up Next"
+  Input ""  hint="Search Music…"
+  [Sidebar]
+    Text "LIBRARY"
+    Text "Music"
+    Text "Radio"
+    Text "Podcasts"
+    Text "Audiobooks"
+    ---
+    Text "DEVICES"
+    Text "No devices connected"
+    ---
+    Text "PLAYLISTS"
+    Text "Favorites"
+  Text "0 songs, 0:00:00:00, 0 B"
+  Grid [(blank) | (blank) | Title | Artist | Track # | Album | Duration | Year | Rating]
+  Right-click menu
+    Item "(Unknown)"  (disabled)
+    Item "(Unknown)"  (disabled)
+    ---
+    Item "Toggle Favorite"
+    ---
+    Item "Play"
+    Item "Play Next"
+    Item "Add to Queue"
+    ---
+    Item "Get Info"
+    Item "Rating"
+      Item "No Rating"
+      ---
+      Item "★☆☆☆☆"
+      Item "★★☆☆☆"
+      Item "★★★☆☆"
+      Item "★★★★☆"
+      Item "★★★★★"
+    ---
+    Item "Add to Playlist"
+      Item "No playlists"  (disabled)
+    Item "Sync"
+      Item "(No compatible devices)"  (disabled)
+    ---
+    Item "Check"
+    Item "Uncheck"
+    ---
+    Item "Show in Explorer"
+    Item "Burn to CD…"
+    Item "Remove from Library"
+  Text "Your library is empty — add a folder in Settings to get started."

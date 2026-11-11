@@ -1,0 +1,128 @@
+Window "OrgZ Settings"
+  Button "OK"
+  Button "Cancel"
+  Tab "General"  (open)
+    Text "Music Library Folder Location"
+    Text "<session>/library"
+    Button "Change ..."
+    Button "Reset"
+    Tick box "Minimize to notification area on close"
+    Tick box "Remember last played track"
+    Text "Bad Format Detection"
+    Text "Flag music tracks that match any of these criteria:"
+    Tick box "Show Bad Format section in sidebar"
+    Tick box "Missing title metadata"  (ticked)
+    Tick box "Missing artist metadata"  (ticked)
+    Tick box "Missing year metadata"  (ticked)
+    Tick box "Missing album art"  (ticked)
+    Tick box "Lossy formats (.mp3, .wma, .aac, .ogg, .m4a)"  (ticked)
+    Text "General"
+  Tab "Playback"
+    Text "Streaming Buffer Size:"
+    List "Medium" of [Small, Medium, Large, Extra Large]
+    Text "Shuffle by:"
+    Choice "Song"  (chosen)
+    Choice "Album"
+    Tick box "Auto-advance to next track"  (ticked)
+    Tick box "Normalize volume (Sound Check)"
+    Text "Mini-player switches from the Window menu (Alt+Shift+M):"
+    Choice "Replace main window (iTunes-style)"  (chosen)
+    Choice "Show alongside main window"
+    Text "Playback"
+  Tab "Burning"
+    Text "Audio CD"
+    Text "Gap between songs"
+    List "2 seconds" of [None (gapless), 2 seconds]
+    Tick box "Write CD-TEXT (disc + track artist / title)"  (ticked)
+    Text "Data Disc (CD / DVD)"
+    Text "Convert files to"
+    List "Keep original format" of [Keep original format, MP3, AAC (.m4a), Apple Lossless (.m4a), FLAC, WAV]
+    Text "Lossy quality"
+    List "256 kbps" of [128 kbps, 192 kbps, 256 kbps, 320 kbps]
+    Text "Disc Image"
+    Text "<session>/library/.disc-images"
+    Text "Burning"
+  Tab "Services"
+    Text "OrgZ Background Service"
+    Text "Status"
+    Text "Not installed"
+    Button "Install Service…"
+    Button "Start"  (disabled)
+    Button "Stop"  (disabled)
+    Button "Uninstall"  (disabled)
+    Button "Refresh"
+    Text "Share This Library"
+    Tick box "Share my library on this network (read-only)"  (disabled)
+    Text "Share name"
+    Input "OrgZ Library"  (disabled)
+    Text "Status"
+    Text "Needs the background service"
+    Text "Keep Running After OrgZ Closes"
+    Tick box "iPod sync"  (disabled)
+    Tick box "Library sharing"  (disabled)
+    Text "Services"
+  Tab "Podcasts"
+    Text "Subscription Rules"
+    Text "Defaults applied to every subscription. Override these per podcast from its page."
+    Text "Check for new episodes"
+    List "Every day" of [Every hour, Every day, Every week, Manually]
+    Text "When new episodes are available"
+    List "Download the most recent one" of [Download all, Download the most recent one, Do nothing]
+    Text "Keep"
+    List "All episodes" of [All episodes, All unplayed episodes, Most recent episode, Most recent 2 episodes, Most recent 5 episodes, Most recent 10 episodes]
+    Text "Next check: <when>"
+    Text "Downloads"
+    Text "<session>/library/.podcasts"
+    Button "Open"
+    Text "Space used: 0 B"
+    Button "Clear downloads"
+    Button "Refresh subscriptions now"
+    Text "Podcasts"
+  Tab "Stats"
+    Text "Library Overview"
+    Text "Music:"
+    Button "6"
+    Text "Radio:"
+    Button "2"
+    Text "Music"
+    Text "Artists:"
+    Text "2"
+    Text "Albums:"
+    Text "2"
+    Text "Songs:"
+    Text "6"
+    Text "Favorites:"
+    Text "2"
+    Text "Total Duration:"
+    Text "1h 28m 59s"
+    Text "Total File Size:"
+    Text "560.08 MB"
+    Text "File Types"
+    Text ".FLAC"
+    Text "6 files"
+    Text "560.08 MB"
+    Text "Radio"
+    Text "Stations:"
+    Text "2"
+    Text "Favorites:"
+    Text "1"
+    Text "Countries:"
+    Text "2"
+    Text "Genres"
+    Text "Eurobeat"
+    Text "1 stations"
+    Text "Jazz"
+    Text "1 stations"
+    Text "Codecs"
+    Text "MP3"
+    Text "2 stations"
+    Text "Stats"
+  Tab "Advanced"
+    Text "Database Location"
+    Text "<session>/library/library.db"
+    Text "Settings File Location"
+    Text "<session>/settings/settings.json"
+    Text "Maintenance"
+    Button "Reset Window Sizes"
+    Button "Reset All Settings"
+    Text "Advanced"

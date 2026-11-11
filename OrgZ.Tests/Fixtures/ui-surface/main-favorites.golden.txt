@@ -1,0 +1,92 @@
+Window "OrgZ"
+  Menu bar
+    File
+      New Playlist...
+      New Folder...
+      ---
+      Import Playlist...
+      Export Library...
+      ---
+      Settings...
+      ---
+      Exit  [Ctrl+Q]
+    Playback
+      Play / Pause
+      Previous Track  [Ctrl+Left]
+      Next Track  [Ctrl+Right]
+    Window
+      Switch to Mini-Player  [Shift+Alt+M]
+    Help
+      OrgZ Manual
+      Report a Bug
+      OrgZ on GitHub
+      ---
+      Check for Updates...
+      ---
+      About OrgZ
+  Button "<fa-solid fa-shuffle>"
+  Button "<fa-solid fa-backward-fast>"  (disabled)
+  Button "<fa-solid fa-play>"
+  Button "<fa-solid fa-forward-fast>"  (disabled)
+  Button "<fa-solid fa-repeat>"
+  Button "<fa-solid fa-volume-low>"
+  Slider
+  Button "<fa-solid fa-volume-high>"
+  [LcdDisplay]
+  Button "<fa-solid fa-volume-high>"  tip="Audio output devices"
+  Button "<fa-solid fa-list>"  tip="Up Next"
+  Input ""  hint="Search Favorites…"
+  [Sidebar]
+    Text "LIBRARY"
+    Text "Music"
+    Text "Radio"
+    Text "Podcasts"
+    Text "Audiobooks"
+    ---
+    Text "DEVICES"
+    Text "No devices connected"
+    ---
+    Text "PLAYLISTS"
+    Text "Favorites"
+  Text "3 songs, 9:42, 61.05 MB"
+  [PlaylistHeader]
+    [MediaHeaderBar]
+      Text "Favorites"
+      Text "2 songs · 2019-2024 · 9:42 · 61.05 MB"
+      Button "Play"  tip="Play this playlist from the top, in order"
+      Button "Shuffle"  tip="Play this playlist in a random order"
+  Grid [(blank) | (blank) | Title | Artist | Track # | Album | Duration | Year | Rating]
+    Row - | 1 | <fa-solid fa-star> Akina FM | - | - | - | - | - | -
+    Row - | 2 | <fa-solid fa-star> Dawn Patrol | Fox Council | 1 of 3 | First Light | 3:41 | 2024 | 5 of 5 stars
+    Row - | 3 | <fa-solid fa-star> Five Hairpins | Night Drive | 3 of 3 | Akina Pass | 6:01 | 2019 | -
+  Right-click menu
+    Item "(Unknown)"  (disabled)
+    Item "(Unknown)"  (disabled)
+    ---
+    Item "Toggle Favorite"
+    ---
+    Item "Play"
+    Item "Play Next"
+    Item "Add to Queue"
+    ---
+    Item "Get Info"
+    Item "Rating"
+      Item "No Rating"
+      ---
+      Item "★☆☆☆☆"
+      Item "★★☆☆☆"
+      Item "★★★☆☆"
+      Item "★★★★☆"
+      Item "★★★★★"
+    ---
+    Item "Add to Playlist"
+      Item "No playlists"  (disabled)
+    Item "Sync"
+      Item "(No compatible devices)"  (disabled)
+    ---
+    Item "Check"
+    Item "Uncheck"
+    ---
+    Item "Show in Explorer"
+    Item "Burn to CD…"
+    Item "Remove from Library"

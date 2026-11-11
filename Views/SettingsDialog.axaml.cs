@@ -136,8 +136,8 @@ public partial class SettingsDialog : Window
         LoadPodcastStorage();
 
         // Advanced
-        var dbDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "OrgZ");
-        DatabasePathText.Text = Path.Combine(dbDir, "library.db");
+        // From the one locator, not worked out again here: the label names the file in use.
+        DatabasePathText.Text = LibraryDb.FilePath;
         SettingsPathText.Text = Settings.GetSettingsFilePath();
     }
 

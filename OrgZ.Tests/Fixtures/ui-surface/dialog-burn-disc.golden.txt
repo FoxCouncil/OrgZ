@@ -1,0 +1,21 @@
+Window "Burn Disc"
+  Text "Drive:"
+  List "I:" of [I:, F:]
+  Text "Media:"
+  Text "—"
+  Text "Mode:"
+  List "CD Audio" of [CD Audio, CD Data]
+  Text "Tracks:"
+  Text "14"
+  Text "Length:"
+  Text "58:38"
+  Text "Speed:"
+  List "Maximum" of [Maximum, 24x, 16x, 8x, 4x]
+  Text "Gap:"
+  Number 2
+  Text "Disc Title:"
+  Input "Night Drive"
+  Tick box "CD-Text"  (ticked)
+  Tick box "Test write (laser off)"  (disabled)
+  Button "Burn"  (Enter)
+  Button "Cancel"  (Escape)

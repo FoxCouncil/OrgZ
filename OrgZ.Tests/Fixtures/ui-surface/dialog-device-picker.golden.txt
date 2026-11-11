@@ -1,0 +1,7 @@
+Window "Send to Device"
+  Text "Choose where these tracks should go."
+  Text "OrgZ iPod (Classic 6G)"
+  Text "NIGHTDRIVE (Rockbox)"
+  Text "Shuffle 2G"
+  Button "Sync"  (Enter)
+  Button "Cancel"  (Escape)

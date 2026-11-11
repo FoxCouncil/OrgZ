@@ -1,0 +1,88 @@
+Window "OrgZ"
+  Menu bar
+    File
+      New Playlist...
+      New Folder...
+      ---
+      Import Playlist...
+      Export Library...
+      ---
+      Settings...
+      ---
+      Exit  [Ctrl+Q]
+    Playback
+      Play / Pause
+      Previous Track  [Ctrl+Left]
+      Next Track  [Ctrl+Right]
+    Window
+      Switch to Mini-Player  [Shift+Alt+M]
+    Help
+      OrgZ Manual
+      Report a Bug
+      OrgZ on GitHub
+      ---
+      Check for Updates...
+      ---
+      About OrgZ
+  Button "<fa-solid fa-shuffle>"
+  Button "<fa-solid fa-backward-fast>"  (disabled)
+  Button "<fa-solid fa-play>"
+  Button "<fa-solid fa-forward-fast>"  (disabled)
+  Button "<fa-solid fa-repeat>"
+  Button "<fa-solid fa-volume-low>"
+  Slider
+  Button "<fa-solid fa-volume-high>"
+  [LcdDisplay]
+  Button "<fa-solid fa-volume-high>"  tip="Audio output devices"
+  Button "<fa-solid fa-list>"  tip="Up Next"
+  Input ""  hint="Search Music…"
+  [Sidebar]
+    Text "LIBRARY"
+    Text "Music"
+    Text "Radio"
+    Text "Podcasts"
+    Text "Audiobooks"
+    ---
+    Text "DEVICES"
+    Text "No devices connected"
+    ---
+    Text "PLAYLISTS"
+    Text "Favorites"
+  Text "6 songs, 0:01:28:59, 560.08 MB"
+  Grid [(blank) | (blank) | Title | Artist | Track # | Album | Duration | Year | Rating]
+    Row - | 1 | <fa-solid fa-star> Dawn Patrol | Fox Council | 1 of 3 | First Light | 3:41 | 2024 | 5 of 5 stars
+    Row - | 2 | <fa-regular fa-star> Glass Harbor | Fox Council | 2 of 3 | First Light | 4:07 | 2024 | 3 of 5 stars
+    Row - | 3 | <fa-regular fa-star> The Long Way Round | Fox Council | 3 of 3 | First Light | 5:00 | 2024 | -
+    Row - | 4 | <fa-regular fa-star> Downhill | Night Drive | 1 of 3 | Akina Pass | 5:12 | 2019 | 4 of 5 stars
+    Row - | 5 | <fa-regular fa-star> Guard Rail | Night Drive | 2 of 3 | Akina Pass | 4:58 | 2019 | -
+  Right-click menu
+    Item "(Unknown)"  (disabled)
+    Item "(Unknown)"  (disabled)
+    ---
+    Item "Toggle Favorite"
+    ---
+    Item "Play"
+    Item "Play Next"
+    Item "Add to Queue"
+    ---
+    Item "Get Info"
+    Item "Rating"
+      Item "No Rating"
+      ---
+      Item "★☆☆☆☆"
+      Item "★★☆☆☆"
+      Item "★★★☆☆"
+      Item "★★★★☆"
+      Item "★★★★★"
+    ---
+    Item "Add to Playlist"
+      Item "No playlists"  (disabled)
+    Item "Sync"
+      Item "(No compatible devices)"  (disabled)
+    ---
+    Item "Check"
+    Item "Uncheck"
+    ---
+    Item "Show in Explorer"
+    Item "Burn to CD…"
+    Item "Remove from Library"

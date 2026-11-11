@@ -1,0 +1,14 @@
+Window "Sync Settings"
+  Text "Sync “OrgZ iPod”"
+  Button "Save & Sync"
+  Button "Cancel"
+  Tick box "Music"
+  Tick box "Favorites"
+  Text "Playlists"
+  Tick box "All playlists"  (ticked)
+  ---
+  Tick box "Podcasts"
+  Tick box "Audiobooks"
+  ---
+  Tick box "Convert to AAC"
+  List "256 kbps" of [128 kbps, 192 kbps, 256 kbps]  (disabled)

@@ -1,0 +1,5 @@
+Window "Playlist Name"
+  Text "Playlist name:"
+  Input "Night Drive"  hint="My Playlist"
+  Button "OK"  (Enter)
+  Button "Cancel"  (Escape)
