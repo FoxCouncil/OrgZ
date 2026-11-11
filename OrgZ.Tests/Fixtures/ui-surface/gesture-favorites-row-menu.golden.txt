@@ -1,0 +1,30 @@
+Item "Dawn Patrol"  (disabled)
+Item "Fox Council"  (disabled)
+---
+Item "Toggle Favorite"
+---
+Item "Play"
+Item "Play Next"
+Item "Add to Queue"
+---
+Item "Get Info"
+Item "Rating"
+  Item "No Rating"
+  ---
+  Item "★☆☆☆☆"
+  Item "★★☆☆☆"
+  Item "★★★☆☆"
+  Item "★★★★☆"
+  Item "★★★★★"
+---
+Item "Add to Playlist"
+  Item "No playlists"  (disabled)
+Item "Sync"
+  Item "(No compatible devices)"  (disabled)
+---
+Item "Check"
+Item "Uncheck"
+---
+Item "Show in Explorer"
+Item "Burn to CD…"
+Item "Remove from Library"

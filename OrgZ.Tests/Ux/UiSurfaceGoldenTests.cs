@@ -1,6 +1,9 @@
 // Copyright (c) 2026 FoxCouncil (https://github.com/FoxCouncil/OrgZ)
 
+using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Headless;
+using Avalonia.VisualTree;
 using OrgZ.Views;
 
 namespace OrgZ.Tests.Ux;
@@ -63,17 +66,39 @@ public sealed class UiSurfaceGoldenTests : IDisposable
         return System.Text.RegularExpressions.Regex.Replace(text, @"\(\d+[a-z]+ ago\)", "(<age> ago)");
     }
 
-    private async Task CheckAsync(string name, Func<Window> build)
+    private Task CheckAsync(string name, Func<Window> build) => CheckAsync(name, build, window => UiSurface.Describe(window, Tidy));
+
+    /// <summary>
+    /// The same check for what a gesture brings up. <paramref name="gesture"/> does what a
+    /// person does (a click, a key) and returns the thing that appeared.
+    /// </summary>
+    private Task CheckGestureAsync(string name, Func<Window> build, Func<Window, Avalonia.LogicalTree.ILogical> gesture)
+    {
+        Avalonia.LogicalTree.ILogical? shown = null;
+
+        return CheckAsync(name, build, window =>
+        {
+            if (shown is null)
+            {
+                shown = gesture(window);
+                UxSession.Settle();
+            }
+
+            return UiSurface.DescribePart(shown, Tidy);
+        });
+    }
+
+    private async Task CheckAsync(string name, Func<Window> build, Func<Window, string> read)
     {
         var actual = await _session.WithWindowAsync(build, window =>
         {
             // Read until two readings in a row agree: a view that is still loading has not
             // finished changing.
-            var reading = UiSurface.Describe(window, Tidy);
+            var reading = read(window);
             for (var again = 0; again < 20; again++)
             {
                 UxSession.Settle();
-                var next = UiSurface.Describe(window, Tidy);
+                var next = read(window);
                 if (next == reading)
                 {
                     break;
@@ -146,6 +171,30 @@ public sealed class UiSurfaceGoldenTests : IDisposable
         window.ViewModel.UpdateData();
         return window;
     });
+
+    // ── Gestures on the main window ───────────────────────────
+
+    /// <summary>Right-clicks the row at <paramref name="index"/> of the main grid and returns the menu that opens.</summary>
+    private static Avalonia.LogicalTree.ILogical RightClickRow(Window window, int index)
+    {
+        var grid = window.GetVisualDescendants().OfType<DataGrid>().First(g => g.IsEffectivelyVisible && g.Name == "MediaDataGrid");
+        var row = grid.GetVisualDescendants().OfType<DataGridRow>().First(r => r.Index == index);
+        var at = row.TranslatePoint(new Avalonia.Point(120, row.Bounds.Height / 2), window) ?? throw new InvalidOperationException("The row is not on screen");
+
+        window.MouseDown(at, Avalonia.Input.MouseButton.Right);
+        window.MouseUp(at, Avalonia.Input.MouseButton.Right);
+        UxSession.Settle();
+
+        var menu = grid.ContextMenu ?? throw new InvalidOperationException("The grid has no right-click menu");
+        Assert.True(menu.IsOpen, "The right-click did not open a menu");
+        return menu;
+    }
+
+    [Fact]
+    public Task Right_click_on_a_music_row() => CheckGestureAsync("gesture-music-row-menu", () => MainWindowOn("Music"), window => RightClickRow(window, 2));
+
+    [Fact]
+    public Task Right_click_on_a_favorites_row() => CheckGestureAsync("gesture-favorites-row-menu", () => MainWindowOn("Favorites"), window => RightClickRow(window, 1));
 
     // ── Dialogs ───────────────────────────────────────────────
 

@@ -42,6 +42,27 @@ internal static class UiSurface
         return tidy is null ? text : tidy(text);
     }
 
+    /// <summary>The surface of one part of a window: a menu that a gesture opened, a panel, a single control.</summary>
+    public static string DescribePart(ILogical part, Func<string, string>? tidy = null)
+    {
+        var sb = new StringBuilder();
+
+        if (part is ContextMenu or MenuFlyoutPresenter)
+        {
+            foreach (var entry in part.GetLogicalChildren())
+            {
+                Visit(sb, entry, 0);
+            }
+        }
+        else
+        {
+            Visit(sb, part, 0);
+        }
+
+        var text = sb.ToString();
+        return tidy is null ? text : tidy(text);
+    }
+
     private static void WriteNativeMenu(StringBuilder sb, NativeMenu menu, int depth)
     {
         foreach (var entry in menu.Items)
@@ -124,7 +145,15 @@ internal static class UiSurface
 
                 Flags(line, item);
                 Line(sb, depth, line.ToString());
-                childDepth = depth + 1;
+
+                // Only what is in its submenu. Once a menu has been opened its own label also
+                // exists as a child, and that is the same text a second time.
+                foreach (var entry in item.GetLogicalChildren().Where(c => c is MenuItem or Separator))
+                {
+                    Visit(sb, entry, depth + 1);
+                }
+
+                descend = false;
             }
             break;
 
