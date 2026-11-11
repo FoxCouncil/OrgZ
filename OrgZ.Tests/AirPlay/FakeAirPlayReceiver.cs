@@ -1153,6 +1153,11 @@ internal sealed class FakeAirPlayReceiver : IDisposable
             byte[] packet;
             try
             {
+                if (!OrgZ.Helpers.UdpWait.ForDatagram(_data.Client, _cts.Token))
+                {
+                    return;
+                }
+
                 packet = _data.Receive(ref any);
             }
             catch
@@ -1245,6 +1250,11 @@ internal sealed class FakeAirPlayReceiver : IDisposable
             byte[] packet;
             try
             {
+                if (!OrgZ.Helpers.UdpWait.ForDatagram(_control.Client, _cts.Token))
+                {
+                    return;
+                }
+
                 packet = _control.Receive(ref any);
             }
             catch

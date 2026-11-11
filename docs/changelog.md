@@ -1,6 +1,12 @@
 # Changelog
 
-## v0.17.40 (Current)
+## v0.17.41 (Current)
+
+### AirPlay
+
+- Fixed turning off an AirPlay 2 speaker never finishing on macOS
+
+## v0.17.40
 
 ### Library
 

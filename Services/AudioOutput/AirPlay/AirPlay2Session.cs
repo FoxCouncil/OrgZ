@@ -1126,6 +1126,12 @@ internal sealed class AirPlay2Session : IDisposable
             {
                 try
                 {
+                    // Never an open-ended receive: on macOS that makes Dispose wait forever.
+                    if (!Helpers.UdpWait.ForDatagram(_timing.Client, token))
+                    {
+                        return;
+                    }
+
                     var query = _timing.Receive(ref any);
                     var received = RaopPackets.NtpNow();
                     if (RaopPackets.IsTimingRequest(query))
