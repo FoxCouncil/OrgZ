@@ -586,11 +586,11 @@ internal partial class MainWindowViewModel : ObservableObject, IDisposable
     // Lets the Cancel X answer honestly instead of pretending a started disc stopped.
     private bool _burnWritePhase;
 
-    // Active device-sync cancellation source - the same LCD Cancel X trips this. Created by the
-    // OUTERMOST sync gesture and reused by nested syncs (see BeginSyncScope), so one press stops
-    // the whole gesture: the in-flight transcode/copy aborts, its torn output is deleted, and no
-    // half-added track joins the view.
-    private CancellationTokenSource? _deviceSyncCts;
+    // Device-sync cancellation, one scope per device - the same LCD Cancel X trips them all. A
+    // scope is made by the OUTERMOST sync gesture on a device and reused by the syncs nested in
+    // it (see BeginSyncScope), so one press stops the whole gesture: the in-flight transcode/copy
+    // aborts, its torn output is deleted, and no half-added track joins the view.
+    private readonly Helpers.DeviceSyncScopes _deviceSyncScopes = new();
 
     [RelayCommand]
     private void CancelRip()
@@ -602,7 +602,7 @@ internal partial class MainWindowViewModel : ObservableObject, IDisposable
 
         _ripCts?.Cancel();
         _burnCts?.Cancel();
-        _deviceSyncCts?.Cancel();
+        _deviceSyncScopes.CancelAll();
     }
 
     // LCD "pages": the now-playing display has multiple modes the user cycles
@@ -5050,7 +5050,7 @@ internal partial class MainWindowViewModel : ObservableObject, IDisposable
         // In-flight jobs stop with the window that started them.
         _ripCts?.Cancel();
         _burnCts?.Cancel();
-        _deviceSyncCts?.Cancel();
+        _deviceSyncScopes.CancelAll();
 
         // The bit-perfect engine owns a decoder process and a pump thread.
         _flacEngine?.Dispose();

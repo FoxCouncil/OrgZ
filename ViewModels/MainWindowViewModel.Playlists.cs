@@ -1006,7 +1006,7 @@ internal partial class MainWindowViewModel
         }
 
         var ipod = IPodDevice.For(device);
-        var (ct, owns) = BeginSyncScope();
+        var (ct, owns) = BeginSyncScope(device);
         BeginLcdBusy($"Syncing to {device.Name}");
         try
         {
@@ -1038,7 +1038,7 @@ internal partial class MainWindowViewModel
         }
         finally
         {
-            EndSyncScope(owns);
+            EndSyncScope(device, owns);
             EndLcdBusy();
         }
     }
@@ -1601,24 +1601,9 @@ internal partial class MainWindowViewModel
     /// playlists) reuse it - so one press of the LCD Cancel X stops the whole gesture, not just the
     /// sub-sync that happened to be running.
     /// </summary>
-    private (CancellationToken Token, bool Owns) BeginSyncScope()
-    {
-        if (_deviceSyncCts != null)
-        {
-            return (_deviceSyncCts.Token, false);
-        }
-        _deviceSyncCts = new CancellationTokenSource();
-        return (_deviceSyncCts.Token, true);
-    }
+    private (CancellationToken Token, bool Owns) BeginSyncScope(ConnectedDevice device) => _deviceSyncScopes.Begin(device.MountPath);
 
-    private void EndSyncScope(bool owns)
-    {
-        if (owns)
-        {
-            _deviceSyncCts?.Dispose();
-            _deviceSyncCts = null;
-        }
-    }
+    private void EndSyncScope(ConnectedDevice device, bool owns) => _deviceSyncScopes.End(device.MountPath, owns);
 
     /// <summary>Right-click "Remove from iPod": deletes the item - any media kind - from the connected
     /// device via the per-tier backend (Nano 5G SQLite, binary iTunesDB, or Rockbox filesystem): its

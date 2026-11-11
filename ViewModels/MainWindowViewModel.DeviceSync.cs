@@ -105,8 +105,8 @@ internal partial class MainWindowViewModel
         // keeps running if OrgZ closes. Tracks only: a native playlist (on tiers that have
         // them) is written by the next in-app sync, which matches the already-copied tracks
         // and skips straight to the playlist write. Nested sub-syncs of a full device plan
-        // (_deviceSyncCts held) never hand off - the plan owns the whole gesture.
-        if (_deviceSyncCts == null && Settings.Get("OrgZ.Services.KeepAlive.IPodSync", false))
+        // (a sync scope already open on this device) never hand off - the plan owns the whole gesture.
+        if (!_deviceSyncScopes.IsOpen(device.MountPath) && Settings.Get("OrgZ.Services.KeepAlive.IPodSync", false))
         {
             var missing = tracks.Where(t => !onDevice.Contains(t)).ToList();
 
@@ -125,7 +125,7 @@ internal partial class MainWindowViewModel
         // One batch scope around the whole sync: tiers with deferrable per-write work (the Nano 5G's
         // full-CDB regeneration) rebuild once at the end instead of once per track.
         using var batch = ipod.BeginBatchWrite();
-        var (ct, owns) = BeginSyncScope();
+        var (ct, owns) = BeginSyncScope(device);
 
         var playlistItems = new List<MediaItem>(tracks.Count);   // matched-or-imported device items, in order
         int matched = 0, added = 0, failed = 0;
@@ -297,7 +297,7 @@ internal partial class MainWindowViewModel
                 }
             }
 
-            EndSyncScope(owns);
+            EndSyncScope(device, owns);
             EndLcdBusy();
         }
     }
@@ -503,7 +503,7 @@ internal partial class MainWindowViewModel
         }
 
         var ipod = IPodDevice.For(dev);
-        var (ct, owns) = BeginSyncScope();   // one Cancel X press stops the WHOLE plan, not one sub-sync
+        var (ct, owns) = BeginSyncScope(dev);   // one Cancel X press stops the WHOLE plan, not one sub-sync
 
         try
         {
@@ -627,7 +627,7 @@ internal partial class MainWindowViewModel
         }
         finally
         {
-            EndSyncScope(owns);
+            EndSyncScope(dev, owns);
         }
     }
 
@@ -906,7 +906,7 @@ internal partial class MainWindowViewModel
         var present = new DeviceTrackIdentity.DeviceMatcher(_allItems.Where(i => i.Source == deviceSource && !string.IsNullOrEmpty(i.FilePath)));
 
         BeginLcdBusy($"Syncing audiobooks to {dev.Name}");
-        var (ct, owns) = BeginSyncScope();
+        var (ct, owns) = BeginSyncScope(dev);
         int added = 0, skipped = 0, failed = 0;
         try
         {
@@ -956,7 +956,7 @@ internal partial class MainWindowViewModel
         }
         finally
         {
-            EndSyncScope(owns);
+            EndSyncScope(dev, owns);
             EndLcdBusy();
         }
     }

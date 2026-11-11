@@ -1,6 +1,12 @@
 # Changelog
 
-## v0.17.43 (Current)
+## v0.17.44 (Current)
+
+### Devices
+
+- Fixed Cancel not stopping a sync to a second device after the first device's sync finished
+
+## v0.17.43
 
 ### Devices
 
