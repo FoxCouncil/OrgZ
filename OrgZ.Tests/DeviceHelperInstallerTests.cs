@@ -246,12 +246,19 @@ public class DeviceHelperInstallerTests
         {
             // mDNS is an in-process socket, so the rule pins the program - quoted, so
             // Program Files survives netsh's parser.
-            Assert.Contains("add rule name=\"OrgZ mDNS\" dir=in action=allow protocol=UDP localport=5353 program=\"C:\\Program Files\\OrgZ\\OrgZ.exe\"", args, StringComparison.Ordinal);
+            Assert.Contains("add rule name=\"OrgZ mDNS\" dir=in action=allow protocol=UDP localport=5353 remoteip=localsubnet program=\"C:\\Program Files\\OrgZ\\OrgZ.exe\"", args, StringComparison.Ordinal);
 
             // The share server is HttpListener: its traffic terminates in kernel http.sys,
             // and a rule scoped to OrgZ.exe never matches a kernel-owned socket. Port-only.
-            Assert.Contains("add rule name=\"OrgZ Library Share\" dir=in action=allow protocol=TCP localport=7391", args, StringComparison.Ordinal);
+            Assert.Contains("add rule name=\"OrgZ Library Share\" dir=in action=allow protocol=TCP localport=7391 remoteip=localsubnet", args, StringComparison.Ordinal);
             Assert.DoesNotContain("localport=7391 program=", args, StringComparison.Ordinal);
+
+            // Discovery and sharing are for the same network. Every rule that lets traffic in
+            // names the local subnet as the only place it may come from.
+            foreach (var rule in args.Split('&').Where(part => part.Contains("add rule", StringComparison.Ordinal)))
+            {
+                Assert.Contains("remoteip=localsubnet", rule, StringComparison.Ordinal);
+            }
 
             // Delete-then-add: netsh stacks duplicate rules under one name, so a reinstall
             // without the delete accretes rules forever.

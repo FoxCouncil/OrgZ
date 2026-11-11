@@ -167,14 +167,18 @@ public static class DeviceHelperInstaller
     /// traffic terminates in kernel http.sys, and a rule scoped to OrgZ.exe never matches
     /// a kernel-owned socket.
     ///
+    /// Both rules admit the local subnet only. Discovery and sharing are for computers on the
+    /// same network; without the scope, a computer with a public address accepted both from
+    /// anywhere.
+    ///
     /// Delete-then-add ('&' so a missing rule doesn't stop the add): netsh happily stacks
     /// a second rule under the same name, so a reinstall would accrete rules forever.
     /// </summary>
     internal static string WindowsFirewallCommands(string exePath) =>
         $"netsh advfirewall firewall delete rule name=\"{FirewallMdnsRule}\" & " +
-        $"netsh advfirewall firewall add rule name=\"{FirewallMdnsRule}\" dir=in action=allow protocol=UDP localport=5353 program=\"{exePath}\" & " +
+        $"netsh advfirewall firewall add rule name=\"{FirewallMdnsRule}\" dir=in action=allow protocol=UDP localport=5353 remoteip=localsubnet program=\"{exePath}\" & " +
         $"netsh advfirewall firewall delete rule name=\"{FirewallShareRule}\" & " +
-        $"netsh advfirewall firewall add rule name=\"{FirewallShareRule}\" dir=in action=allow protocol=TCP localport={Sharing.ShareServiceOps.DefaultPort}";
+        $"netsh advfirewall firewall add rule name=\"{FirewallShareRule}\" dir=in action=allow protocol=TCP localport={Sharing.ShareServiceOps.DefaultPort} remoteip=localsubnet";
 
     internal static string WindowsFirewallRemoveCommands() =>
         $"netsh advfirewall firewall delete rule name=\"{FirewallMdnsRule}\" & " +

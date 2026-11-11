@@ -422,6 +422,82 @@ public sealed class MdnsAdvertiser : IDisposable
         return null;
     }
 
+    // The interfaces as they are now, read again at most every five seconds. The list taken at
+    // start goes stale when an interface gets a new address (a new Wi-Fi network, a new DHCP
+    // lease); a neighbour on the new network must not be taken for a stranger. Receive loop only.
+    private IReadOnlyList<(IPAddress Address, IPAddress Mask)> _currentInterfaces = [];
+    private long _currentInterfacesReadAt = -1;
+
+    private IReadOnlyList<(IPAddress Address, IPAddress Mask)> CurrentInterfaces()
+    {
+        var now = Environment.TickCount64;
+        if (_currentInterfacesReadAt < 0 || now - _currentInterfacesReadAt >= 5000)
+        {
+            _currentInterfaces = LocalInterfaceAddresses();
+            _currentInterfacesReadAt = now;
+        }
+
+        return _currentInterfaces;
+    }
+
+    /// <summary>
+    /// True when <paramref name="source"/> is this computer or on the same network as one of
+    /// its interfaces. An interface with no usable mask (a point-to-point link) has no
+    /// neighbours.
+    /// </summary>
+    internal static bool IsOnLink(IPAddress source, IReadOnlyList<(IPAddress Address, IPAddress Mask)> interfaces)
+    {
+        if (source.IsIPv4MappedToIPv6)
+        {
+            source = source.MapToIPv4();
+        }
+
+        if (IPAddress.IsLoopback(source))
+        {
+            return true;
+        }
+
+        return source.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork && BestAddressFor(source, interfaces) is not null;
+    }
+
+    /// <summary>
+    /// The published services a packet's questions ask about: each service once, in the order
+    /// first asked. Browse (PTR for the type), direct resolve (SRV/TXT for the instance) and
+    /// host resolve (A for the machine) all name a service. A packet can repeat one question a
+    /// thousand times; the answer to it is still one service.
+    /// </summary>
+    internal static List<(string ServiceType, MdnsWire.ServiceInstance Instance)> AnswersFor(
+        IReadOnlyList<MdnsWire.Question> questions,
+        IReadOnlyList<(string ServiceType, MdnsWire.ServiceInstance Instance)> published)
+    {
+        var wanted = new List<(string ServiceType, MdnsWire.ServiceInstance Instance)>();
+
+        foreach (var question in questions)
+        {
+            foreach (var service in published)
+            {
+                if (!QuestionMatches(question, service.ServiceType, service.Instance))
+                {
+                    continue;
+                }
+
+                if (!wanted.Exists(w => ReferenceEquals(w.Instance, service.Instance) && w.ServiceType == service.ServiceType))
+                {
+                    wanted.Add(service);
+                }
+
+                break;
+            }
+
+            if (wanted.Count == published.Count)
+            {
+                break;
+            }
+        }
+
+        return wanted;
+    }
+
     /// <summary>
     /// Whether a question is about a service we publish: a PTR/ANY browse for the type, an
     /// SRV/TXT/ANY resolve of the instance itself, or an A/ANY lookup of the host the SRV
@@ -637,64 +713,66 @@ public sealed class MdnsAdvertiser : IDisposable
             }
             published.AddRange(ExtraServices());
 
-            foreach (var question in MdnsWire.ReadQuestions(packet.Buffer))
+            var wanted = AnswersFor(MdnsWire.ReadQuestions(packet.Buffer), published);
+            if (wanted.Count == 0)
             {
-                foreach (var (serviceType, instance) in published)
-                {
-                    // Browse (PTR for the type), direct resolve (SRV/TXT for the instance),
-                    // and host resolve (A for the machine) all deserve an answer. Only the
-                    // type browse used to get one, and a receiver that skipped the browse -
-                    // resolving iTunes_Ctrl_<id> straight from its cache's PTR - asked a
-                    // direct SRV question into silence, which on the remote reads as
-                    // "Controls Not Available".
-                    if (!QuestionMatches(question, serviceType, instance))
-                    {
-                        continue;
-                    }
-
-                    if (packet.RemoteEndPoint.Port != MdnsWire.Port)
-                    {
-                        // RFC 6762 §6.7: a query from any port but 5353 is a one-shot
-                        // "legacy" query, and the reply must go unicast to that exact
-                        // source - a multicast answer to :5353 is a packet an
-                        // ephemeral-port querier (our own ShareDiscovery included) can
-                        // never receive. Legacy replies echo the query id, keep a short
-                        // TTL, clear the cache-flush bit - and carry the A record the
-                        // QUERIER can reach: our address on its subnet, not whatever
-                        // the default route says.
-                        var reachable = BestAddressFor(packet.RemoteEndPoint.Address, _interfaces)?.ToString() ?? instance.Address;
-                        var legacy = MdnsWire.BuildResponse(instance with { Address = reachable }, serviceType, ttlSeconds: 10, id: MdnsWire.ReadId(packet.Buffer), cacheFlush: false);
-                        await SendAsync(legacy, packet.RemoteEndPoint, ct);
-                    }
-                    else
-                    {
-                        // RFC 6762 §6: a record just multicast within the last second answers
-                        // this question already - the querier heard it. Without the
-                        // suppression, a host spraying PTR questions turns this responder into
-                        // a multicast amplifier and, because the announce is awaited under the
-                        // gate, starves PacketReceived consumers (AirPlay discovery) of the
-                        // real traffic behind it.
-                        if (Environment.TickCount64 - Volatile.Read(ref _lastAnnounceTicks) < 1000)
-                        {
-                            break;
-                        }
-
-                        // A multicast query goes through the announcer rather than out this
-                        // socket directly. Announcing steers the shared socket to each
-                        // interface in turn under a gate; sending from here instead used
-                        // whichever adapter won the metric race, and carried that adapter's
-                        // address - which on a multi-homed box is an answer pointing at a
-                        // network the receiver isn't on. Off-thread so the receive loop keeps
-                        // draining while the announce walks the interfaces. The stamp is
-                        // taken here, not just inside the announce, so the remaining
-                        // questions in this packet don't each queue one behind the gate.
-                        Volatile.Write(ref _lastAnnounceTicks, Environment.TickCount64);
-                        _ = Task.Run(() => AnnounceAsync(ct), ct);
-                    }
-
-                    break;
-                }
+                continue;
             }
+
+            // RFC 6762 section 11: a query whose source is not on one of this computer's own
+            // networks is ignored. mDNS is for the local link only. A packet from anywhere else
+            // carries a source address nobody on this link vouches for, and an answer to it is
+            // an answer sent to a stranger - or to a victim the sender named.
+            if (!IsOnLink(packet.RemoteEndPoint.Address, _interfaces) && !IsOnLink(packet.RemoteEndPoint.Address, CurrentInterfaces()))
+            {
+                _log.Debug("Ignoring an mDNS query from {Source}: not on a local network", packet.RemoteEndPoint.Address);
+                continue;
+            }
+
+            if (packet.RemoteEndPoint.Port != MdnsWire.Port)
+            {
+                // RFC 6762 section 6.7: a query from any port but 5353 is a one-shot
+                // "legacy" query, and the reply must go unicast to that exact
+                // source - a multicast answer to :5353 is a packet an
+                // ephemeral-port querier (our own ShareDiscovery included) can
+                // never receive. Legacy replies echo the query id, keep a short
+                // TTL, clear the cache-flush bit - and carry the A record the
+                // QUERIER can reach: our address on its subnet, not whatever
+                // the default route says.
+                //
+                // One reply per service, however many questions the packet asked about it:
+                // AnswersFor names each service once.
+                foreach (var (serviceType, instance) in wanted)
+                {
+                    var reachable = BestAddressFor(packet.RemoteEndPoint.Address, _interfaces)?.ToString() ?? instance.Address;
+                    var legacy = MdnsWire.BuildResponse(instance with { Address = reachable }, serviceType, ttlSeconds: 10, id: MdnsWire.ReadId(packet.Buffer), cacheFlush: false);
+                    await SendAsync(legacy, packet.RemoteEndPoint, ct);
+                }
+
+                continue;
+            }
+
+            // RFC 6762 section 6: a record just multicast within the last second answers
+            // this question already - the querier heard it. Without the
+            // suppression, a host spraying PTR questions turns this responder into
+            // a multicast amplifier and, because the announce is awaited under the
+            // gate, starves PacketReceived consumers (AirPlay discovery) of the
+            // real traffic behind it.
+            if (Environment.TickCount64 - Volatile.Read(ref _lastAnnounceTicks) < 1000)
+            {
+                continue;
+            }
+
+            // A multicast query goes through the announcer rather than out this
+            // socket directly. Announcing steers the shared socket to each
+            // interface in turn under a gate; sending from here instead used
+            // whichever adapter won the metric race, and carried that adapter's
+            // address - which on a multi-homed box is an answer pointing at a
+            // network the receiver isn't on. Off-thread so the receive loop keeps
+            // draining while the announce walks the interfaces. One announce carries
+            // every published service, so one is enough for the whole packet.
+            Volatile.Write(ref _lastAnnounceTicks, Environment.TickCount64);
+            _ = Task.Run(() => AnnounceAsync(ct), ct);
         }
 
         await announce;

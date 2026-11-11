@@ -132,6 +132,106 @@ public class LibrarySharingTests
         Assert.Null(MdnsAdvertiser.BestAddressFor(IPAddress.Parse("1.2.3.4"), [(IPAddress.Parse("1.2.3.1"), IPAddress.None)]));
     }
 
+    // ── Who gets an answer ────────────────────────────────────
+
+    private static readonly List<(IPAddress Address, IPAddress Mask)> HomeInterfaces =
+    [
+        (IPAddress.Parse("192.168.1.20"), IPAddress.Parse("255.255.255.0")),
+        (IPAddress.Parse("172.17.208.1"), IPAddress.Parse("255.255.240.0")),
+    ];
+
+    [Theory]
+    [InlineData("192.168.1.172")]
+    [InlineData("192.168.1.20")]
+    [InlineData("172.17.213.7")]
+    [InlineData("127.0.0.1")]
+    [InlineData("::ffff:192.168.1.172")]
+    public void A_query_from_this_computer_or_a_neighbour_is_answered(string source)
+    {
+        Assert.True(MdnsAdvertiser.IsOnLink(IPAddress.Parse(source), HomeInterfaces));
+    }
+
+    [Theory]
+    [InlineData("8.8.8.8")]
+    [InlineData("192.168.2.172")]
+    [InlineData("10.9.9.9")]
+    [InlineData("203.0.113.50")]
+    [InlineData("::ffff:8.8.8.8")]
+    [InlineData("2001:db8::1")]
+    public void A_query_from_another_network_is_ignored(string source)
+    {
+        // RFC 6762 section 11. The source of a packet from beyond the link is whatever its
+        // sender wrote, so an answer goes to a stranger or to a victim the sender named.
+        Assert.False(MdnsAdvertiser.IsOnLink(IPAddress.Parse(source), HomeInterfaces));
+    }
+
+    [Fact]
+    public void An_interface_with_no_usable_mask_has_no_neighbours()
+    {
+        Assert.False(MdnsAdvertiser.IsOnLink(IPAddress.Parse("1.2.3.4"), [(IPAddress.Parse("1.2.3.1"), IPAddress.None)]));
+    }
+
+    [Fact]
+    public void Each_address_this_computer_really_has_is_on_its_own_link()
+    {
+        // The real interface list of the machine running the suite. An interface whose mask
+        // the system would not give has no neighbours by rule; every other address must pass.
+        var interfaces = MdnsAdvertiser.LocalInterfaceAddresses();
+
+        foreach (var (address, mask) in interfaces.Where(i => !i.Mask.Equals(IPAddress.None)))
+        {
+            Assert.True(MdnsAdvertiser.IsOnLink(address, interfaces), $"{address}/{mask}");
+        }
+    }
+
+    private static readonly MdnsWire.ServiceInstance ShareInstance = new("Fox", "den.local", 7391, ["name=Fox"], "192.168.1.20");
+    private static readonly MdnsWire.ServiceInstance RemoteInstance = new("iTunes_Ctrl_1", "den.local", 3689, [], "192.168.1.20");
+
+    private static readonly List<(string ServiceType, MdnsWire.ServiceInstance Instance)> Published =
+    [
+        (MdnsWire.ServiceType, ShareInstance),
+        ("_dacp._tcp.local", RemoteInstance),
+    ];
+
+    [Fact]
+    public void A_packet_that_repeats_one_question_gets_one_answer()
+    {
+        // One small packet can hold hundreds of questions. Answering each would make the
+        // responder send hundreds of replies to an address the sender chose.
+        var questions = Enumerable.Repeat(new MdnsWire.Question(MdnsWire.ServiceType, MdnsWire.TypePtr), 500).ToList();
+
+        var wanted = MdnsAdvertiser.AnswersFor(questions, Published);
+
+        var only = Assert.Single(wanted);
+        Assert.Same(ShareInstance, only.Instance);
+    }
+
+    [Fact]
+    public void A_packet_that_asks_about_two_services_gets_each_once_in_the_order_asked()
+    {
+        List<MdnsWire.Question> questions =
+        [
+            new("_dacp._tcp.local", MdnsWire.TypePtr),
+            new(MdnsWire.ServiceType, MdnsWire.TypePtr),
+            new("_dacp._tcp.local", MdnsWire.TypePtr),
+            new(MdnsWire.ServiceType, MdnsWire.TypeAny),
+        ];
+
+        var wanted = MdnsAdvertiser.AnswersFor(questions, Published);
+
+        Assert.Equal(2, wanted.Count);
+        Assert.Same(RemoteInstance, wanted[0].Instance);
+        Assert.Same(ShareInstance, wanted[1].Instance);
+    }
+
+    [Fact]
+    public void A_packet_that_asks_about_nothing_published_gets_no_answer()
+    {
+        List<MdnsWire.Question> questions = [new("_airplay._tcp.local", MdnsWire.TypePtr), new("_googlecast._tcp.local", MdnsWire.TypePtr)];
+
+        Assert.Empty(MdnsAdvertiser.AnswersFor(questions, Published));
+    }
+
     [Fact]
     public async Task An_advertiser_and_a_browser_find_each_other_over_real_sockets()
     {

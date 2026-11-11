@@ -1,6 +1,13 @@
 # Changelog
 
-## v0.17.50 (Current)
+## v0.17.51 (Current)
+
+### Library sharing
+
+- Discovery answers only computers on the same network, with one reply per service for each query
+- Windows: the firewall rules for discovery and sharing admit the local subnet only. Applies when the service is installed again
+
+## v0.17.50
 
 ### Podcasts
 
