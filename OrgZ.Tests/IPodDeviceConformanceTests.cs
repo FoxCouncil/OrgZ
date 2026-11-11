@@ -346,6 +346,109 @@ public class IPodDeviceConformanceTests
         Assert.True(ipod.SupportsTrackAdd, $"{generation} should take tracks");
     }
 
+    // ── two writers at once: nothing is lost ──────────────────────────────────
+    // A sync, a drag and a "Remove from iPod" start on their own. Every one reads the device's
+    // database, changes it and writes it back, so two at once used to lose one of the changes.
+
+    [Theory]
+    [InlineData("Video 5.5G", "000A2700DEADBEEF")]
+    [InlineData("4G", null)]
+    public async Task Binary_tier_keeps_every_track_when_many_writers_add_at_once(string generation, string? guid)
+    {
+        var mount = Path.Combine(Path.GetTempPath(), "orgz-conf-" + Guid.NewGuid().ToString("N"));
+        var srcDir = Path.Combine(Path.GetTempPath(), "orgz-confsrc-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(srcDir);
+        try
+        {
+            var ipod = NewBinaryIPod(mount, generation, guid);
+            var tracks = Enumerable.Range(0, 24).Select(i => LibraryTrack(srcDir, $"Track {i:00}")).ToList();
+
+            // No batch: every add is its own read, change and write of the whole database.
+            await Task.WhenAll(tracks.Select(t => Task.Run(() => ipod.AddTrackAsync(t, "ffmpeg-not-installed"))));
+
+            Assert.Equal(24, (await ipod.ReadLibraryAsync()).Tracks.Count);
+        }
+        finally
+        {
+            TryDelete(mount);
+            TryDelete(srcDir);
+        }
+    }
+
+    [Fact]
+    public async Task Binary_tier_batch_holds_a_remove_and_adds_that_arrive_from_other_callers()
+    {
+        var mount = Path.Combine(Path.GetTempPath(), "orgz-conf-" + Guid.NewGuid().ToString("N"));
+        var srcDir = Path.Combine(Path.GetTempPath(), "orgz-confsrc-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(srcDir);
+        try
+        {
+            var ipod = NewBinaryIPod(mount, "Video 5.5G", "000A2700DEADBEEF");
+            var old = await ipod.AddTrackAsync(LibraryTrack(srcDir, "Already There"), "ffmpeg-not-installed");
+
+            using (ipod.BeginBatchWrite())
+            {
+                // The sync adds; the user removes a track and another caller adds, at the same time.
+                var sync = Task.Run(async () =>
+                {
+                    for (int i = 0; i < 12; i++)
+                    {
+                        await ipod.AddTrackAsync(LibraryTrack(srcDir, $"Sync {i:00}"), "ffmpeg-not-installed");
+                    }
+                });
+                var remove = Task.Run(() => ipod.RemoveTrackAsync(old));
+                var other = Task.WhenAll(Enumerable.Range(0, 6).Select(i => Task.Run(() => ipod.AddTrackAsync(LibraryTrack(srcDir, $"Other {i:00}"), "ffmpeg-not-installed"))));
+
+                await Task.WhenAll(sync, remove, other);
+            }
+
+            var titles = (await ipod.ReadLibraryAsync()).Tracks.Select(t => t.Title).ToList();
+            Assert.Equal(18, titles.Count);
+            Assert.DoesNotContain("Already There", titles);
+        }
+        finally
+        {
+            TryDelete(mount);
+            TryDelete(srcDir);
+        }
+    }
+
+    [Theory]
+    [InlineData("Shuffle 2G")]
+    [InlineData("Shuffle 4G")]
+    public async Task Shuffle_keeps_every_track_when_reorders_and_adds_run_at_once(string generation)
+    {
+        var mount = Path.Combine(Path.GetTempPath(), "orgz-conf-" + Guid.NewGuid().ToString("N"));
+        var srcDir = Path.Combine(Path.GetTempPath(), "orgz-confsrc-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(Path.Combine(mount, "iPod_Control", "iTunes"));
+        Directory.CreateDirectory(srcDir);
+        try
+        {
+            var device = new ConnectedDevice { MountPath = mount, DeviceType = DeviceType.StockIPod, Name = "SHUF", IpodGeneration = generation };
+            var ipod = IPodDevice.For(device);
+            for (int i = 0; i < 6; i++)
+            {
+                await ipod.AddTrackAsync(LibraryTrack(srcDir, $"First {i}"), "ffmpeg-not-installed");
+            }
+            var onDevice = (await ipod.ReadLibraryAsync()).Tracks;
+
+            // Drags in the list while a sync adds: each drag is a new tier object, as in the app.
+            var drags = Enumerable.Range(0, 8).Select(i => Task.Run(() => IPodDevice.For(device).ReorderAsync(i % 2 == 0 ? onDevice.Reverse().ToList() : onDevice.ToList())));
+            var adds = Enumerable.Range(0, 6).Select(i => Task.Run(() => IPodDevice.For(device).AddTrackAsync(LibraryTrack(srcDir, $"Second {i}"), "ffmpeg-not-installed")));
+
+            await Task.WhenAll(drags.Concat<Task>(adds));
+
+            var titles = (await ipod.ReadLibraryAsync()).Tracks.Select(t => t.Title).ToList();
+            Assert.Equal(12, titles.Count);
+            Assert.Equal(12, titles.Distinct().Count());
+        }
+        finally
+        {
+            TryDelete(mount);
+            TryDelete(srcDir);
+        }
+    }
+
     private static IPodDevice NewBinaryIPod(string mount, string generation, string? fireWireGuid)
     {
         var iTunesDir = Path.Combine(mount, "iPod_Control", "iTunes");

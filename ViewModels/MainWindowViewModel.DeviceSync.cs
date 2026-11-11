@@ -1562,16 +1562,11 @@ internal partial class MainWindowViewModel
         {
             if (dev.DeviceType == DeviceType.StockIPod)
             {
-                await Task.Run(() =>
+                await DeviceWriteGate.RunAsync(dev.MountPath, () =>
                 {
                     IPodRename.WriteName(dev.MountPath, label);
-                    var dbPath = IPodPaths.ITunesDb(dev.MountPath);
-                    if (File.Exists(dbPath) && new FileInfo(dbPath).Length > 0)
-                    {
-                        var doc = ITunesDbChunkTree.Parse(File.ReadAllBytes(dbPath));
-                        ITunesDbWriter.RenameMasterPlaylists(doc, label);
-                        IPodTrackImporter.CommitDb(doc, dbPath, dev.MountPath, dev.IpodGeneration, dev.FireWireGuid);
-                    }
+                    IPodTrackImporter.RenameMasterPlaylist(dev.MountPath, dev.IpodGeneration, dev.FireWireGuid, label);
+                    return Task.CompletedTask;
                 });
             }
 

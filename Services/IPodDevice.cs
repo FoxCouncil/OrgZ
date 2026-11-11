@@ -46,14 +46,20 @@ public abstract class IPodDevice
 
     // ── operations (default = explicit gap) ──────────────────────────────────
     /// <summary>Pushes downloaded podcast episodes; returns how many were written.</summary>
-    public virtual Task<int> AddPodcastsAsync(IReadOnlyList<PodcastPush> episodes, string ffmpegPath, Action<int, int>? onProgress = null, CancellationToken ct = default)
+    public Task<int> AddPodcastsAsync(IReadOnlyList<PodcastPush> episodes, string ffmpegPath, Action<int, int>? onProgress = null, CancellationToken ct = default)
+        => DeviceWriteGate.RunAsync(MountPath, () => AddPodcastsCoreAsync(episodes, ffmpegPath, onProgress, ct), ct);
+
+    protected virtual Task<int> AddPodcastsCoreAsync(IReadOnlyList<PodcastPush> episodes, string ffmpegPath, Action<int, int>? onProgress, CancellationToken ct)
         => throw new NotImplementedException($"AddPodcasts is not implemented for {GetType().Name} ({Generation ?? "?"}).");
 
     /// <summary>
     /// Erases the device's library - every track + playlist - leaving it empty and ready to load
     /// (e.g. a second-hand iPod you want for yourself). Returns the number of audio files removed.
     /// </summary>
-    public virtual Task<int> EraseAsync(CancellationToken ct = default)
+    public Task<int> EraseAsync(CancellationToken ct = default)
+        => DeviceWriteGate.RunAsync(MountPath, () => EraseCoreAsync(ct), ct);
+
+    protected virtual Task<int> EraseCoreAsync(CancellationToken ct)
         => throw new NotImplementedException($"Erase is not implemented for {GetType().Name} ({Generation ?? "?"}).");
 
     /// <summary>True when the device has one flat, user-orderable play order (the Shuffle's iTunesSD
@@ -84,7 +90,10 @@ public abstract class IPodDevice
     /// <summary>Persists a new flat play order. <paramref name="orderedTracks"/> are the device's own
     /// items (from <see cref="ReadLibraryAsync"/>) in the desired order; tracks on the device that the
     /// caller doesn't mention keep their old relative order after the mentioned ones.</summary>
-    public virtual Task ReorderAsync(IReadOnlyList<MediaItem> orderedTracks, CancellationToken ct = default)
+    public Task ReorderAsync(IReadOnlyList<MediaItem> orderedTracks, CancellationToken ct = default)
+        => DeviceWriteGate.RunAsync(MountPath, () => ReorderCoreAsync(orderedTracks, ct), ct);
+
+    protected virtual Task ReorderCoreAsync(IReadOnlyList<MediaItem> orderedTracks, CancellationToken ct)
         => throw new NotImplementedException($"Reorder is not implemented for {GetType().Name} ({Generation ?? "?"}).");
 
     /// <summary>
@@ -92,7 +101,10 @@ public abstract class IPodDevice
     /// database rows and its audio file, so a re-scan no longer shows it. Each tier locates the item
     /// its own way (SQLite pid, iTunesDB track id, or just the file path). Throws if it can't be found.
     /// </summary>
-    public virtual Task RemoveTrackAsync(MediaItem item, CancellationToken ct = default)
+    public Task RemoveTrackAsync(MediaItem item, CancellationToken ct = default)
+        => DeviceWriteGate.RunAsync(MountPath, () => RemoveTrackCoreAsync(item, ct), ct);
+
+    protected virtual Task RemoveTrackCoreAsync(MediaItem item, CancellationToken ct)
         => throw new NotImplementedException($"Remove is not implemented for {GetType().Name} ({Generation ?? "?"}).");
 
     /// <summary>
@@ -102,7 +114,10 @@ public abstract class IPodDevice
     /// <paramref name="onProgress"/>, when set, receives ("transcode"|"copy", 0..1) - each phase runs
     /// its own 0..1 so progress UI can show a true bar per stage.
     /// </summary>
-    public virtual Task<MediaItem> AddTrackAsync(MediaItem libraryTrack, string ffmpegPath, Action<string, double>? onProgress = null, CancellationToken ct = default, string? preparedFile = null)
+    public Task<MediaItem> AddTrackAsync(MediaItem libraryTrack, string ffmpegPath, Action<string, double>? onProgress = null, CancellationToken ct = default, string? preparedFile = null)
+        => DeviceWriteGate.RunAsync(MountPath, () => AddTrackCoreAsync(libraryTrack, ffmpegPath, onProgress, ct, preparedFile), ct);
+
+    protected virtual Task<MediaItem> AddTrackCoreAsync(MediaItem libraryTrack, string ffmpegPath, Action<string, double>? onProgress, CancellationToken ct, string? preparedFile)
         => throw new NotImplementedException($"AddTrack is not implemented for {GetType().Name} ({Generation ?? "?"}).");
 
     /// <summary>
@@ -121,7 +136,10 @@ public abstract class IPodDevice
     /// Each tier reads the id it needs off the <see cref="MediaItem"/> (SQLite pid via <c>Dbid</c>, iTunesDB
     /// id via <c>Id</c>, or the file path for Rockbox), so the caller never juggles per-tier id types.
     /// </summary>
-    public virtual Task CreatePlaylistAsync(string name, IReadOnlyList<MediaItem> deviceTracks, CancellationToken ct = default)
+    public Task CreatePlaylistAsync(string name, IReadOnlyList<MediaItem> deviceTracks, CancellationToken ct = default)
+        => DeviceWriteGate.RunAsync(MountPath, () => CreatePlaylistCoreAsync(name, deviceTracks, ct), ct);
+
+    protected virtual Task CreatePlaylistCoreAsync(string name, IReadOnlyList<MediaItem> deviceTracks, CancellationToken ct)
         => throw new NotImplementedException($"CreatePlaylist is not implemented for {GetType().Name} ({Generation ?? "?"}).");
 
     /// <summary>
@@ -129,7 +147,10 @@ public abstract class IPodDevice
     /// and idempotent: the base is a no-op, so a tier that can't (or needn't) prune simply skips
     /// rather than throwing.
     /// </summary>
-    public virtual Task RemovePlaylistAsync(string name, CancellationToken ct = default) => Task.CompletedTask;
+    public Task RemovePlaylistAsync(string name, CancellationToken ct = default)
+        => DeviceWriteGate.RunAsync(MountPath, () => RemovePlaylistCoreAsync(name, ct), ct);
+
+    protected virtual Task RemovePlaylistCoreAsync(string name, CancellationToken ct) => Task.CompletedTask;
 
     /// <summary>
     /// Reads the device's whole library - tracks (any media kind) + playlists - from its authoritative
@@ -144,21 +165,30 @@ public abstract class IPodDevice
     /// heals on its next sync instead of needing an erase. Returns how many rows changed; the base
     /// tier has nothing to repair.
     /// </summary>
-    public virtual Task<int> RepairLibraryAsync(CancellationToken ct = default) => Task.FromResult(0);
+    public Task<int> RepairLibraryAsync(CancellationToken ct = default)
+        => DeviceWriteGate.RunAsync(MountPath, () => RepairLibraryCoreAsync(ct), ct);
+
+    protected virtual Task<int> RepairLibraryCoreAsync(CancellationToken ct) => Task.FromResult(0);
 
     /// <summary>
     /// Puts cover art back on tracks that claim some but have none stored (what a thumbnail file at
     /// the FAT32 ceiling left behind). <paramref name="findSourceFile"/> maps a device track to the
     /// library file its picture comes from. Returns how many were restored; the base tier restores none.
     /// </summary>
-    public virtual Task<int> RestoreArtworkAsync(string ffmpegPath, Func<IPodTrackImporter.MissingArtworkTrack, string?> findSourceFile, CancellationToken ct = default)
+    public Task<int> RestoreArtworkAsync(string ffmpegPath, Func<IPodTrackImporter.MissingArtworkTrack, string?> findSourceFile, CancellationToken ct = default)
+        => DeviceWriteGate.RunAsync(MountPath, () => RestoreArtworkCoreAsync(ffmpegPath, findSourceFile, ct), ct);
+
+    protected virtual Task<int> RestoreArtworkCoreAsync(string ffmpegPath, Func<IPodTrackImporter.MissingArtworkTrack, string?> findSourceFile, CancellationToken ct)
         => Task.FromResult(0);
 
     /// <summary>
     /// Rewrites the device's cover art so each picture is stored once (older builds stored one copy
     /// per track). Returns the bytes freed; the base tier has nothing to compact.
     /// </summary>
-    public virtual Task<long> CompactArtworkAsync(Action<string, double>? onProgress = null, CancellationToken ct = default)
+    public Task<long> CompactArtworkAsync(Action<string, double>? onProgress = null, CancellationToken ct = default)
+        => DeviceWriteGate.RunAsync(MountPath, () => CompactArtworkCoreAsync(onProgress, ct), ct);
+
+    protected virtual Task<long> CompactArtworkCoreAsync(Action<string, double>? onProgress, CancellationToken ct)
         => Task.FromResult(0L);
 
     /// <summary>
@@ -167,7 +197,31 @@ public abstract class IPodDevice
     /// an M-track sync rebuilds once instead of M times. Null when the tier has nothing to defer.
     /// Always dispose: disposal performs the deferred work, even after a partial failure.
     /// </summary>
-    public virtual IDisposable? BeginBatchWrite() => null;
+    public IDisposable? BeginBatchWrite()
+    {
+        var scope = BeginBatchWriteCore();
+        return scope is null ? null : new GatedBatchScope(MountPath, scope);
+    }
+
+    protected virtual IDisposable? BeginBatchWriteCore() => null;
+
+    /// <summary>
+    /// The commit of a batch is a device write like any other: it waits for a write that is
+    /// running (a "Remove from iPod" made during the sync) and no write starts while it runs.
+    /// Opening the scope writes nothing, so only the close takes the gate.
+    /// </summary>
+    private sealed class GatedBatchScope(string mountPath, IDisposable inner) : IDisposable
+    {
+        private int _disposed;
+
+        public void Dispose()
+        {
+            if (Interlocked.Exchange(ref _disposed, 1) == 0)
+            {
+                DeviceWriteGate.Run(mountPath, inner.Dispose);
+            }
+        }
+    }
 
     // ── factory ──────────────────────────────────────────────────────────────
     /// <summary>Resolves the right device tier for a connected device (its model + checksum).</summary>
@@ -340,10 +394,10 @@ public sealed class Nano5gIPod : IPodDevice
         => !string.IsNullOrEmpty(libraryTrack.FilePath)
            && Path.GetExtension(libraryTrack.FilePath).ToLowerInvariant() is not (".mp3" or ".m4a" or ".m4b" or ".aac");
 
-    public override Task<int> AddPodcastsAsync(IReadOnlyList<PodcastPush> episodes, string ffmpegPath, Action<int, int>? onProgress = null, CancellationToken ct = default)
+    protected override Task<int> AddPodcastsCoreAsync(IReadOnlyList<PodcastPush> episodes, string ffmpegPath, Action<int, int>? onProgress = null, CancellationToken ct = default)
         => Task.Run(() => IPodTrackImporter.AddPodcastEpisodesNano5gAsync(MountPath, ToEpisodes(episodes), ffmpegPath, Device.FireWireGuid, onProgress, ct), ct);
 
-    public override Task<int> EraseAsync(CancellationToken ct = default)
+    protected override Task<int> EraseCoreAsync(CancellationToken ct = default)
         => Task.Run(() =>
         {
             // Delete the audio + artwork caches, then empty the SQLite library and re-sign the cbk.
@@ -353,7 +407,7 @@ public sealed class Nano5gIPod : IPodDevice
             return removed;
         }, ct);
 
-    public override Task RemoveTrackAsync(MediaItem item, CancellationToken ct = default)
+    protected override Task RemoveTrackCoreAsync(MediaItem item, CancellationToken ct = default)
         => Task.Run(() =>
         {
             var itlp = IPodPaths.Itlp(MountPath);
@@ -368,7 +422,7 @@ public sealed class Nano5gIPod : IPodDevice
             new Nano5gLibraryWriter(itlp, Device.FireWireGuid).RemoveTrack(pid, musicRoot);
         }, ct);
 
-    public override Task<MediaItem> AddTrackAsync(MediaItem libraryTrack, string ffmpegPath, Action<string, double>? onProgress = null, CancellationToken ct = default, string? preparedFile = null)
+    protected override Task<MediaItem> AddTrackCoreAsync(MediaItem libraryTrack, string ffmpegPath, Action<string, double>? onProgress = null, CancellationToken ct = default, string? preparedFile = null)
         => Task.Run(async () =>
         {
             var r = await IPodTrackImporter.ImportAsync(MountPath, libraryTrack.FilePath!, ffmpegPath, Generation, Device.FireWireGuid, onProgress, preparedFile, ct, ConvertToAacKbps);
@@ -378,7 +432,7 @@ public sealed class Nano5gIPod : IPodDevice
     public override Task<string?> PrepareTrackAsync(MediaItem libraryTrack, string ffmpegPath, CancellationToken ct = default)
         => IPodTrackImporter.PrepareCompatibleFileAsync(libraryTrack.FilePath!, ffmpegPath, Generation, ct, ConvertToAacKbps);
 
-    public override Task CreatePlaylistAsync(string name, IReadOnlyList<MediaItem> deviceTracks, CancellationToken ct = default)
+    protected override Task CreatePlaylistCoreAsync(string name, IReadOnlyList<MediaItem> deviceTracks, CancellationToken ct = default)
         => Task.Run(() =>
         {
             var itlp = IPodPaths.Itlp(MountPath);
@@ -401,7 +455,7 @@ public sealed class Nano5gIPod : IPodDevice
             }
         }, ct);
 
-    public override Task RemovePlaylistAsync(string name, CancellationToken ct = default)
+    protected override Task RemovePlaylistCoreAsync(string name, CancellationToken ct = default)
         => Task.Run(() =>
         {
             // Was the one silent gap on this tier: the base no-op let mirror-sync "remove" a
@@ -420,7 +474,7 @@ public sealed class Nano5gIPod : IPodDevice
             return new DeviceLibrary(items, playlists);
         }, ct);
 
-    public override IDisposable? BeginBatchWrite()
+    protected override IDisposable? BeginBatchWriteCore()
         => new Nano5gLibraryWriter(IPodPaths.Itlp(MountPath), Device.FireWireGuid).BeginCdbBatch();
 }
 
@@ -441,19 +495,19 @@ public sealed class BinaryIPod : IPodDevice
     /// sync used to re-read, re-serialize, re-hash58, and re-verify the entire database
     /// M times. Same contract the Nano 5G tier's CDB batch has carried since it shipped.
     /// </summary>
-    public override IDisposable? BeginBatchWrite()
+    protected override IDisposable? BeginBatchWriteCore()
         => IPodTrackImporter.BeginBinaryBatch(MountPath, Generation, Device.FireWireGuid);
 
-    public override Task<int> RepairLibraryAsync(CancellationToken ct = default)
+    protected override Task<int> RepairLibraryCoreAsync(CancellationToken ct = default)
         => Task.Run(() => IPodTrackImporter.RepairMissingMediaTypes(MountPath, Generation, Device.FireWireGuid), ct);
 
-    public override async Task<int> RestoreArtworkAsync(string ffmpegPath, Func<IPodTrackImporter.MissingArtworkTrack, string?> findSourceFile, CancellationToken ct = default)
+    protected override async Task<int> RestoreArtworkCoreAsync(string ffmpegPath, Func<IPodTrackImporter.MissingArtworkTrack, string?> findSourceFile, CancellationToken ct = default)
     {
         var (filled, _, _) = await IPodTrackImporter.BackfillArtworkAsync(MountPath, Generation, Device.FireWireGuid, ffmpegPath, findSourceFile, null, ct);
         return filled;
     }
 
-    public override async Task<long> CompactArtworkAsync(Action<string, double>? onProgress = null, CancellationToken ct = default)
+    protected override async Task<long> CompactArtworkCoreAsync(Action<string, double>? onProgress = null, CancellationToken ct = default)
         => (await IPodArtworkCompactor.CompactAsync(MountPath, onProgress, ct)).BytesSaved;
 
     /// <summary>Mirrors <see cref="IPodTrackImporter.ImportAsync"/>'s decision: non-native formats
@@ -474,10 +528,10 @@ public sealed class BinaryIPod : IPodDevice
             && IPodTrackImporter.IsAlacFile(libraryTrack.FilePath);
     }
 
-    public override Task<int> AddPodcastsAsync(IReadOnlyList<PodcastPush> episodes, string ffmpegPath, Action<int, int>? onProgress = null, CancellationToken ct = default)
+    protected override Task<int> AddPodcastsCoreAsync(IReadOnlyList<PodcastPush> episodes, string ffmpegPath, Action<int, int>? onProgress = null, CancellationToken ct = default)
         => Task.Run(() => IPodTrackImporter.AddPodcastEpisodesAsync(MountPath, Device.IpodGeneration, Device.FireWireGuid, ToEpisodes(episodes), ffmpegPath, onProgress, ct), ct);
 
-    public override Task RemoveTrackAsync(MediaItem item, CancellationToken ct = default)
+    protected override Task RemoveTrackCoreAsync(MediaItem item, CancellationToken ct = default)
         => Task.Run(() =>
         {
             if (!TryParseDeviceItemId(item.Id, out var trackId))
@@ -533,7 +587,7 @@ public sealed class BinaryIPod : IPodDevice
             }
         }, ct);
 
-    public override Task<int> EraseAsync(CancellationToken ct = default)
+    protected override Task<int> EraseCoreAsync(CancellationToken ct = default)
         => Task.Run(() =>
         {
             // Delete the audio + artwork caches, then clear the iTunesDB's track + playlist lists and
@@ -552,7 +606,7 @@ public sealed class BinaryIPod : IPodDevice
             return removed;
         }, ct);
 
-    public override Task<MediaItem> AddTrackAsync(MediaItem libraryTrack, string ffmpegPath, Action<string, double>? onProgress = null, CancellationToken ct = default, string? preparedFile = null)
+    protected override Task<MediaItem> AddTrackCoreAsync(MediaItem libraryTrack, string ffmpegPath, Action<string, double>? onProgress = null, CancellationToken ct = default, string? preparedFile = null)
         => Task.Run(async () =>
         {
             var r = await IPodTrackImporter.ImportAsync(MountPath, libraryTrack.FilePath!, ffmpegPath, Generation, Device.FireWireGuid, onProgress, preparedFile, ct, ConvertToAacKbps);
@@ -562,7 +616,7 @@ public sealed class BinaryIPod : IPodDevice
     public override Task<string?> PrepareTrackAsync(MediaItem libraryTrack, string ffmpegPath, CancellationToken ct = default)
         => IPodTrackImporter.PrepareCompatibleFileAsync(libraryTrack.FilePath!, ffmpegPath, Generation, ct, ConvertToAacKbps);
 
-    public override Task CreatePlaylistAsync(string name, IReadOnlyList<MediaItem> deviceTracks, CancellationToken ct = default)
+    protected override Task CreatePlaylistCoreAsync(string name, IReadOnlyList<MediaItem> deviceTracks, CancellationToken ct = default)
         => Task.Run(() =>
         {
             // Binary iTunesDB playlists reference the 32-bit MHIT id, which rides in the device item Id
@@ -581,7 +635,7 @@ public sealed class BinaryIPod : IPodDevice
             }
         }, ct);
 
-    public override Task RemovePlaylistAsync(string name, CancellationToken ct = default)
+    protected override Task RemovePlaylistCoreAsync(string name, CancellationToken ct = default)
         => Task.Run(() =>
         {
             var dbPath = IPodPaths.ITunesDb(MountPath);
@@ -646,7 +700,7 @@ public sealed class RockboxIPod : IPodDevice
     public override bool SupportsAudiobooks => true;       // plain files - .m4b by container, tagged MP3s by genre, both re-detected on read
     public override bool SupportsTrackAdd => true;         // filesystem copy - always available
 
-    public override Task<int> AddPodcastsAsync(IReadOnlyList<PodcastPush> episodes, string ffmpegPath, Action<int, int>? onProgress = null, CancellationToken ct = default)
+    protected override Task<int> AddPodcastsCoreAsync(IReadOnlyList<PodcastPush> episodes, string ffmpegPath, Action<int, int>? onProgress = null, CancellationToken ct = default)
         => Task.Run(async () =>
     {
         // Rockbox plays straight off the filesystem: drop each episode under /Podcasts/<show>/ and
@@ -678,7 +732,7 @@ public sealed class RockboxIPod : IPodDevice
         return added;
     }, ct);
 
-    public override Task RemoveTrackAsync(MediaItem item, CancellationToken ct = default)
+    protected override Task RemoveTrackCoreAsync(MediaItem item, CancellationToken ct = default)
         => Task.Run(() =>
         {
             if (string.IsNullOrEmpty(item.FilePath) || !File.Exists(item.FilePath))
@@ -708,7 +762,7 @@ public sealed class RockboxIPod : IPodDevice
             File.Delete(item.FilePath);
         }, ct);
 
-    public override Task<MediaItem> AddTrackAsync(MediaItem libraryTrack, string ffmpegPath, Action<string, double>? onProgress = null, CancellationToken ct = default, string? preparedFile = null)
+    protected override Task<MediaItem> AddTrackCoreAsync(MediaItem libraryTrack, string ffmpegPath, Action<string, double>? onProgress = null, CancellationToken ct = default, string? preparedFile = null)
         => Task.Run(async () =>
         {
             // Rockbox plays straight off disk: copy into /Music/{Artist}/{Album}/ (no transcode) and hand
@@ -747,7 +801,7 @@ public sealed class RockboxIPod : IPodDevice
             };
         }, ct);
 
-    public override Task CreatePlaylistAsync(string name, IReadOnlyList<MediaItem> deviceTracks, CancellationToken ct = default)
+    protected override Task CreatePlaylistCoreAsync(string name, IReadOnlyList<MediaItem> deviceTracks, CancellationToken ct = default)
         => Task.Run(async () =>
         {
             // A Rockbox playlist is an M3U of root-absolute device paths ("/Music/Artist/Album/x.mp3")
@@ -770,7 +824,7 @@ public sealed class RockboxIPod : IPodDevice
             await File.WriteAllTextAsync(target, sb.ToString(), ct);
         }, ct);
 
-    public override Task RemovePlaylistAsync(string name, CancellationToken ct = default)
+    protected override Task RemovePlaylistCoreAsync(string name, CancellationToken ct = default)
         => Task.Run(() =>
         {
             var target = Path.Combine(MountPath, "Playlists", Helpers.SafeName.ReplaceOnly(name) + ".m3u8");
@@ -783,7 +837,7 @@ public sealed class RockboxIPod : IPodDevice
     public override Task<DeviceLibrary> ReadLibraryAsync(Action<IReadOnlyList<MediaItem>>? onBatch = null, Action<string>? onProgress = null, CancellationToken ct = default)
         => Task.Run(() => FilesystemLibraryScanner.Scan(Device, onBatch, onProgress, ct), ct);
 
-    public override Task<int> EraseAsync(CancellationToken ct = default)
+    protected override Task<int> EraseCoreAsync(CancellationToken ct = default)
         => Task.Run(() =>
         {
             // Wipe the OrgZ-managed content roots - music, podcasts, playlists - and nothing else.
@@ -830,7 +884,7 @@ public sealed class ShuffleIPod : IPodDevice
     public override bool WillTranscode(MediaItem libraryTrack)
         => !string.IsNullOrEmpty(libraryTrack.FilePath) && !PlaysNatively(libraryTrack.FilePath);
 
-    public override Task ReorderAsync(IReadOnlyList<MediaItem> orderedTracks, CancellationToken ct = default)
+    protected override Task ReorderCoreAsync(IReadOnlyList<MediaItem> orderedTracks, CancellationToken ct = default)
         => Task.Run(() =>
         {
             // Reorder the EXISTING iTunesSD entries so each keeps its own volume/start/stop/flags -
@@ -999,7 +1053,7 @@ public sealed class ShuffleIPod : IPodDevice
         return dest;
     }
 
-    public override Task<MediaItem> AddTrackAsync(MediaItem libraryTrack, string ffmpegPath, Action<string, double>? onProgress = null, CancellationToken ct = default, string? preparedFile = null)
+    protected override Task<MediaItem> AddTrackCoreAsync(MediaItem libraryTrack, string ffmpegPath, Action<string, double>? onProgress = null, CancellationToken ct = default, string? preparedFile = null)
         => Task.Run(async () =>
         {
             // Stage into Music/F00 (copy or transcode - the firmware only plays MP3/AAC/ALAC/WAV), then
@@ -1096,7 +1150,7 @@ public sealed class ShuffleIPod : IPodDevice
             return new DeviceLibrary(items, []);
         }, ct);
 
-    public override Task RemoveTrackAsync(MediaItem item, CancellationToken ct = default)
+    protected override Task RemoveTrackCoreAsync(MediaItem item, CancellationToken ct = default)
         => Task.Run(() =>
         {
             if (string.IsNullOrEmpty(item.FilePath))
@@ -1111,7 +1165,7 @@ public sealed class ShuffleIPod : IPodDevice
             Helpers.DevicePath.DeleteIfUnder(MountPath, item.FilePath);
         }, ct);
 
-    public override Task<int> EraseAsync(CancellationToken ct = default)
+    protected override Task<int> EraseCoreAsync(CancellationToken ct = default)
         => Task.Run(() =>
         {
             int removed = DeleteFilesUnder(IPodPaths.Music(MountPath));

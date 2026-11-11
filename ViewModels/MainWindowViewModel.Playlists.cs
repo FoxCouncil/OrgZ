@@ -1693,7 +1693,8 @@ internal partial class MainWindowViewModel
 
         try
         {
-            await Task.Run(() =>
+            // A rename writes the device database: it takes its turn with a sync that is running.
+            await DeviceWriteGate.RunAsync(dev.MountPath, () =>
             {
                 if (dev.DeviceType == DeviceType.StockIPod)
                 {
@@ -1701,15 +1702,10 @@ internal partial class MainWindowViewModel
 
                     // iTunes shows the iTunesDB master playlist's name as the DEVICE name (that's
                     // why a renamed iPod kept its old identity there) - rename it in step.
-                    var dbPath = IPodPaths.ITunesDb(dev.MountPath);
-                    if (File.Exists(dbPath) && new FileInfo(dbPath).Length > 0)
-                    {
-                        var doc = ITunesDbChunkTree.Parse(File.ReadAllBytes(dbPath));
-                        ITunesDbWriter.RenameMasterPlaylists(doc, name);
-                        IPodTrackImporter.CommitDb(doc, dbPath, dev.MountPath, dev.IpodGeneration, dev.FireWireGuid);
-                    }
+                    IPodTrackImporter.RenameMasterPlaylist(dev.MountPath, dev.IpodGeneration, dev.FireWireGuid, name);
                 }
                 IPodRename.TrySetVolumeLabel(dev.MountPath, name);
+                return Task.CompletedTask;
             });
             _log.Information("Renamed device {Mount} to {Name}", dev.MountPath, name);
             UpdateMainStatus($"Renamed to “{name}”.");
@@ -2430,6 +2426,9 @@ internal partial class MainWindowViewModel
         }
     }
 
+    /// <summary>The newest play order per device that is not written yet.</summary>
+    private readonly Helpers.LatestOnlyQueue<IReadOnlyList<MediaItem>> _pendingDeviceOrders = new();
+
     /// <summary>
     /// Moves one track within the device's flat play order and persists the new order to the device.
     /// Item-based on purpose: the device view shows _allItems insertion order (the scan order = the
@@ -2481,12 +2480,28 @@ internal partial class MainWindowViewModel
         RestoreScrollAnchor?.Invoke(scrollAnchor);
 
         var ordered = _allItems.Where(i => i.Source == source && i.Kind == MediaKind.Music).ToList();
+
+        // Each drag used to start its own write of the device's order, at once. Now the newest
+        // order waits here: a write that is already waiting for the device takes it, so a burst
+        // of drags (or drags made during a sync) becomes one write of the last order.
+        if (!_pendingDeviceOrders.Offer(dev.MountPath, ordered))
+        {
+            return;
+        }
+
         _ = Task.Run(async () =>
         {
             try
             {
-                await IPodDevice.For(dev).ReorderAsync(ordered);
-                _log.Information("Reordered play order on {Device}: {Count} tracks", dev.MountPath, ordered.Count);
+                await DeviceWriteGate.RunAsync(dev.MountPath, async () =>
+                {
+                    // Taken inside the gate, so every drag made while this waited is in it.
+                    if (_pendingDeviceOrders.TryTake(dev.MountPath, out var latest))
+                    {
+                        await IPodDevice.For(dev).ReorderAsync(latest);
+                        _log.Information("Reordered play order on {Device}: {Count} tracks", dev.MountPath, latest.Count);
+                    }
+                });
             }
             catch (Exception ex)
             {

@@ -389,6 +389,30 @@ public static class IPodTrackImporter
         }
     }
 
+    /// <summary>
+    /// Renames the iTunesDB master playlist, which iTunes shows as the device name. Call inside
+    /// <see cref="DeviceWriteGate"/>. When a batch is open the change goes into the batch's
+    /// database: a write straight to the file would be overwritten by the batch's commit.
+    /// </summary>
+    internal static void RenameMasterPlaylist(string mountPath, string? generation, string? fireWireGuid, string name)
+    {
+        var batch = ActiveBatch(mountPath);
+        if (batch is not null)
+        {
+            ITunesDbWriter.RenameMasterPlaylists(batch.Doc, name);
+            batch.MarkDbDirty();
+            return;
+        }
+
+        var dbPath = IPodPaths.ITunesDb(mountPath);
+        if (File.Exists(dbPath) && new FileInfo(dbPath).Length > 0)
+        {
+            var doc = ITunesDbChunkTree.Parse(File.ReadAllBytes(dbPath));
+            ITunesDbWriter.RenameMasterPlaylists(doc, name);
+            CommitDb(doc, dbPath, mountPath, generation, fireWireGuid);
+        }
+    }
+
     // ── Binary-tier batch scope ──────────────────────────────
     // One parsed iTunesDB (and one ArtworkDB rebuild) for a whole sync, committed on
     // dispose. The per-track shape re-read, re-serialized, re-hashed and re-verified the

@@ -102,6 +102,12 @@ public static class IPodSetup
             return false;
         }
 
+        // Setup writes the device's database. It takes its turn with every other device write.
+        return DeviceWriteGate.Run(device.MountPath, () => PrepareStockIPod(device));
+    }
+
+    private static bool PrepareStockIPod(ConnectedDevice device)
+    {
         if (IsSetUp(device.MountPath))
         {
             return CompleteIfUnfinished(device);

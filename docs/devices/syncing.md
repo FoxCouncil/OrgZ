@@ -66,6 +66,12 @@ A long sync saves its progress about once a minute. If OrgZ closes, crashes or l
 device partway through, the tracks copied before the last save are on the device and in
 its library; sync again and it picks up from there.
 
+## Changing the device during a sync
+
+You can remove a track, rename the device or drag rows on a Shuffle while a sync runs. Each
+change waits for the write in progress and is written after it. Several drags in a row are
+written once, as the last order.
+
 ## Syncing a playlist to a device
 
 Right-click one of your library playlists and choose **Sync**, then the device.

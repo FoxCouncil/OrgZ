@@ -1,6 +1,13 @@
 # Changelog
 
-## v0.17.42 (Current)
+## v0.17.43 (Current)
+
+### Devices
+
+- Fixed a lost change or a damaged device database when two things wrote to a device at once (a remove, a rename or a drag during a sync)
+- Drags in a Shuffle's list made in quick succession are written once
+
+## v0.17.42
 
 ### Library
 
