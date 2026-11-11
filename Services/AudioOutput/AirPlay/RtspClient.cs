@@ -126,9 +126,12 @@ internal sealed class RtspClient : IDisposable
         var cSeq = ++_cSeq;
         var request = BuildRequest(cSeq, method, uri, DefaultHeaders, headers, contentType, body, SessionId);
 
-        // Set ORGZ_RTSP_DUMP to capture exactly what goes on the wire. The app and the live
-        // test run identical code against the same receiver with different outcomes, and
-        // diffing the actual bytes beats reasoning about why.
+#if DEBUG
+        // Developer builds only: set ORGZ_RTSP_DUMP to capture exactly what goes on the wire.
+        // The app and the live test run identical code against the same receiver with
+        // different outcomes, and diffing the actual bytes beats reasoning about why. A
+        // released build has none of this: the bodies include pairing and playback data, and
+        // a variable in someone's environment must not be enough to write them to disk.
         if (Environment.GetEnvironmentVariable("ORGZ_RTSP_DUMP") is { Length: > 0 } dumpPath)
         {
             var headLength = request.Length - (body?.Length ?? 0);
@@ -138,6 +141,7 @@ internal sealed class RtspClient : IDisposable
             var bodyHex = body is { Length: > 0 and <= 2048 } ? Convert.ToHexString(body) : $"<{body?.Length ?? 0} bytes>";
             File.AppendAllText(dumpPath, Encoding.ASCII.GetString(request, 0, headLength) + $"<<<body {body?.Length ?? 0} bytes: {bodyHex}>>>\n\n");
         }
+#endif
 
         // Synchronous on purpose - see HapCryptoStream.Read. The handshake runs on a
         // dedicated thread so a saturated thread pool can't stall it for ten seconds and

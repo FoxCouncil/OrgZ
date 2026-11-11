@@ -31,13 +31,18 @@ internal sealed class HapCryptoStream : Stream
     /// <summary>
     /// Records what actually crosses the socket, encrypted. This is the packet capture -
     /// we own both ends, so there is no need for an external sniffer.
+    ///
+    /// The capture to a file exists in developer builds only. A released build does not read
+    /// the variable and has no code that writes AirPlay traffic to disk.
     /// </summary>
     private static void Trace(string what)
     {
+#if DEBUG
         if (Environment.GetEnvironmentVariable("ORGZ_RTSP_DUMP") is { Length: > 0 } path)
         {
             File.AppendAllText(path + ".wire", what + "\n");
         }
+#endif
         _log.Debug("HAP wire: {What}", what);
     }
 

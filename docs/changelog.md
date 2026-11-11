@@ -1,6 +1,12 @@
 # Changelog
 
-## v0.17.53 (Current)
+## v0.17.54 (Current)
+
+### AirPlay
+
+- Removed the developer capture that could write AirPlay traffic to a file from released builds
+
+## v0.17.53
 
 ### Devices
 
