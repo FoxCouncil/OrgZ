@@ -1,6 +1,13 @@
 # Changelog
 
-## v0.17.46 (Current)
+## v0.17.47 (Current)
+
+### Background service
+
+- macOS, Linux: the service reads and writes only files that belong to the account it was installed for. Before, it used any file that account named
+- macOS, Linux: a service with no recorded account refuses disc, sync and sharing jobs until it is installed again from Settings
+
+## v0.17.46
 
 ### Devices
 

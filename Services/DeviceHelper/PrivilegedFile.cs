@@ -32,16 +32,95 @@ internal static class PrivilegedFile
     /// </summary>
     internal static FileStream CreateForWrite(string path)
     {
-        var owner = OperatingSystem.IsWindows() ? Environment.GetEnvironmentVariable("ORGZ_HELPER_OWNER_SID") : null;
-
-        if (!OperatingSystem.IsWindows() || string.IsNullOrWhiteSpace(owner))
+        if (!OperatingSystem.IsWindows())
         {
-            // No privilege boundary to guard: an in-process host running as the user, or unix,
-            // where the daemon serves one kernel-verified account.
+            if (PrivilegedPaths.UnixOwnerUid() is uint uid)
+            {
+                return OpenExistingForWrite(path, uid, UnixFileOwner.Of);
+            }
+
+            if (PrivilegedPaths.IsPrivilegedService)
+            {
+                throw new UnauthorizedAccessException($"refusing path {path} ({PrivilegedPaths.NoOwnerReason})");
+            }
+
+            // No privilege boundary to guard: this process runs as the person who started it.
+            return new FileStream(path, FileMode.Create, FileAccess.Write, Sharing);
+        }
+
+        var owner = Environment.GetEnvironmentVariable("ORGZ_HELPER_OWNER_SID");
+
+        if (string.IsNullOrWhiteSpace(owner))
+        {
+            // No privilege boundary to guard: an in-process host running as the user.
             return new FileStream(path, FileMode.Create, FileAccess.Write, Sharing);
         }
 
         return CreateForWrite(path, owner, FinalPathOf, PrivilegedPaths.OwnerSidOf, OwnerOfOpenFile);
+    }
+
+    /// <summary>
+    /// The macOS and Linux form. The root daemon never CREATES the file: the client makes it
+    /// first (<see cref="EnsureExists"/>), as the person it runs as, and the daemon only opens
+    /// what is there. The open file is then asked who owns it. That answer is about the file
+    /// itself, so a link anywhere on the way to it changes nothing: a file the owner does not
+    /// own is refused before a byte of it is touched, and one they do own they could have
+    /// emptied themselves.
+    /// </summary>
+    internal static FileStream OpenExistingForWrite(string path, uint ownerUid, Func<SafeFileHandle, UnixFileOwner.Info?> ownerOf)
+    {
+        FileStream stream;
+
+        try
+        {
+            // Never FileMode.Create or OpenOrCreate: root would make a file wherever the path leads.
+            stream = new FileStream(path, FileMode.Open, FileAccess.Write, Sharing);
+        }
+        catch (FileNotFoundException)
+        {
+            throw new UnauthorizedAccessException($"refusing path {path} (the file must exist before the service writes it)");
+        }
+
+        try
+        {
+            var refusal = ownerOf(stream.SafeFileHandle) switch
+            {
+                null => "its owner could not be read",
+                { IsRegularFile: false } => "it is not an ordinary file",
+                { Uid: var uid } when uid != ownerUid => $"it is owned by {uid}, not the helper's owner",
+                _ => null,
+            };
+
+            if (refusal is not null)
+            {
+                _log.Warning("Refusing to write {Path}: {Reason}", path, refusal);
+                throw new UnauthorizedAccessException($"refusing path {path} ({refusal})");
+            }
+
+            stream.SetLength(0);
+            return stream;
+        }
+        catch
+        {
+            stream.Dispose();
+            throw;
+        }
+    }
+
+    /// <summary>
+    /// Makes an empty file at <paramref name="path"/> when none is there. The CLIENT calls this
+    /// before it asks the macOS or Linux daemon to write the file, so the file is made by, and
+    /// belongs to, the person the daemon works for. Does nothing on Windows, where the service
+    /// creates the file and verifies where it landed.
+    /// </summary>
+    internal static void EnsureExists(string path)
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            return;
+        }
+
+        using var stream = new FileStream(path, FileMode.OpenOrCreate, FileAccess.Write, FileShare.ReadWrite | FileShare.Delete);
     }
 
     /// <summary>The same, with the three questions asked of the system passed in.</summary>

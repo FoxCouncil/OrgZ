@@ -40,7 +40,7 @@ public class PrivilegedPathsTests : IDisposable
     public void With_no_owner_a_process_running_as_the_user_may_use_any_path()
     {
         // The GUI hosting a share itself, or the UAC disc helper: no privilege boundary exists.
-        Assert.True(PrivilegedPaths.DecideWithoutOwner(runningAsLocalSystem: false, out var reason));
+        Assert.True(PrivilegedPaths.DecideWithoutOwner(privilegedService: false, out var reason));
         Assert.Equal(string.Empty, reason);
     }
 
@@ -49,7 +49,7 @@ public class PrivilegedPathsTests : IDisposable
     {
         // An install that ran with nobody logged on. There is no account to compare against,
         // so "the person this service works for" cannot be told from any other local user.
-        Assert.False(PrivilegedPaths.DecideWithoutOwner(runningAsLocalSystem: true, out var reason));
+        Assert.False(PrivilegedPaths.DecideWithoutOwner(privilegedService: true, out var reason));
         Assert.Equal(PrivilegedPaths.NoOwnerReason, reason);
     }
 

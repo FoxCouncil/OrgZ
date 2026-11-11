@@ -1,5 +1,6 @@
 // Copyright (c) 2026 FoxCouncil (https://github.com/FoxCouncil/OrgZ)
 
+using System.Globalization;
 using System.Security.AccessControl;
 using System.Security.Principal;
 using Serilog;
@@ -31,10 +32,10 @@ internal static class PrivilegedPaths
     /// is about to create, the containing directory's is, since that is what governs whether
     /// the caller could have created it unaided.
     ///
-    /// Fails CLOSED on Windows whenever an owner is recorded and the target is owned by
-    /// somebody else, and whenever the process is LocalSystem with no owner recorded at all
-    /// (<see cref="DecideWithoutOwner"/>). On unix it defers to the connection's kernel-verified peer UID gate,
-    /// which has already established that the caller IS the owner before any op runs.
+    /// Fails CLOSED whenever an owner is recorded and the target is owned by somebody else, and
+    /// whenever the process is the privileged service with no owner recorded at all
+    /// (<see cref="DecideWithoutOwner"/>). The rule is the same on every OS: the recorded owner
+    /// is a SID on Windows and a UID on macOS and Linux.
     /// </summary>
     internal static bool MayUse(string? path, out string reason) => MayUse(path, mayCreate: false, out reason);
 
@@ -50,16 +51,21 @@ internal static class PrivilegedPaths
 
         if (!OperatingSystem.IsWindows())
         {
-            // The unix daemon refuses the connection outright unless the peer UID matches the
-            // owner the installer stamped, so by the time an op sees a path the caller is
-            // already the one account this helper serves.
-            return true;
+            // The daemon accepts a connection from its owner only, but the owner is an ordinary
+            // account and the daemon is root. A path the owner names is still held to what the
+            // owner could do alone.
+            if (UnixOwnerUid() is not uint uid)
+            {
+                return DecideWithoutOwner(IsPrivilegedService, out reason);
+            }
+
+            return Decide(path, mayCreate, uid.ToString(CultureInfo.InvariantCulture), target => UnixFileOwner.OwnerTextOf(target, uid), out reason);
         }
 
         var owner = Environment.GetEnvironmentVariable("ORGZ_HELPER_OWNER_SID");
         if (string.IsNullOrWhiteSpace(owner))
         {
-            return DecideWithoutOwner(_runningAsLocalSystem.Value, out reason);
+            return DecideWithoutOwner(IsPrivilegedService, out reason);
         }
 
         return Decide(path, mayCreate, owner, OwnerSidOf, out reason);
@@ -68,12 +74,38 @@ internal static class PrivilegedPaths
     /// <summary>Shown when the service has nobody to compare a path's owner against.</summary>
     internal const string NoOwnerReason = "the background service has no recorded owner - install it again from Settings";
 
+    /// <summary>The account the installer recorded for the macOS or Linux daemon, or null when it recorded none.</summary>
+    internal static uint? UnixOwnerUid()
+        => uint.TryParse(Environment.GetEnvironmentVariable("ORGZ_HELPER_OWNER_UID"), NumberStyles.None, CultureInfo.InvariantCulture, out var uid) ? uid : null;
+
+    /// <summary>
+    /// True when this process is the installed background service: LocalSystem on Windows, the
+    /// root daemon on macOS and Linux. Any other process acts as the person who started it.
+    /// </summary>
+    internal static bool IsPrivilegedService => _privilegedService.Value;
+
+    /// <summary>
+    /// The macOS and Linux half of <see cref="IsPrivilegedService"/>. Root alone does not decide
+    /// it: a person who starts the app as root is still only themselves. The daemon is root AND
+    /// was started in daemon mode.
+    /// </summary>
+    internal static bool IsUnixDaemon(uint effectiveUid, IReadOnlyList<string> commandLine)
+        => effectiveUid == 0 && commandLine.Contains(DeviceHelperDaemon.ArgSwitch, StringComparer.Ordinal);
+
     // Decided once: the account a process runs as does not change.
-    private static readonly Lazy<bool> _runningAsLocalSystem = new(() =>
+    private static readonly Lazy<bool> _privilegedService = new(() =>
     {
         if (!OperatingSystem.IsWindows())
         {
-            return false;
+            try
+            {
+                return IsUnixDaemon(UnixFileOwner.EffectiveUid(), Environment.GetCommandLineArgs());
+            }
+            catch (Exception ex)
+            {
+                _log.Warning(ex, "Could not read the process identity; treating it as the root daemon");
+                return true;
+            }
         }
 
         try
@@ -97,14 +129,14 @@ internal static class PrivilegedPaths
     /// helper - has no privilege boundary to guard, so every path is allowed and callers keep
     /// whatever validation they already had.
     ///
-    /// LocalSystem with no owner is the other case: an install that ran with nobody logged on.
+    /// The service with no owner is the other case: an install that ran with nobody logged on.
     /// There is no account to compare a path's owner against, so there is no way to tell the
     /// person the service works for from any other local user. Every path is refused. Ops that
     /// take no path (device identity reads) are not affected.
     /// </summary>
-    internal static bool DecideWithoutOwner(bool runningAsLocalSystem, out string reason)
+    internal static bool DecideWithoutOwner(bool privilegedService, out string reason)
     {
-        if (runningAsLocalSystem)
+        if (privilegedService)
         {
             reason = NoOwnerReason;
             return false;

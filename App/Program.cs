@@ -50,7 +50,7 @@ internal class Program
         // Privileged device-helper daemon mode: the installed OS service (LaunchDaemon /
         // systemd unit / Windows service) launches OrgZ this way. It runs as root/LocalSystem,
         // serves silent iPod identity reads over a socket/pipe, and never touches Avalonia.
-        if (Array.IndexOf(args, "--device-helper") >= 0)
+        if (Array.IndexOf(args, Services.DeviceHelper.DeviceHelperDaemon.ArgSwitch) >= 0)
         {
             Logging.Initialize();
             try

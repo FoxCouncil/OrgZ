@@ -79,6 +79,7 @@ public static class DeviceHelperClient
     {
         try
         {
+            PrivilegedFile.EnsureExists(progressPath);
             var payload = System.Text.Json.JsonSerializer.Serialize(new { specPath, progressPath });
             var resp = await ExchangeAsync(new DeviceHelperProtocol.Request(
                 DeviceHelperProtocol.Version, "cd-run", MountPath: "", Generation: null, PayloadJson: payload));
@@ -104,6 +105,7 @@ public static class DeviceHelperClient
     {
         try
         {
+            PrivilegedFile.EnsureExists(progressPath);
             var payload = System.Text.Json.JsonSerializer.Serialize(new { mountPath, progressPath, mediaIds, libraryDb = MediaCache.CurrentDatabasePath });
             var resp = await ExchangeAsync(new DeviceHelperProtocol.Request(
                 DeviceHelperProtocol.Version, SyncServiceOps.OpSyncRun, mountPath, Generation: null, PayloadJson: payload));

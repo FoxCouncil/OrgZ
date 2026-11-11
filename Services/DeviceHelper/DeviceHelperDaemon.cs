@@ -20,6 +20,9 @@ public static class DeviceHelperDaemon
 {
     private static readonly ILogger _log = Logging.For("DeviceHelperDaemon");
 
+    /// <summary>The command-line switch that starts OrgZ as this daemon.</summary>
+    internal const string ArgSwitch = "--device-helper";
+
     public static async Task<int> RunAsync(CancellationToken ct = default)
     {
         _log.Information("Device helper daemon starting (uid/privileged listener) on {Endpoint}", DeviceHelperProtocol.Endpoint);

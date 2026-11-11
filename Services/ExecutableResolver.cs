@@ -21,7 +21,7 @@ internal static class ExecutableResolver
     /// Windows installers leave behind. Privileged, the bundled copy the release was tested with
     /// wins; the GUI keeps PATH-first so a packager's build still does.
     /// </summary>
-    private static readonly bool _preferBundled = Array.IndexOf(Environment.GetCommandLineArgs(), "--device-helper") >= 0;
+    private static readonly bool _preferBundled = Array.IndexOf(Environment.GetCommandLineArgs(), DeviceHelper.DeviceHelperDaemon.ArgSwitch) >= 0;
 
     /// <summary>Full path to <paramref name="name"/> on PATH, else a bundled copy, else null.</summary>
     public static string? Find(string name)
