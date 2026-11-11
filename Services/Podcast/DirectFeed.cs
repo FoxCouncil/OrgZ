@@ -99,6 +99,7 @@ public static class DirectFeed
 
     /// <summary>
     /// Reads an RSS podcast feed. Items without audio (no enclosure) are skipped - there is nothing to play.
+    /// So are items whose audio is not at an http or https address.
     /// Throws <see cref="FormatException"/> when the document isn't an RSS feed.
     /// </summary>
     public static Result Parse(string feedUrl, string xml)
@@ -126,6 +127,13 @@ public static class DirectFeed
             var audioUrl = enclosure?.Attribute("url")?.Value?.Trim();
             if (string.IsNullOrEmpty(audioUrl))
             {
+                continue;
+            }
+
+            // Audio that is not at a web address is not an episode OrgZ can play or download.
+            if (!EpisodeSource.IsStreamable(audioUrl))
+            {
+                _log.Warning("Skipping an episode of {Url}: its audio is not at an http or https address", Redact(feedUrl));
                 continue;
             }
 

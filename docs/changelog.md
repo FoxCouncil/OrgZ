@@ -1,6 +1,12 @@
 # Changelog
 
-## v0.17.48 (Current)
+## v0.17.49 (Current)
+
+### Podcasts
+
+- An episode streams only from an http or https address. A feed that names any other address for its audio has that episode skipped
+
+## v0.17.48
 
 ### Podcasts
 

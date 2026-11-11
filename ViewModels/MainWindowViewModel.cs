@@ -3898,13 +3898,13 @@ internal partial class MainWindowViewModel : ObservableObject, IDisposable
             return;
         }
 
-        var rawSource = localPath ?? episode.EnclosureUrl;
-        if (string.IsNullOrWhiteSpace(rawSource))
+        if (Services.Podcast.EpisodeSource.Choose(localPath, episode.EnclosureUrl, File.Exists) is not { } choice)
         {
             _log.Warning("PlayPodcastEpisode: episode {Id} has no playable source", episode.Id);
             return;
         }
-        bool isLocal = localPath != null && File.Exists(localPath);
+        var rawSource = choice.Source;
+        bool isLocal = choice.IsLocal;
 
         // Bump the playback epoch up front and capture it: if the user starts something else
         // while a streamed episode is still resolving, the resolve sees a newer epoch and

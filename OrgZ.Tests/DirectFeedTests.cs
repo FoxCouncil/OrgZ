@@ -140,6 +140,21 @@ public class DirectFeedTests : IDisposable
     }
 
     [Theory]
+    [InlineData("file://attacker.example/share/x.mp3")]
+    [InlineData("file:///C:/Users/someone/private.wav")]
+    [InlineData("smb://attacker.example/share/x.mp3")]
+    [InlineData("/etc/passwd")]
+    [InlineData("cdn.example/x.mp3")]
+    public void An_episode_whose_audio_is_not_at_a_web_address_is_skipped(string audioUrl)
+    {
+        var rss = $"""<rss version="2.0"><channel><title>T</title><item><title>Bad</title><enclosure url="{audioUrl}" type="audio/mpeg" /></item><item><title>Good</title><enclosure url="https://cdn.example/good.mp3" type="audio/mpeg" /></item></channel></rss>""";
+
+        var ep = Assert.Single(DirectFeed.Parse(FeedUrl, rss).Episodes);
+
+        Assert.Equal("Good", ep.Title);
+    }
+
+    [Theory]
     [InlineData("<html><body>Log in to continue</body></html>")]
     [InlineData("""{"error":"unauthorized"}""")]
     [InlineData("<?xml version=\"1.0\"?><feed xmlns=\"http://www.w3.org/2005/Atom\"></feed>")]
