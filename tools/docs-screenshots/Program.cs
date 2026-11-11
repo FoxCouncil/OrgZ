@@ -476,6 +476,7 @@ internal static class Program
             supportsPodcasts: true,
             supportsAudiobooks: true,
             supportsPlaylists: true,
+            supportsTrackAdd: true,
             playlists: [(1, "Night Drive"), (2, "Eurobeat"), (3, "Workout")],
             current: new SyncPlan());
 
