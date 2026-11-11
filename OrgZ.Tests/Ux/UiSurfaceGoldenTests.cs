@@ -273,6 +273,39 @@ public sealed class UiSurfaceGoldenTests : IDisposable
         });
     }
 
+    [SkippableFact]
+    public Task Media_info_dialog_for_an_audiobook()
+    {
+        Skip.IfNot(_session.AudioLibraryLoaded, "libVLC is not on this computer");
+
+        return CheckAsync("dialog-media-info-audiobook", () =>
+        {
+            var book = new MediaItem
+            {
+                Id = "book-1",
+                Kind = MediaKind.Audiobook,
+                Title = "The Long Book",
+                Artist = "A. Author",
+                Album = "The Long Book",
+                Composer = "N. Narrator",
+                Genre = "Audiobook",
+                Year = 2021,
+                Duration = new TimeSpan(9, 12, 30),
+                FilePath = Path.Combine(UxSession.MusicRoot, "Audiobooks", "The Long Book.m4b"),
+                FileName = "The Long Book.m4b",
+                Extension = ".m4b",
+                FileSize = 264_000_000,
+                Bitrate = 64,
+                SampleRate = 44100,
+                AudioChannels = 1,
+                DateAdded = new DateTime(2026, 1, 2, 3, 4, 5, DateTimeKind.Local),
+                IsAnalyzed = true,
+            };
+
+            return new MediaInfoDialog(book, [book]);
+        });
+    }
+
     [Fact]
     public Task Settings_dialog() => CheckAsync("dialog-settings", () => new SettingsDialog(UxSession.SampleLibrary()));
 

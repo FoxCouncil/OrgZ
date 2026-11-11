@@ -89,7 +89,9 @@ public partial class MediaInfoDialog : Window
 
     private void LoadSummary(MediaItem item)
     {
-        var isMusic = item.Kind == MediaKind.Music;
+        // The same test as LoadItem: an audiobook is a file with tags, and its summary is the
+        // file summary. With Music alone here it fell through to the radio station layout.
+        var isMusic = item.Kind is MediaKind.Music or MediaKind.Audiobook;
         var isRadio = item.Kind == MediaKind.Radio;
         var isPodcast = item.Kind == MediaKind.Podcast;
 

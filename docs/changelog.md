@@ -1,6 +1,12 @@
 # Changelog
 
-## v0.17.56 (Current)
+## v0.17.57 (Current)
+
+### Audiobooks
+
+- Fixed **Get Info** on an audiobook showing a radio station's fields in the Summary tab
+
+## v0.17.56
 
 ### Library
 
