@@ -974,7 +974,7 @@ public partial class MainWindow : Window
                             VerticalAlignment = VerticalAlignment.Center,
                         };
                         ApplyColumnTextOverrides(tb, def);
-                        tb.Bind(TextBlock.TextProperty, new Binding(def.BindingPath) { StringFormat = def.StringFormat });
+                        tb.Bind(TextBlock.TextProperty, ValueBinding(def));
                         return tb;
                     }),
                 },
@@ -990,7 +990,7 @@ public partial class MainWindow : Window
                             Margin = new Thickness(8, 0),
                         };
                         ApplyColumnTextOverrides(tb, def);
-                        tb.Bind(TextBlock.TextProperty, new Binding(def.BindingPath) { StringFormat = def.StringFormat });
+                        tb.Bind(TextBlock.TextProperty, ValueBinding(def));
                         return tb;
                     }),
                 },
@@ -1007,7 +1007,7 @@ public partial class MainWindow : Window
                             FontSize = 10,
                         };
                         ApplyColumnTextOverrides(tb, def);
-                        tb.Bind(TextBlock.TextProperty, new Binding(def.BindingPath) { StringFormat = def.StringFormat });
+                        tb.Bind(TextBlock.TextProperty, ValueBinding(def));
                         return tb;
                     }),
                 },
@@ -1052,7 +1052,7 @@ public partial class MainWindow : Window
                 _ => new DataGridTextColumn
                 {
                     Header = def.Header,
-                    Binding = new Binding(def.BindingPath) { StringFormat = def.StringFormat },
+                    Binding = ValueBinding(def),
                 },
             };
 
@@ -1105,6 +1105,15 @@ public partial class MainWindow : Window
     /// </summary>
     internal static readonly AttachedProperty<string?> ColumnKeyProperty =
         AvaloniaProperty.RegisterAttached<MainWindow, DataGridColumn, string?>("ColumnKey");
+
+    /// <summary>
+    /// The binding that puts a column's value into its cell as text: the column's .NET format,
+    /// or the length-of-time form when the column asks for <see cref="ColumnDef.DurationFormat"/>.
+    /// </summary>
+    internal static Binding ValueBinding(ColumnDef def)
+        => def.StringFormat == ColumnDef.DurationFormat
+            ? new Binding(def.BindingPath) { Converter = Converters.DurationConverter.Instance }
+            : new Binding(def.BindingPath) { StringFormat = def.StringFormat };
 
     /// <summary>
     /// Opens the focused element's context menu when the keyboard context-menu key is pressed

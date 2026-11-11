@@ -52,7 +52,7 @@ Window "OrgZ"
   Grid [(blank) | (blank) | Title | Artist | Track # | Album | Duration | Year | Rating]
     Row - | 1 | <fa-solid fa-star> Dawn Patrol | Fox Council | 1 of 3 | First Light | 3:41 | 2024 | 5 of 5 stars
     Row - | 2 | <fa-regular fa-star> Glass Harbor | Fox Council | 2 of 3 | First Light | 4:07 | 2024 | 3 of 5 stars
-    Row - | 3 | <fa-regular fa-star> The Long Way Round | Fox Council | 3 of 3 | First Light | 5:00 | 2024 | -
+    Row - | 3 | <fa-regular fa-star> The Long Way Round | Fox Council | 3 of 3 | First Light | 1:05:00 | 2024 | -
     Row - | 4 | <fa-regular fa-star> Downhill | Night Drive | 1 of 3 | Akina Pass | 5:12 | 2019 | 4 of 5 stars
     Row - | 5 | <fa-regular fa-star> Guard Rail | Night Drive | 2 of 3 | Akina Pass | 4:58 | 2019 | -
   Right-click menu

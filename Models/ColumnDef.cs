@@ -33,6 +33,13 @@ public record ColumnDef
     public string? StringFormat { get; init; }
 
     /// <summary>
+    /// A <see cref="StringFormat"/> that is not a .NET format: the column shows a length of time
+    /// as <c>m:ss</c> under an hour and <c>h:mm:ss</c> from an hour up
+    /// (<see cref="Converters.DurationConverter"/>).
+    /// </summary>
+    public const string DurationFormat = "duration";
+
+    /// <summary>
     /// The property a header click sorts by, when it isn't <see cref="BindingPath"/> - a column that shows
     /// text made from a number ("3 of 12", "320 kbps") must sort by the number, or 10 lands before 3.
     /// </summary>

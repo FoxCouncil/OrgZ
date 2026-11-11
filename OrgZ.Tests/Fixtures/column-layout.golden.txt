@@ -5,7 +5,7 @@ Music [host=Grid]
   Artist | Artist | Text | 1* | sro
   Track # | TrackDisplay | RightAligned | 65px | sro
   Album | Album | Text | 1* | sro
-  Duration | Duration | Centered | 80px | sro | fmt=m\:ss
+  Duration | Duration | Centered | 80px | sro | fmt=duration
   Year | Year | Centered | 60px | sro
   Plays | PlayCount | RightAligned | 60px | sro | hidden
   Extension | Extension | Text | auto | sro | hidden
@@ -24,7 +24,7 @@ Favorites [host=Grid]
   Artist | Artist | Text | 1* | sro
   Track # | TrackDisplay | RightAligned | 65px | sro
   Album | Album | Text | 1* | sro
-  Duration | Duration | Centered | 80px | sro | fmt=m\:ss
+  Duration | Duration | Centered | 80px | sro | fmt=duration
   Year | Year | Centered | 60px | sro
   Plays | PlayCount | RightAligned | 60px | sro | hidden
   Extension | Extension | Text | auto | sro | hidden
@@ -42,7 +42,7 @@ CdAudio [host=Grid]
   # | Track | RightAligned | 60px | sro
   Title | Title | Text | 1* | sro
   Artist | Artist | Text | 1* | sro
-  Duration | Duration | Centered | 100px | sro | fmt=m\:ss
+  Duration | Duration | Centered | 100px | sro | fmt=duration
 Podcasts [host=PodcastsPanel]
 Audiobooks [host=AudiobooksPanel]
   (blank) | IsPlaying | PlayIndicator | 30px | ---
@@ -62,7 +62,7 @@ Device [host=Grid]
   Artist | Artist | Text | 1* | sro
   Track # | TrackDisplay | RightAligned | 65px | sro
   Album | Album | Text | 1* | sro
-  Duration | Duration | Centered | 80px | sro | fmt=m\:ss
+  Duration | Duration | Centered | 80px | sro | fmt=duration
   Year | Year | Centered | 60px | sro
   Plays | PlayCount | RightAligned | 60px | sro | hidden
   Extension | Extension | Text | auto | sro | hidden
@@ -74,7 +74,7 @@ Share [host=Grid]
   Artist | Artist | Text | 1* | sro
   Track # | TrackDisplay | RightAligned | 65px | sro
   Album | Album | Text | 1* | sro
-  Duration | Duration | Centered | 80px | sro | fmt=m\:ss
+  Duration | Duration | Centered | 80px | sro | fmt=duration
   Year | Year | Centered | 60px | sro
   Plays | PlayCount | RightAligned | 60px | sro | hidden
   Extension | Extension | Text | auto | sro | hidden
@@ -85,7 +85,7 @@ DeviceKind:Music [host=Grid]
   Artist | Artist | Text | 1* | sro
   Track # | TrackDisplay | RightAligned | 65px | sro
   Album | Album | Text | 1* | sro
-  Duration | Duration | Centered | 80px | sro | fmt=m\:ss
+  Duration | Duration | Centered | 80px | sro | fmt=duration
   Year | Year | Centered | 60px | sro
   Plays | PlayCount | RightAligned | 60px | sro | hidden
   Extension | Extension | Text | auto | sro | hidden
@@ -101,7 +101,7 @@ DeviceKind:Audiobook [host=Grid]
   Artist | Artist | Text | 1* | sro
   Track # | TrackDisplay | RightAligned | 65px | sro
   Album | Album | Text | 1* | sro
-  Duration | Duration | Centered | 80px | sro | fmt=m\:ss
+  Duration | Duration | Centered | 80px | sro | fmt=duration
   Year | Year | Centered | 60px | sro
   Plays | PlayCount | RightAligned | 60px | sro | hidden
   Extension | Extension | Text | auto | sro | hidden
@@ -112,7 +112,7 @@ DevicePlaylist [host=Grid]
   Title | Title | Text | 2* | sro
   Artist | Artist | Text | 1* | sro
   Album | Album | Text | 1* | sro
-  Duration | Duration | Centered | 80px | sro | fmt=m\:ss
+  Duration | Duration | Centered | 80px | sro | fmt=duration
 DevicePlaylists [host=Grid]
   Playlist | Title | Text | 2* | sro
   Tracks | TotalTracks | RightAligned | 80px | sro
@@ -124,7 +124,7 @@ Playlist [host=Grid]
   Artist | Artist | Text | 1* | sro
   Track # | TrackDisplay | RightAligned | 65px | sro
   Album | Album | Text | 1* | sro
-  Duration | Duration | Centered | 80px | sro | fmt=m\:ss
+  Duration | Duration | Centered | 80px | sro | fmt=duration
   Year | Year | Centered | 60px | sro
   Plays | PlayCount | RightAligned | 60px | sro | hidden
   Extension | Extension | Text | auto | sro | hidden

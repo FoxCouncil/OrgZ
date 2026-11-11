@@ -1,6 +1,12 @@
 # Changelog
 
-## v0.17.54 (Current)
+## v0.17.55 (Current)
+
+### Library
+
+- Fixed a track of an hour or longer showing a wrong length in the Music, Favorites, playlist and device lists. A 65-minute track showed as 5:00
+
+## v0.17.54
 
 ### AirPlay
 
