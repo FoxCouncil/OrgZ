@@ -863,7 +863,7 @@ public static class IPodTrackImporter
                     Artist       = ep.Show,
                     Album        = ep.Show,
                     FileSize     = new FileInfo(destFile).Length,
-                    LengthMs     = ep.LengthMs,
+                    LengthMs     = Podcast.EpisodeLength.OrMeasured(ep.LengthMs, destFile),
                     DateAddedUtc = DateTime.UtcNow,
                     Dbid         = dbid,
                     IsPodcast    = true,

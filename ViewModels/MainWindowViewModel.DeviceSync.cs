@@ -1023,10 +1023,12 @@ internal partial class MainWindowViewModel
                     // (offline) once per feed for the real publish date + episode title.
                     var pubMap = new Dictionary<long, DateTime>();
                     var rssTitles = new Dictionary<long, string>();
+                    var rssSeconds = new Dictionary<long, int>();
                     foreach (var ep in Services.Podcast.PodcastIndexClient.GetCachedEpisodesByFeedId(feedId) ?? [])
                     {
                         if (ep.DatePublishedEpoch > 0) { pubMap[ep.Id] = DateTimeOffset.FromUnixTimeSeconds(ep.DatePublishedEpoch).UtcDateTime; }
                         if (!string.IsNullOrWhiteSpace(ep.Title)) { rssTitles[ep.Id] = ep.Title!; }
+                        if (ep.DurationSec > 0) { rssSeconds[ep.Id] = ep.DurationSec; }
                     }
 
                     var perFeed = new List<(PodcastPush Push, DateTime Pub, bool Played)>();
@@ -1053,8 +1055,12 @@ internal partial class MainWindowViewModel
                         }
                         catch
                         {
-                            // tagless file - fall back to the RSS title / filename + zero duration
+                            // tagless file - fall back to the RSS title / filename, and the feed's length below
                         }
+
+                        // A length of zero reaches the device as an episode that shows 0:00 and
+                        // cannot be scrubbed. The feed states a length for most episodes.
+                        lengthMs = Services.Podcast.EpisodeLength.Milliseconds(lengthMs, haveEpId && rssSeconds.TryGetValue(epId, out var feedSeconds) ? feedSeconds : 0);
                         if (haveEpId && title == epId.ToString() && rssTitles.TryGetValue(epId, out var rssTitle))
                         {
                             title = rssTitle;

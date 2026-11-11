@@ -1,6 +1,12 @@
 # Changelog
 
-## v0.17.45 (Current)
+## v0.17.46 (Current)
+
+### Devices
+
+- Fixed podcast episodes arriving on an iPod with a length of 0:00 when their tags could not be read
+
+## v0.17.45
 
 ### Devices
 
