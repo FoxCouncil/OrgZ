@@ -293,6 +293,90 @@ public class DirectFeedTests : IDisposable
         Assert.Contains("401", ex.Message);
     }
 
+    // ── a feed that is too large ──
+
+    /// <summary>A body that never ends until it is told to: counts what was read from it.</summary>
+    private sealed class EndlessStream(long length) : Stream
+    {
+        public long Served { get; private set; }
+
+        public override bool CanRead => true;
+        public override bool CanSeek => false;
+        public override bool CanWrite => false;
+        public override long Length => throw new NotSupportedException();
+        public override long Position { get => Served; set => throw new NotSupportedException(); }
+
+        public override int Read(byte[] buffer, int offset, int count)
+        {
+            var take = (int)Math.Min(count, length - Served);
+            Array.Fill(buffer, (byte)' ', offset, take);
+            Served += take;
+            return take;
+        }
+
+        public override void Flush() { }
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+    }
+
+    [Fact]
+    public async Task A_feed_within_the_limit_is_read_whole()
+    {
+        using var content = new StringContent("<rss>ok</rss>", Encoding.UTF8, "application/rss+xml");
+
+        Assert.Equal("<rss>ok</rss>", await DirectFeed.ReadCappedAsync(content, maxBytes: 1024, CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task A_feed_exactly_at_the_limit_is_read()
+    {
+        using var content = new ByteArrayContent(Encoding.ASCII.GetBytes("0123456789"));
+
+        Assert.Equal("0123456789", await DirectFeed.ReadCappedAsync(content, maxBytes: 10, CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task A_feed_that_says_it_is_too_large_is_refused_before_any_of_it_is_read()
+    {
+        var body = new EndlessStream(1_000_000);
+        using var content = new StreamContent(body);
+        content.Headers.ContentLength = 1_000_000;
+
+        var ex = await Assert.ThrowsAsync<FormatException>(() => DirectFeed.ReadCappedAsync(content, maxBytes: 1024, CancellationToken.None));
+
+        Assert.Contains("too large", ex.Message);
+        Assert.Equal(0, body.Served);
+    }
+
+    [Fact]
+    public async Task A_feed_that_does_not_say_its_size_stops_being_read_at_the_limit()
+    {
+        // No Content-Length: a chunked or compressed answer. Only what arrives can be counted.
+        var body = new EndlessStream(long.MaxValue);
+        using var content = new StreamContent(body);
+
+        await Assert.ThrowsAsync<FormatException>(() => DirectFeed.ReadCappedAsync(content, maxBytes: 200_000, CancellationToken.None));
+
+        // It stopped soon after the limit, not at the end of an endless body.
+        Assert.InRange(body.Served, 200_000, 1_000_000);
+    }
+
+    [Fact]
+    public async Task A_feed_is_decoded_with_the_charset_its_server_names()
+    {
+        using var content = new ByteArrayContent(Encoding.Latin1.GetBytes("<title>Café</title>"));
+        content.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("application/rss+xml") { CharSet = "iso-8859-1" };
+
+        Assert.Equal("<title>Café</title>", await DirectFeed.ReadCappedAsync(content, maxBytes: 1024, CancellationToken.None));
+    }
+
+    [Fact]
+    public void The_limit_is_above_the_largest_real_feeds()
+    {
+        Assert.True(DirectFeed.MaxFeedBytes >= 32L * 1024 * 1024);
+    }
+
     [Theory]
     [InlineData("not a url")]
     [InlineData("ftp://feeds.example/feed.xml")]

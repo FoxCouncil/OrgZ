@@ -84,17 +84,60 @@ public static class DirectFeed
             request.Headers.Authorization = new AuthenticationHeaderValue("Basic", Convert.ToBase64String(Encoding.UTF8.GetBytes(Uri.UnescapeDataString(uri.UserInfo))));
         }
 
-        using var response = await Http.SendAsync(request, ct);
+        // Headers only: the body is read below, and no more of it than a feed can be.
+        using var response = await Http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct);
         if (!response.IsSuccessStatusCode)
         {
             throw new HttpRequestException($"The server answered {(int)response.StatusCode} {response.ReasonPhrase}.");
         }
-        var xml = await response.Content.ReadAsStringAsync(ct);
+        var xml = await ReadCappedAsync(response.Content, MaxFeedBytes, ct);
 
         var result = Parse(feedUrl.Trim(), xml);
         WriteCache(result.Feed.Id, result.Episodes);
         _log.Information("Read {Count} episode(s) of \"{Title}\" from {Url}", result.Episodes.Count, result.Feed.Title, Redact(feedUrl));
         return result;
+    }
+
+    /// <summary>
+    /// The most a feed may be. The largest real feeds (thousands of episodes with full show notes) are a few
+    /// tens of megabytes. The address is whatever the person pasted, and the server behind it decides how
+    /// much to send, so without a limit one feed can fill this computer's memory.
+    /// </summary>
+    internal const long MaxFeedBytes = 64L * 1024 * 1024;
+
+    /// <summary>
+    /// Reads a response body as text, and stops when it is larger than <paramref name="maxBytes"/>. The size
+    /// is counted after decompression, as it arrives: a server's own claim about the size is refused when it
+    /// is too large and not believed when it is small. Throws <see cref="FormatException"/> when the limit is passed.
+    /// </summary>
+    internal static async Task<string> ReadCappedAsync(HttpContent content, long maxBytes, CancellationToken ct)
+    {
+        if (content.Headers.ContentLength is long declared && declared > maxBytes)
+        {
+            throw new FormatException("That feed is too large to read.");
+        }
+
+        using var body = new MemoryStream();
+        await using (var stream = await content.ReadAsStreamAsync(ct))
+        {
+            var buffer = new byte[81920];
+            int read;
+            while ((read = await stream.ReadAsync(buffer, ct)) > 0)
+            {
+                if (body.Length + read > maxBytes)
+                {
+                    throw new FormatException("That feed is too large to read.");
+                }
+
+                body.Write(buffer, 0, read);
+            }
+        }
+
+        // The text is decoded the way the framework does it for a whole response: the charset the server
+        // named, else a byte-order mark, else UTF-8.
+        using var text = new ByteArrayContent(body.GetBuffer(), 0, (int)body.Length);
+        text.Headers.ContentType = content.Headers.ContentType;
+        return await text.ReadAsStringAsync(ct);
     }
 
     /// <summary>

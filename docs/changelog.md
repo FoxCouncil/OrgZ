@@ -1,6 +1,12 @@
 # Changelog
 
-## v0.17.49 (Current)
+## v0.17.50 (Current)
+
+### Podcasts
+
+- A feed added by its address is read up to 64 MB. A larger one is refused
+
+## v0.17.49
 
 ### Podcasts
 
