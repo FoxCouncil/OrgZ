@@ -50,6 +50,34 @@ public sealed class UiSurfaceGoldenTests : IDisposable
     private static string SystemGolden(string name) => Path.Combine(GoldenFolder(), $"{name}.golden.{ThisSystem}.txt");
 
     /// <summary>
+    /// The wordings that are meant to differ by system, as (Windows, macOS, Linux). The shared
+    /// golden files are written in the Windows words. On another system the window must show
+    /// that system's words and none of the Windows ones; its text is then put into the Windows
+    /// words and compared with the same file. A new per-system wording is added here.
+    /// </summary>
+    private static readonly (string Windows, string MacOS, string Linux)[] SystemWords =
+    [
+        ("Show in Explorer", "Show in Finder", "Show in File Manager"),
+        ("Minimize to system tray on close", "Keep running in the menu bar on close", "Minimize to notification area on close"),
+    ];
+
+    private static string InWindowsWords(string shown)
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            return shown;
+        }
+
+        foreach (var (windows, macOS, linux) in SystemWords)
+        {
+            Assert.DoesNotContain(windows, shown);
+            shown = shown.Replace(OperatingSystem.IsMacOS() ? macOS : linux, windows, StringComparison.Ordinal);
+        }
+
+        return shown;
+    }
+
+    /// <summary>
     /// Takes out what differs from run to run and from computer to computer: the session's
     /// temp folder, the sample music folder, the direction of the slashes in a path, the
     /// version number, and text that is worked out from the clock.
@@ -112,17 +140,23 @@ public sealed class UiSurfaceGoldenTests : IDisposable
         var shared = SharedGolden(name);
         var own = SystemGolden(name);
 
+        static string Read(string path) => File.ReadAllText(path).Replace("\r\n", "\n");
+
+        // The same text in the Windows words. On Windows it is the text itself.
+        var common = InWindowsWords(actual);
+
         if (Environment.GetEnvironmentVariable("ORGZ_UPDATE_UI_GOLDEN") == "1")
         {
             Directory.CreateDirectory(GoldenFolder());
 
-            // Windows writes the shared file. Another system writes its own file only when
-            // what it shows is not what the shared file says.
+            // Windows writes the shared file. Another system writes a file of its own only
+            // when the window differs by more than the known wordings, and writes it in its
+            // own words.
             if (OperatingSystem.IsWindows() || !File.Exists(shared))
             {
-                File.WriteAllText(shared, actual);
+                File.WriteAllText(shared, common);
             }
-            else if (File.ReadAllText(shared).Replace("\r\n", "\n") != actual)
+            else if (Read(shared) != common)
             {
                 File.WriteAllText(own, actual);
             }
@@ -130,11 +164,14 @@ public sealed class UiSurfaceGoldenTests : IDisposable
             return;
         }
 
-        var path = File.Exists(own) ? own : shared;
-        Assert.True(File.Exists(path), $"No golden file for '{name}'. Run once with ORGZ_UPDATE_UI_GOLDEN=1 and commit {path}.");
+        if (File.Exists(own))
+        {
+            Assert.Equal(Read(own), actual);
+            return;
+        }
 
-        var expected = File.ReadAllText(path).Replace("\r\n", "\n");
-        Assert.Equal(expected, actual);
+        Assert.True(File.Exists(shared), $"No golden file for '{name}'. Run once with ORGZ_UPDATE_UI_GOLDEN=1 and commit {shared}.");
+        Assert.Equal(Read(shared), common);
     }
 
     private static MainWindow MainWindowOn(string view, Action<ViewModels.MainWindowViewModel>? seed = null)

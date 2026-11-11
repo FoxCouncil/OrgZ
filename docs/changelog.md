@@ -1,6 +1,12 @@
 # Changelog
 
-## v0.17.55 (Current)
+## v0.17.56 (Current)
+
+### Library
+
+- macOS, Linux: the track menu says **Show in Finder** or **Show in File Manager**. It said Show in Explorer on every system
+
+## v0.17.55
 
 ### Library
 

@@ -124,7 +124,7 @@ public static class ListViewConfigs
         Playback(),
         Info(ratable: true),
         Organize(),
-        Items(Cmd("Show in Explorer", "ShowInExplorer"), Cmd("Remove from Library", "RemoveFromLibrary")));
+        Items(Cmd(Helpers.FileManager.ShowLabel, "ShowInExplorer"), Cmd("Remove from Library", "RemoveFromLibrary")));
 
     private static ListViewConfig BuildPodcastsConfig()
     {
@@ -629,7 +629,7 @@ public static class ListViewConfigs
         Info(ratable: true),
         Organize(),
         Items(Cmd("Check", "Check"), Cmd("Uncheck", "Uncheck")),
-        Items(Cmd("Show in Explorer", "ShowInExplorer"), Cmd("Burn to CD…", "BurnToCd"), Cmd("Remove from Library", "RemoveFromLibrary")));
+        Items(Cmd(Helpers.FileManager.ShowLabel, "ShowInExplorer"), Cmd("Burn to CD…", "BurnToCd"), Cmd("Remove from Library", "RemoveFromLibrary")));
 
     private static List<ContextMenuItemDef> BuildRadioContextMenu() => Menu(
         Header(withArtist: false),
@@ -645,7 +645,7 @@ public static class ListViewConfigs
         Info(ratable: true),
         Organize(),
         Items(Cmd("Check", "Check"), Cmd("Uncheck", "Uncheck")),
-        Items(Cmd("Show in Explorer", "ShowInExplorer"), Cmd("Remove from Playlist", "RemoveFromPlaylist"), Cmd("Remove from Library", "RemoveFromLibrary")));
+        Items(Cmd(Helpers.FileManager.ShowLabel, "ShowInExplorer"), Cmd("Remove from Playlist", "RemoveFromPlaylist"), Cmd("Remove from Library", "RemoveFromLibrary")));
 
     // --- shared context-menu vocabulary ---------------------------------------------------
     // Every track menu is the same skeleton in the same order - header · playback · info ·
