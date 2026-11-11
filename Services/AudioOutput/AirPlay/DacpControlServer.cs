@@ -47,8 +47,9 @@ internal sealed class DacpControlServer : IDisposable
     /// is the same trust model as the rest of OrgZ's LAN surface (library sharing pins a
     /// certificate; discovery answers anyone), and tightening it needs a capture proving the
     /// HomePod echoes the token on every request shape first - refusing a poll it never
-    /// signed would cost the controls entirely. The value is logged at Debug on arrival so
-    /// that capture is one session away.
+    /// signed would cost the controls entirely. Every request is logged with where it came
+    /// from and whether it carried the token (<see cref="TokenState"/>), so that capture is
+    /// one ordinary session away: the log of any session with a real speaker holds it.
     /// </summary>
     public string ActiveRemote { get; }
 
@@ -272,6 +273,7 @@ internal sealed class DacpControlServer : IDisposable
             try
             {
                 var stream = client.GetStream();
+                var remote = (client.Client.RemoteEndPoint as IPEndPoint)?.Address;
                 var buffer = new byte[2048];
 
                 // Accumulated across reads. One TCP read is not one HTTP request: a poll can
@@ -311,7 +313,7 @@ internal sealed class DacpControlServer : IDisposable
                     // Answer every complete request now in the buffer, then go back for more.
                     while (TryTakeRequest(pending, out var request))
                     {
-                        await AnswerAsync(stream, request, ct);
+                        await AnswerAsync(stream, request, remote, ct);
                     }
 
                     if (pending.Count > MaxHeadBytes)
@@ -370,25 +372,34 @@ internal sealed class DacpControlServer : IDisposable
         return true;
     }
 
-    private async Task AnswerAsync(Stream stream, string request, CancellationToken ct)
+    /// <summary>
+    /// What a request did with the token this sender gave the speaker: "matches", "differs" or
+    /// "absent". The token itself is never written to the log.
+    /// </summary>
+    internal static string TokenState(string request, string ours)
+    {
+        foreach (var header in request.Split("\r\n").Skip(1))
+        {
+            if (header.StartsWith("Active-Remote:", StringComparison.OrdinalIgnoreCase))
+            {
+                return header["Active-Remote:".Length..].Trim() == ours ? "matches" : "differs";
+            }
+        }
+
+        return "absent";
+    }
+
+    private async Task AnswerAsync(Stream stream, string request, IPAddress? remote, CancellationToken ct)
     {
         var line = request.Split("\r\n")[0];
 
         // The receiver reaching our control endpoint AT ALL is the thing that separates
         // "Controls Available" from not - so log the first line of every inbound request,
         // health-check polls included. Truncated: the line comes off the network.
-        _log.Information("DACP inbound: {Line}", line.Length > 200 ? line[..200] : line);
-
-        // Recorded, not enforced - see the note on ActiveRemote. One session's worth of these
-        // is what decides whether the token can become a gate.
-        foreach (var header in request.Split("\r\n"))
-        {
-            if (header.StartsWith("Active-Remote:", StringComparison.OrdinalIgnoreCase))
-            {
-                var presented = header["Active-Remote:".Length..].Trim();
-                _log.Debug("DACP Active-Remote: {Presented} (ours {Ours}, match {Match})", presented, ActiveRemote, presented == ActiveRemote);
-            }
-        }
+        //
+        // Recorded, not enforced - see the note on ActiveRemote. The address and the token
+        // state of one session's requests decide whether either can become a gate.
+        _log.Information("DACP inbound from {Remote} (Active-Remote {Token}): {Line}", remote, TokenState(request, ActiveRemote), line.Length > 200 ? line[..200] : line);
 
         var command = ParseCommand(request);
         var volume = ParseVolume(request);
