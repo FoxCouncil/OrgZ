@@ -1,6 +1,12 @@
 # Changelog
 
-## v0.17.52 (Current)
+## v0.17.53 (Current)
+
+### Devices
+
+- Fixed a track, episode or playlist named `..` being written outside a Rockbox or generic player
+
+## v0.17.52
 
 ### AirPlay
 

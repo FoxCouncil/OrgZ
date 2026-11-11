@@ -716,8 +716,9 @@ public sealed class RockboxIPod : IPodDevice
             var e = episodes[i];
             onProgress?.Invoke(i + 1, episodes.Count);
             var showDir = Path.Combine(podRoot, Helpers.SafeName.ReplaceOnly(e.Show));
-            Directory.CreateDirectory(showDir);
             var dest = Path.Combine(showDir, Helpers.SafeName.ReplaceOnly(e.Title) + Path.GetExtension(e.LocalFile));
+            RequireOnDevice(dest, e.Title);
+            Directory.CreateDirectory(showDir);
             File.Copy(e.LocalFile, dest, overwrite: true);
 
             var entry = "/Podcasts/" + Helpers.SafeName.ReplaceOnly(e.Show) + "/" + Path.GetFileName(dest);
@@ -768,6 +769,7 @@ public sealed class RockboxIPod : IPodDevice
             // Rockbox plays straight off disk: copy into /Music/{Artist}/{Album}/ (no transcode) and hand
             // back a device-side item pointing at the on-device path.
             var dest = Path.GetFullPath(Path.Combine(MountPath, BuildMusicRelativePath(libraryTrack).TrimStart('/').Replace('/', Path.DirectorySeparatorChar)));
+            RequireOnDevice(dest, libraryTrack.Title);
             Directory.CreateDirectory(Path.GetDirectoryName(dest)!);
             if (!File.Exists(dest))
             {
@@ -810,6 +812,7 @@ public sealed class RockboxIPod : IPodDevice
             var playlistsDir = Path.Combine(MountPath, "Playlists");
             Directory.CreateDirectory(playlistsDir);
             var target = Path.Combine(playlistsDir, Helpers.SafeName.ReplaceOnly(name) + ".m3u8");
+            RequireOnDevice(target, name);
             var sb = new System.Text.StringBuilder();
             sb.AppendLine("#EXTM3U");
             sb.Append("#PLAYLIST:").AppendLine(name);
@@ -850,7 +853,20 @@ public sealed class RockboxIPod : IPodDevice
             return removed;
         }, ct);
 
-    private static string BuildMusicRelativePath(MediaItem track)
+    /// <summary>
+    /// The names in a destination come from tags, feeds and playlist titles. Each one is cleaned
+    /// first; this is the second check, made on the finished path: nothing is written to a
+    /// place that is not on this device.
+    /// </summary>
+    private void RequireOnDevice(string destination, string? what)
+    {
+        if (!Helpers.DevicePath.IsUnder(MountPath, destination))
+        {
+            throw new InvalidOperationException($"“{what}” would be written outside {Name}.");
+        }
+    }
+
+    internal static string BuildMusicRelativePath(MediaItem track)
     {
         var artist = Helpers.SafeName.ReplaceOnly(string.IsNullOrWhiteSpace(track.Artist) ? "Unknown Artist" : track.Artist!);
         var album = Helpers.SafeName.ReplaceOnly(string.IsNullOrWhiteSpace(track.Album) ? "Unknown Album" : track.Album!);

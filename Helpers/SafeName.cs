@@ -75,7 +75,7 @@ public static class SafeName
                     kept.Append(c);
                 }
             }
-            return kept.ToString().Trim().TrimEnd('.');
+            return NotADotSegment(kept.ToString().Trim().TrimEnd('.'));
         }
 
         var sb = new StringBuilder(value.Length);
@@ -84,7 +84,7 @@ public static class SafeName
             sb.Append(Array.IndexOf(Invalid, c) >= 0 ? '_' : c);
         }
 
-        return style switch
+        return NotADotSegment(style switch
         {
             // Device paths trim nothing: an iPod path is matched against what's already in
             // its database, so reshaping it would orphan tracks currently on the device.
@@ -97,6 +97,15 @@ public static class SafeName
             Style.ReplaceOrUnknown => sb.ToString().Trim().TrimEnd('.') is { Length: > 0 } cleaned ? cleaned : "Unknown",
 
             _ => sb.ToString().Trim(),
-        };
+        });
     }
+
+    /// <summary>
+    /// "." and ".." are not names: in a path they mean "this folder" and "the folder above".
+    /// An artist tagged ".." with an album tagged ".." would otherwise put a track two folders
+    /// above where it belongs, which on a device is off the device. Their dots become '_'.
+    /// No real file or folder has either name, so nothing already on disk is renamed by this.
+    /// </summary>
+    private static string NotADotSegment(string segment)
+        => segment is "." or ".." ? segment.Replace('.', '_') : segment;
 }
