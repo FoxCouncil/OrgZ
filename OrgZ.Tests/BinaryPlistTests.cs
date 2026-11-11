@@ -160,4 +160,255 @@ public class BinaryPlistTests
     {
         Assert.Throws<NotSupportedException>(() => BinaryPlist.Write(new object()));
     }
+
+    // ── A plist from a speaker that lies ──────────────────────
+    //
+    // The reply to SETUP and /info comes from whatever answers on the network. Each case below
+    // is a plist whose own fields ask for more memory or more work than its bytes could hold.
+
+    /// <summary>A bplist built from raw object bytes: magic, objects, a 1-byte offset table, trailer.</summary>
+    private static byte[] Plist(int root, params byte[][] objects)
+    {
+        var bytes = new List<byte>("bplist00"u8.ToArray());
+        var offsets = new List<byte>();
+
+        foreach (var value in objects)
+        {
+            offsets.Add((byte)bytes.Count);
+            bytes.AddRange(value);
+        }
+
+        var tableStart = bytes.Count;
+        bytes.AddRange(offsets);
+        bytes.AddRange(Trailer(offsetSize: 1, refSize: 1, count: (ulong)objects.Length, root: (ulong)root, tableStart: (ulong)tableStart));
+        return [.. bytes];
+    }
+
+    private static byte[] Trailer(byte offsetSize, byte refSize, ulong count, ulong root, ulong tableStart)
+    {
+        var trailer = new byte[32];
+        trailer[6] = offsetSize;
+        trailer[7] = refSize;
+        System.Buffers.Binary.BinaryPrimitives.WriteUInt64BigEndian(trailer.AsSpan(8), count);
+        System.Buffers.Binary.BinaryPrimitives.WriteUInt64BigEndian(trailer.AsSpan(16), root);
+        System.Buffers.Binary.BinaryPrimitives.WriteUInt64BigEndian(trailer.AsSpan(24), tableStart);
+        return trailer;
+    }
+
+    /// <summary>A valid plist with its trailer replaced.</summary>
+    private static byte[] WithTrailer(byte[] plist, Func<(byte OffsetSize, byte RefSize, ulong Count, ulong Root, ulong TableStart), (byte, byte, ulong, ulong, ulong)> change)
+    {
+        var copy = (byte[])plist.Clone();
+        var t = copy.AsSpan(copy.Length - 32);
+        var now = (t[6], t[7],
+            System.Buffers.Binary.BinaryPrimitives.ReadUInt64BigEndian(t[8..]),
+            System.Buffers.Binary.BinaryPrimitives.ReadUInt64BigEndian(t[16..]),
+            System.Buffers.Binary.BinaryPrimitives.ReadUInt64BigEndian(t[24..]));
+        var (offsetSize, refSize, count, root, tableStart) = change(now);
+        Trailer(offsetSize, refSize, count, root, tableStart).CopyTo(t);
+        return copy;
+    }
+
+    private static readonly byte[] Valid = BinaryPlist.Write(new Dictionary<string, object?> { ["streams"] = new List<object?> { 1L, "two", new byte[] { 3 } } });
+
+    [Theory]
+    [InlineData(0x7FFF_FFFFUL)]
+    [InlineData(0x8000_0000UL)]
+    [InlineData(0xFFFF_FFFF_FFFF_FFFFUL)]
+    [InlineData(1_000_000UL)]
+    public void An_object_count_the_data_could_not_hold_is_refused(ulong count)
+    {
+        var lying = WithTrailer(Valid, t => (t.OffsetSize, t.RefSize, count, t.Root, t.TableStart));
+
+        Assert.Throws<InvalidDataException>(() => BinaryPlist.Read(lying));
+    }
+
+    [Theory]
+    [InlineData(0, 1)]
+    [InlineData(9, 1)]
+    [InlineData(1, 0)]
+    [InlineData(1, 9)]
+    [InlineData(255, 255)]
+    public void A_field_width_the_format_does_not_have_is_refused(byte offsetSize, byte refSize)
+    {
+        var lying = WithTrailer(Valid, t => (offsetSize, refSize, t.Count, t.Root, t.TableStart));
+
+        Assert.Throws<InvalidDataException>(() => BinaryPlist.Read(lying));
+    }
+
+    [Theory]
+    [InlineData(0UL)]
+    [InlineData(7UL)]
+    [InlineData(100_000UL)]
+    [InlineData(0xFFFF_FFFF_FFFF_FFFFUL)]
+    public void An_offset_table_that_is_not_inside_the_data_is_refused(ulong tableStart)
+    {
+        var lying = WithTrailer(Valid, t => (t.OffsetSize, t.RefSize, t.Count, t.Root, tableStart));
+
+        Assert.Throws<InvalidDataException>(() => BinaryPlist.Read(lying));
+    }
+
+    [Fact]
+    public void A_root_that_is_not_an_object_reads_as_nothing()
+    {
+        var lying = WithTrailer(Valid, t => (t.OffsetSize, t.RefSize, t.Count, 9999, t.TableStart));
+
+        Assert.Null(BinaryPlist.Read(lying));
+    }
+
+    [Fact]
+    public void An_array_that_claims_two_billion_items_is_refused()
+    {
+        // 0xAF = array with a spill length; 0x12 = a 4-byte integer; then 0x7FFFFFFF.
+        var plist = Plist(0, [0xAF, 0x12, 0x7F, 0xFF, 0xFF, 0xFF]);
+
+        Assert.Throws<InvalidDataException>(() => BinaryPlist.Read(plist));
+    }
+
+    [Fact]
+    public void A_dictionary_that_claims_more_entries_than_the_data_holds_is_refused()
+    {
+        var plist = Plist(0, [0xDF, 0x11, 0xFF, 0xFF]);
+
+        Assert.Throws<InvalidDataException>(() => BinaryPlist.Read(plist));
+    }
+
+    [Theory]
+    [InlineData(0x4F)]   // data
+    [InlineData(0x5F)]   // ASCII string
+    [InlineData(0x6F)]   // UTF-16 string
+    public void Bytes_or_text_longer_than_the_data_are_refused(byte marker)
+    {
+        var plist = Plist(0, [marker, 0x12, 0x00, 0x10, 0x00, 0x00, (byte)'x']);
+
+        Assert.Throws<InvalidDataException>(() => BinaryPlist.Read(plist));
+    }
+
+    [Fact]
+    public void A_length_that_is_not_an_integer_is_refused()
+    {
+        // 0xAF says "the length follows as an integer"; 0x55 is a string marker, not one.
+        var plist = Plist(0, [0xAF, 0x55, 0x01]);
+
+        Assert.Throws<InvalidDataException>(() => BinaryPlist.Read(plist));
+    }
+
+    [Fact]
+    public void An_integer_wider_than_the_format_allows_is_refused()
+    {
+        var plist = Plist(0, [0x1F, 0x00]);
+
+        Assert.Throws<InvalidDataException>(() => BinaryPlist.Read(plist));
+    }
+
+    [Fact]
+    public void An_object_placed_in_the_trailer_is_refused()
+    {
+        var lying = (byte[])Valid.Clone();
+        var tableStart = (int)System.Buffers.Binary.BinaryPrimitives.ReadUInt64BigEndian(lying.AsSpan(lying.Length - 8));
+        lying[tableStart] = (byte)(lying.Length - 4);   // first object: inside the trailer
+
+        Assert.Throws<InvalidDataException>(() => BinaryPlist.Read(lying));
+    }
+
+    [Fact]
+    public void An_array_that_contains_itself_is_refused()
+    {
+        // Object 0 is an array of one item, and the item is object 0.
+        var plist = Plist(0, [0xA1, 0x00]);
+
+        Assert.Throws<InvalidDataException>(() => BinaryPlist.Read(plist));
+    }
+
+    [Fact]
+    public void Two_objects_that_contain_each_other_are_refused()
+    {
+        var plist = Plist(0, [0xA1, 0x01], [0xA1, 0x00]);
+
+        Assert.Throws<InvalidDataException>(() => BinaryPlist.Read(plist));
+    }
+
+    [Fact]
+    public void A_child_named_many_times_is_read_once()
+    {
+        // 48 arrays, each holding the next one twice, ending in the integer 7. Read naively
+        // that is two to the power of 48 parses - the test would never finish.
+        const int levels = 48;
+        var objects = new byte[levels + 1][];
+        for (var i = 0; i < levels; i++)
+        {
+            objects[i] = [0xA2, (byte)(i + 1), (byte)(i + 1)];
+        }
+        objects[levels] = [0x10, 0x07];
+
+        var root = Assert.IsType<List<object?>>(BinaryPlist.Read(Plist(0, objects)));
+
+        Assert.Equal(2, root.Count);
+        Assert.Same(root[0], root[1]);
+
+        object? node = root;
+        for (var i = 0; i < levels; i++)
+        {
+            node = Assert.IsType<List<object?>>(node)[0];
+        }
+        Assert.Equal(7L, node);
+    }
+
+    [Fact]
+    public void A_child_id_beyond_the_table_reads_as_nothing()
+    {
+        var plist = Plist(0, [0xA1, 0x63]);
+
+        var root = Assert.IsType<List<object?>>(BinaryPlist.Read(plist));
+
+        Assert.Null(Assert.Single(root));
+    }
+
+    [Fact]
+    public void A_plist_cut_short_is_refused()
+    {
+        // The whole body removed, the trailer kept: every offset now points at nothing.
+        var body = Valid.AsSpan(0, 8).ToArray();
+        var cut = body.Concat(Valid.AsSpan(Valid.Length - 32).ToArray()).ToArray();
+
+        Assert.Throws<InvalidDataException>(() => BinaryPlist.Read(cut));
+    }
+
+    [Fact]
+    public void No_damage_to_a_plist_makes_the_reader_fail_any_other_way()
+    {
+        // A fixed seed, so a failure names a case that fails again. Every damaged copy must
+        // either read or be refused as bad data: never another exception, never a long run.
+        var random = new Random(20261110);
+        var source = BinaryPlist.Write(new Dictionary<string, object?>
+        {
+            ["streams"] = new List<object?> { new Dictionary<string, object?> { ["type"] = 96L, ["dataPort"] = 7000L, ["shk"] = new byte[32] } },
+            ["timingPeerInfo"] = new Dictionary<string, object?> { ["Addresses"] = new List<object?> { "192.168.1.20", "fe80::1" }, ["ID"] = "ünïcode" },
+            ["eventPort"] = 7001L,
+            ["ok"] = true,
+        });
+
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+
+        for (var round = 0; round < 20_000; round++)
+        {
+            var damaged = (byte[])source.Clone();
+            var flips = 1 + random.Next(4);
+            for (var f = 0; f < flips; f++)
+            {
+                // Past the magic: damage there is the "not a plist" case, covered above.
+                damaged[8 + random.Next(damaged.Length - 8)] = (byte)random.Next(256);
+            }
+
+            try
+            {
+                BinaryPlist.Read(damaged);
+            }
+            catch (InvalidDataException)
+            {
+            }
+        }
+
+        Assert.True(watch.Elapsed < TimeSpan.FromSeconds(30), $"20,000 damaged plists took {watch.Elapsed}");
+    }
 }

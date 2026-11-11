@@ -270,7 +270,14 @@ internal static class BinaryPlist
 
     // ── Reading ──────────────────────────────────────────────
 
-    /// <summary>Parses a bplist. Used on SETUP replies, which carry the receiver's ports.</summary>
+    /// <summary>
+    /// Parses a bplist. Used on SETUP replies, which carry the receiver's ports.
+    ///
+    /// The bytes come from a speaker on the network, so every count, offset and length in them
+    /// is checked against the size of the data before it is used: none of them may ask for
+    /// more memory, or more work, than the data itself could hold. Anything that does not fit
+    /// throws <see cref="InvalidDataException"/>.
+    /// </summary>
     public static object? Read(ReadOnlySpan<byte> data)
     {
         if (data.Length < 40 || !data[..8].SequenceEqual(Magic))
@@ -278,20 +285,55 @@ internal static class BinaryPlist
             throw new InvalidDataException("Not a binary plist.");
         }
 
-        var trailer = data[^32..];
-        int offsetSize = trailer[6];
-        int refSize = trailer[7];
-        var count = (int)BinaryPrimitives.ReadUInt64BigEndian(trailer[8..]);
-        var rootIndex = (int)BinaryPrimitives.ReadUInt64BigEndian(trailer[16..]);
-        var tableStart = (int)BinaryPrimitives.ReadUInt64BigEndian(trailer[24..]);
-
-        var offsets = new int[count];
-        for (var i = 0; i < count; i++)
+        try
         {
-            offsets[i] = (int)ReadSized(data[(tableStart + (i * offsetSize))..], offsetSize);
-        }
+            var trailer = data[^32..];
+            int offsetSize = trailer[6];
+            int refSize = trailer[7];
+            var count = BinaryPrimitives.ReadUInt64BigEndian(trailer[8..]);
+            var rootIndex = BinaryPrimitives.ReadUInt64BigEndian(trailer[16..]);
+            var tableStart = BinaryPrimitives.ReadUInt64BigEndian(trailer[24..]);
 
-        return ReadObject(data, offsets, refSize, rootIndex, 0);
+            // Where objects and the offset table live: after the 8-byte magic, before the trailer.
+            var bodyEnd = (ulong)(data.Length - 32);
+
+            if (offsetSize is < 1 or > 8 || refSize is < 1 or > 8)
+            {
+                throw new InvalidDataException("bplist trailer names an impossible field width.");
+            }
+
+            // The table has one entry per object. A count the table could not hold is a lie,
+            // and it is the number the arrays below are sized by.
+            if (tableStart < 8 || tableStart > bodyEnd || count > (bodyEnd - tableStart) / (ulong)offsetSize)
+            {
+                throw new InvalidDataException("bplist trailer names more objects than the data holds.");
+            }
+
+            var offsets = new int[(int)count];
+            for (var i = 0; i < offsets.Length; i++)
+            {
+                var offset = ReadSized(data[((int)tableStart + (i * offsetSize))..], offsetSize);
+                if (offset < 8 || offset >= bodyEnd)
+                {
+                    throw new InvalidDataException("bplist object lies outside the data.");
+                }
+
+                offsets[i] = (int)offset;
+            }
+
+            if (rootIndex >= count)
+            {
+                return null;
+            }
+
+            var reader = new Reader(offsets, refSize, (int)bodyEnd);
+            return reader.ReadObject(data, (int)rootIndex, 0);
+        }
+        catch (Exception ex) when (ex is ArgumentOutOfRangeException or IndexOutOfRangeException or OverflowException)
+        {
+            // A read past the end of the data: the plist is cut short or its fields disagree.
+            throw new InvalidDataException("bplist is truncated or malformed.", ex);
+        }
     }
 
     /// <summary>
@@ -302,125 +344,194 @@ internal static class BinaryPlist
     /// </summary>
     private const int MaxDepth = 64;
 
-    private static object? ReadObject(ReadOnlySpan<byte> data, int[] offsets, int refSize, int index, int depth)
+    /// <summary>
+    /// One parse. Each object is read once and kept: a container that names the same child
+    /// many times gets the one parsed child back. Without that, a small plist whose every
+    /// level names the level below twice is parsed two to the power of its depth times.
+    /// </summary>
+    private sealed class Reader(int[] offsets, int refSize, int bodyEnd)
     {
-        if (depth > MaxDepth)
+        private const byte NotRead = 0;
+        private const byte Reading = 1;
+        private const byte Done = 2;
+
+        private readonly object?[] _values = new object?[offsets.Length];
+        private readonly byte[] _state = new byte[offsets.Length];
+
+        internal object? ReadObject(ReadOnlySpan<byte> data, int index, int depth)
         {
-            throw new InvalidDataException("bplist nesting too deep.");
+            if (depth > MaxDepth)
+            {
+                throw new InvalidDataException("bplist nesting too deep.");
+            }
+
+            if (index < 0 || index >= offsets.Length)
+            {
+                return null;
+            }
+
+            if (_state[index] == Done)
+            {
+                return _values[index];
+            }
+
+            if (_state[index] == Reading)
+            {
+                throw new InvalidDataException("bplist object contains itself.");
+            }
+
+            _state[index] = Reading;
+            var value = Parse(data, index, depth);
+            _values[index] = value;
+            _state[index] = Done;
+            return value;
         }
 
-        if (index < 0 || index >= offsets.Length)
+        private object? Parse(ReadOnlySpan<byte> data, int index, int depth)
         {
+            var pos = offsets[index];
+            var marker = data[pos];
+            var type = marker & 0xF0;
+            var length = marker & 0x0F;
+
+            switch (type)
+            {
+                case 0x00:
+                {
+                    return marker switch { 0x08 => false, 0x09 => true, _ => null };
+                }
+
+                case 0x10:
+                {
+                    // 1, 2, 4, 8 or 16 bytes. Anything wider is not an integer the format has.
+                    if (length > 4)
+                    {
+                        throw new InvalidDataException($"Unsupported bplist integer width {1 << length}.");
+                    }
+
+                    var width = 1 << length;
+                    return (long)ReadSized(data[(pos + 1)..], width);
+                }
+
+                case 0x20:
+                {
+                    // The nibble is the width exponent: 0x22 is a 4-byte float, 0x23 an 8-byte
+                    // double. Reading eight bytes either way decodes a float32 as garbage that
+                    // spills into the next object.
+                    if (length == 2)
+                    {
+                        return (double)BinaryPrimitives.ReadSingleBigEndian(data[(pos + 1)..]);
+                    }
+
+                    if (length == 3)
+                    {
+                        return BinaryPrimitives.ReadDoubleBigEndian(data[(pos + 1)..]);
+                    }
+
+                    throw new InvalidDataException($"Unsupported bplist real width {1 << length}.");
+                }
+
+                case 0x30:
+                {
+                    // CFDate - the same big-endian double as a real, counted from Apple's epoch
+                    // rather than Unix's. The writer has emitted these since the now-playing push
+                    // needed one; a reader that couldn't take them back made the format
+                    // asymmetric, which is only ever discovered by something that reads its own
+                    // output.
+                    return AppleEpoch.AddSeconds(BinaryPrimitives.ReadDoubleBigEndian(data[(pos + 1)..]));
+                }
+
+                case 0x40:
+                {
+                    var (len, start) = ReadLength(data, pos, length, bytesPerItem: 1);
+                    return data.Slice(start, len).ToArray();
+                }
+
+                case 0x50:
+                {
+                    var (len, start) = ReadLength(data, pos, length, bytesPerItem: 1);
+                    return Encoding.ASCII.GetString(data.Slice(start, len));
+                }
+
+                case 0x60:
+                {
+                    var (len, start) = ReadLength(data, pos, length, bytesPerItem: 2);
+                    return Encoding.BigEndianUnicode.GetString(data.Slice(start, len * 2));
+                }
+
+                case 0xA0:
+                {
+                    var (len, start) = ReadLength(data, pos, length, bytesPerItem: refSize);
+                    var array = new List<object?>(len);
+                    for (var i = 0; i < len; i++)
+                    {
+                        array.Add(ReadObject(data, ChildIndex(data, start + (i * refSize)), depth + 1));
+                    }
+                    return array;
+                }
+
+                case 0xD0:
+                {
+                    var (len, start) = ReadLength(data, pos, length, bytesPerItem: 2 * refSize);
+                    var dict = new Dictionary<string, object?>();
+                    for (var i = 0; i < len; i++)
+                    {
+                        var keyIndex = ChildIndex(data, start + (i * refSize));
+                        var valueIndex = ChildIndex(data, start + ((len + i) * refSize));
+                        if (ReadObject(data, keyIndex, depth + 1) is string key)
+                        {
+                            dict[key] = ReadObject(data, valueIndex, depth + 1);
+                        }
+                    }
+                    return dict;
+                }
+            }
+
             return null;
         }
 
-        var pos = offsets[index];
-        var marker = data[pos];
-        var type = marker & 0xF0;
-        var length = marker & 0x0F;
-
-        switch (type)
+        /// <summary>An object id a container names. One beyond the table reads as "no object", as before.</summary>
+        private int ChildIndex(ReadOnlySpan<byte> data, int at)
         {
-            case 0x00:
-            {
-                return marker switch { 0x08 => false, 0x09 => true, _ => null };
-            }
-
-            case 0x10:
-            {
-                var width = 1 << length;
-                return (long)ReadSized(data[(pos + 1)..], width);
-            }
-
-            case 0x20:
-            {
-                // The nibble is the width exponent: 0x22 is a 4-byte float, 0x23 an 8-byte
-                // double. Reading eight bytes either way decodes a float32 as garbage that
-                // spills into the next object.
-                if (length == 2)
-                {
-                    return (double)BinaryPrimitives.ReadSingleBigEndian(data[(pos + 1)..]);
-                }
-
-                if (length == 3)
-                {
-                    return BinaryPrimitives.ReadDoubleBigEndian(data[(pos + 1)..]);
-                }
-
-                throw new InvalidDataException($"Unsupported bplist real width {1 << length}.");
-            }
-
-            case 0x30:
-            {
-                // CFDate - the same big-endian double as a real, counted from Apple's epoch
-                // rather than Unix's. The writer has emitted these since the now-playing push
-                // needed one; a reader that couldn't take them back made the format
-                // asymmetric, which is only ever discovered by something that reads its own
-                // output.
-                return AppleEpoch.AddSeconds(BinaryPrimitives.ReadDoubleBigEndian(data[(pos + 1)..]));
-            }
-
-            case 0x40:
-            {
-                var (len, start) = ReadLength(data, pos, length);
-                return data.Slice(start, len).ToArray();
-            }
-
-            case 0x50:
-            {
-                var (len, start) = ReadLength(data, pos, length);
-                return Encoding.ASCII.GetString(data.Slice(start, len));
-            }
-
-            case 0x60:
-            {
-                var (len, start) = ReadLength(data, pos, length);
-                return Encoding.BigEndianUnicode.GetString(data.Slice(start, len * 2));
-            }
-
-            case 0xA0:
-            {
-                var (len, start) = ReadLength(data, pos, length);
-                var array = new List<object?>(len);
-                for (var i = 0; i < len; i++)
-                {
-                    array.Add(ReadObject(data, offsets, refSize, (int)ReadSized(data[(start + (i * refSize))..], refSize), depth + 1));
-                }
-                return array;
-            }
-
-            case 0xD0:
-            {
-                var (len, start) = ReadLength(data, pos, length);
-                var dict = new Dictionary<string, object?>();
-                for (var i = 0; i < len; i++)
-                {
-                    var keyIndex = (int)ReadSized(data[(start + (i * refSize))..], refSize);
-                    var valueIndex = (int)ReadSized(data[(start + ((len + i) * refSize))..], refSize);
-                    if (ReadObject(data, offsets, refSize, keyIndex, depth + 1) is string key)
-                    {
-                        dict[key] = ReadObject(data, offsets, refSize, valueIndex, depth + 1);
-                    }
-                }
-                return dict;
-            }
+            var id = ReadSized(data[at..], refSize);
+            return id < (ulong)offsets.Length ? (int)id : -1;
         }
 
-        return null;
-    }
-
-    /// <summary>Resolves a marker's length, following the spill integer when the nibble is 0xF.</summary>
-    private static (int Length, int Start) ReadLength(ReadOnlySpan<byte> data, int pos, int nibble)
-    {
-        if (nibble != 0x0F)
+        /// <summary>
+        /// Resolves a marker's length, following the spill integer when the nibble is 0xF. The
+        /// length counts items of <paramref name="bytesPerItem"/> bytes each; one that needs
+        /// more bytes than are left in the data is refused before anything is sized by it.
+        /// </summary>
+        private (int Length, int Start) ReadLength(ReadOnlySpan<byte> data, int pos, int nibble, int bytesPerItem)
         {
-            return (nibble, pos + 1);
-        }
+            ulong length;
+            int start;
 
-        var intMarker = data[pos + 1];
-        var width = 1 << (intMarker & 0x0F);
-        var length = (int)ReadSized(data[(pos + 2)..], width);
-        return (length, pos + 2 + width);
+            if (nibble != 0x0F)
+            {
+                length = (ulong)nibble;
+                start = pos + 1;
+            }
+            else
+            {
+                var intMarker = data[pos + 1];
+                if ((intMarker & 0xF0) != 0x10 || (intMarker & 0x0F) > 3)
+                {
+                    throw new InvalidDataException("bplist length is not an integer.");
+                }
+
+                var width = 1 << (intMarker & 0x0F);
+                length = ReadSized(data[(pos + 2)..], width);
+                start = pos + 2 + width;
+            }
+
+            if (start > bodyEnd || length > (ulong)(bodyEnd - start) / (ulong)bytesPerItem)
+            {
+                throw new InvalidDataException("bplist object is longer than the data.");
+            }
+
+            return ((int)length, start);
+        }
     }
 
     private static ulong ReadSized(ReadOnlySpan<byte> data, int size)

@@ -1,6 +1,12 @@
 # Changelog
 
-## v0.17.51 (Current)
+## v0.17.52 (Current)
+
+### AirPlay
+
+- A malformed reply from a speaker is refused. Before, it could use up all memory or stall OrgZ
+
+## v0.17.51
 
 ### Library sharing
 
