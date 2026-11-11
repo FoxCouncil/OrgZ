@@ -2686,13 +2686,13 @@ internal partial class MainWindowViewModel : ObservableObject, IDisposable
     }
 
     [RelayCommand]
-    private void OpenManual() => HtmlInlinesBuilder.OpenUrl(ManualUrl);
+    private void OpenManual() => Helpers.WebLink.Open(ManualUrl);
 
     [RelayCommand]
-    private void OpenGitHub() => HtmlInlinesBuilder.OpenUrl(GitHubUrl);
+    private void OpenGitHub() => Helpers.WebLink.Open(GitHubUrl);
 
     [RelayCommand]
-    private void ReportBug() => HtmlInlinesBuilder.OpenUrl($"{GitHubUrl}/issues/new");
+    private void ReportBug() => Helpers.WebLink.Open($"{GitHubUrl}/issues/new");
 
     [RelayCommand]
     internal async Task ShowAbout()
@@ -2764,14 +2764,7 @@ internal partial class MainWindowViewModel : ObservableObject, IDisposable
         };
 
         var ghButton = (Button)((StackPanel)dialog.Content!).Children[^1];
-        ghButton.Click += (_, _) =>
-        {
-            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo
-            {
-                FileName = "https://github.com/FoxCouncil/OrgZ",
-                UseShellExecute = true
-            });
-        };
+        ghButton.Click += (_, _) => Helpers.WebLink.Open(GitHubUrl);
 
         await dialog.ShowDialog(_window);
     }

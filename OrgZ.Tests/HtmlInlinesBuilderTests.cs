@@ -82,4 +82,22 @@ public class HtmlInlinesBuilderTests
         var inlines = HtmlInlinesBuilder.Build("just some plain notes");
         Assert.All(inlines.OfType<Run>(), r => Assert.Null(HtmlInlinesBuilder.GetUrl(r)));
     }
+
+    [Theory]
+    [InlineData("file:///C:/Windows/System32/calc.exe")]
+    [InlineData("search-ms:query=x")]
+    [InlineData("ms-settings:privacy")]
+    [InlineData("javascript:alert(1)")]
+    [InlineData("mailto:show@example.com")]
+    [InlineData(@"\\host\share\x.exe")]
+    [InlineData(@"C:\Windows\System32\calc.exe")]
+    [InlineData("/usr/bin/open")]
+    [InlineData("example.com/page")]
+    public void Build_anchor_that_is_not_a_web_address_stays_as_plain_text(string href)
+    {
+        var inlines = HtmlInlinesBuilder.Build($"See <a href=\"{href}\">the show</a> page");
+
+        Assert.All(inlines.OfType<Run>(), r => Assert.Null(HtmlInlinesBuilder.GetUrl(r)));
+        Assert.Contains("the show", string.Concat(inlines.OfType<Run>().Select(r => r.Text)));
+    }
 }

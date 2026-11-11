@@ -1,6 +1,12 @@
 # Changelog
 
-## v0.17.47 (Current)
+## v0.17.48 (Current)
+
+### Podcasts
+
+- A link in show notes, a feed or a station's homepage opens only when it is an http or https address. Before, any address was handed to the system, which could start a program
+
+## v0.17.47
 
 ### Background service
 

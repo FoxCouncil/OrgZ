@@ -68,6 +68,6 @@ public partial class AudiobooksPanel : UserControl
     {
         // Checkout / sign-up has no API and stays on libro.fm - open it in the browser, tagged
         // with our version so Libro can attribute signups. (Swap in an Awin affiliate link once approved.)
-        OrgZ.Helpers.HtmlInlinesBuilder.OpenUrl($"https://libro.fm/users/new?utm_source=orgz-app-v{App.Version}");
+        OrgZ.Helpers.WebLink.Open($"https://libro.fm/users/new?utm_source=orgz-app-v{App.Version}");
     }
 }

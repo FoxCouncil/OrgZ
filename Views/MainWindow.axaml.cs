@@ -1618,22 +1618,8 @@ public partial class MainWindow : Window
 
     private void ContextMenu_Homepage(object? sender, RoutedEventArgs e)
     {
-        if (_viewModel.SelectedItem?.HomepageUrl != null)
-        {
-            try
-            {
-                var psi = new System.Diagnostics.ProcessStartInfo
-                {
-                    FileName = _viewModel.SelectedItem.HomepageUrl,
-                    UseShellExecute = true
-                };
-                System.Diagnostics.Process.Start(psi);
-            }
-            catch
-            {
-                // Invalid URL
-            }
-        }
+        // The address comes from a radio directory, a feed or a shared library.
+        Helpers.WebLink.Open(_viewModel.SelectedItem?.HomepageUrl);
     }
 
     // -- Main-window VU meter (mirror of MiniPlayer's LCD visualizer) -----

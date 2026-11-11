@@ -400,7 +400,7 @@ public partial class MediaInfoDialog : Window
             return;
         }
 
-        HtmlInlinesBuilder.OpenUrl(url);
+        WebLink.Open(url);
         e.Handled = true;
     }
 

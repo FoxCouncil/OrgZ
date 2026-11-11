@@ -84,7 +84,7 @@ public partial class PodcastsFeedDetailView : UserControl
             return;
         }
 
-        HtmlInlinesBuilder.OpenUrl(url);
+        WebLink.Open(url);
         e.Handled = true;
     }
 

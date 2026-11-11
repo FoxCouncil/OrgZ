@@ -1,6 +1,5 @@
 // Copyright (c) 2026 FoxCouncil (https://github.com/FoxCouncil/OrgZ)
 
-using System.Diagnostics;
 using System.Net;
 using System.Text.RegularExpressions;
 using Avalonia;
@@ -55,7 +54,7 @@ internal static class HtmlInlinesBuilder
     /// <see cref="SelectableTextBlock.Inlines"/>. Hyperlink runs carry their
     /// URL through <see cref="UrlProperty"/>; a host control wires a tap
     /// handler that resolves which inline was hit and dispatches via
-    /// <see cref="OpenUrl"/>.
+    /// <see cref="WebLink.Open(string?)"/>.
     /// </summary>
     public static List<Inline> Build(string? html)
     {
@@ -75,7 +74,8 @@ internal static class HtmlInlinesBuilder
             var url = WebUtility.HtmlDecode(m.Groups[1].Value).Trim();
             var label = StripInnerTags(m.Groups[2].Value);
 
-            if (string.IsNullOrEmpty(url))
+            // An address OrgZ will not open is not drawn as a link: the label stays, as text.
+            if (!WebLink.IsWeb(url))
             {
                 return label;
             }
@@ -243,30 +243,5 @@ internal static class HtmlInlinesBuilder
     public static void SetUrl(Inline element, string? value)
     {
         element.SetValue(UrlProperty, value);
-    }
-
-    /// <summary>
-    /// Opens <paramref name="url"/> with the OS default handler.
-    /// </summary>
-    public static void OpenUrl(string url)
-    {
-        if (string.IsNullOrWhiteSpace(url))
-        {
-            return;
-        }
-
-        try
-        {
-            Process.Start(new ProcessStartInfo
-            {
-                FileName = url,
-                UseShellExecute = true,
-            });
-        }
-        catch
-        {
-            // Best-effort: an invalid URL or a sandboxed shell just falls
-            // through silently. The link still selects/copies as text.
-        }
     }
 }
