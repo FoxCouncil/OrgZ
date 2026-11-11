@@ -29,7 +29,9 @@ internal static class UdpWait
             {
                 if (socket.Poll(SliceMilliseconds * 1000, SelectMode.SelectRead))
                 {
-                    return true;
+                    // Linux reports a socket that is being closed as readable. A cancel that
+                    // came first means "stop", whatever the socket says.
+                    return !token.IsCancellationRequested;
                 }
             }
             catch (ObjectDisposedException)
