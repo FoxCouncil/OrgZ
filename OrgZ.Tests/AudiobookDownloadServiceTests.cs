@@ -19,16 +19,16 @@ public class AudiobookDownloadServiceTests
     [Fact]
     public void Books_live_under_the_dot_audiobooks_folder_by_author_and_title()
     {
-        var dir = AudiobookDownloadService.TargetDirectoryFor(@"C:\Music", Book());
-        Assert.Equal(@"C:\Music\.audiobooks\Jane Author\The Book", dir);
+        var dir = AudiobookDownloadService.TargetDirectoryFor(NativePath.Of(@"C:\Music"), Book());
+        Assert.Equal(NativePath.Of(@"C:\Music\.audiobooks\Jane Author\The Book"), dir);
     }
 
     [Fact]
     public void Path_segments_sanitize_and_never_go_empty()
     {
         // Each invalid char becomes one underscore; trailing dots trim (Windows dislikes them).
-        Assert.Equal(@"C:\Music\.audiobooks\AC_DC_ Author\Book_ The _Sequel_",
-            AudiobookDownloadService.TargetDirectoryFor(@"C:\Music", Book(creator: "AC/DC: Author", title: "Book: The \"Sequel\"...")));
+        Assert.Equal(NativePath.Of(@"C:\Music\.audiobooks\AC_DC_ Author\Book_ The _Sequel_"),
+            AudiobookDownloadService.TargetDirectoryFor(NativePath.Of(@"C:\Music"), Book(creator: "AC/DC: Author", title: "Book: The \"Sequel\"...")));
 
         Assert.Equal("Unknown", AudiobookDownloadService.SanitizeSegment("..."));
         Assert.Equal("Unknown", AudiobookDownloadService.SanitizeSegment("   "));
@@ -98,6 +98,7 @@ public class AudiobookDownloadServiceTests
     [InlineData(@"C:\Music\audiobooks\book.mp3", false)]              // no dot - an ordinary folder
     public void Anything_under_dot_audiobooks_is_an_audiobook_by_location(string path, bool expected)
     {
+        path = NativePath.Of(path);
         Assert.Equal(expected, AudiobookDetector.IsInAudiobooksFolder(path));
         if (expected)
         {
@@ -276,7 +277,7 @@ public class AudiobookDownloadServiceTests
     [InlineData(@"C:\Music\Rush\Signals\01.mp3", null)]            // not managed at all
     public void Book_folder_scope_resolves_the_title_directory(string path, string? expected)
     {
-        Assert.Equal(expected, AudiobookDetector.BookFolderFor(path));
+        Assert.Equal(NativePath.Of(expected), AudiobookDetector.BookFolderFor(NativePath.Of(path)));
     }
 
     [Fact]
@@ -376,8 +377,8 @@ public class AudiobookDownloadServiceTests
                 file.Save();
             }
 
-            Assert.Equal(@"C:\Music\.audiobooks\Dan Simmons\Hyperion\chapter 01.wav",
-                AudiobookDownloadService.ImportDestinationFor(@"C:\Music", wav));
+            Assert.Equal(NativePath.Of(@"C:\Music\.audiobooks\Dan Simmons\Hyperion\chapter 01.wav"),
+                AudiobookDownloadService.ImportDestinationFor(NativePath.Of(@"C:\Music"), wav));
         }
         finally
         {
@@ -395,8 +396,8 @@ public class AudiobookDownloadServiceTests
             var m4b = Path.Combine(dir, "Some Book.m4b");
             File.WriteAllBytes(m4b, new byte[16]);   // TagLib can't read it - fallbacks stand
 
-            Assert.Equal(@"C:\Music\.audiobooks\Unknown Author\Some Book\Some Book.m4b",
-                AudiobookDownloadService.ImportDestinationFor(@"C:\Music", m4b));
+            Assert.Equal(NativePath.Of(@"C:\Music\.audiobooks\Unknown Author\Some Book\Some Book.m4b"),
+                AudiobookDownloadService.ImportDestinationFor(NativePath.Of(@"C:\Music"), m4b));
         }
         finally
         {

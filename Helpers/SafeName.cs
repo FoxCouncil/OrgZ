@@ -49,6 +49,9 @@ public static class SafeName
         '"', '<', '>', '|', ':', '*', '?', '\\', '/',
     ];
 
+    /// <summary>True for a character no file name may hold, on any platform OrgZ writes for.</summary>
+    public static bool IsInvalid(char c) => Array.IndexOf(Invalid, c) >= 0;
+
     /// <summary>Shorthand for <see cref="Style.ReplaceOnly"/> - the on-device iPod path form.</summary>
     public static string ReplaceOnly(string value) => For(value, Style.ReplaceOnly);
 

@@ -70,7 +70,7 @@ public class LibroFmClientTests
         var listing = AudiobookDownloadService.ListingFor(book);
 
         Assert.Equal("libro:9781234567890", listing.Identifier);
-        Assert.Equal(@"C:\Music\.audiobooks\Jane Author\The Book",
-            AudiobookDownloadService.TargetDirectoryFor(@"C:\Music", listing));
+        Assert.Equal(NativePath.Of(@"C:\Music\.audiobooks\Jane Author\The Book"),
+            AudiobookDownloadService.TargetDirectoryFor(NativePath.Of(@"C:\Music"), listing));
     }
 }

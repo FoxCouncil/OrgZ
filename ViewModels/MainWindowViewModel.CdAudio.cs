@@ -1085,12 +1085,9 @@ internal partial class MainWindowViewModel
         static string Clean(string? part, string fallback)
         {
             var s = string.IsNullOrWhiteSpace(part) ? fallback : part.Trim();
-            foreach (var c in Path.GetInvalidFileNameChars())
-            {
-                s = s.Replace(c, '_');
-            }
 
-            return s.Replace('/', '_').Replace('\\', '_');
+            // The fixed set on every platform: a disc burned on macOS or Linux is read on Windows.
+            return Helpers.SafeName.ReplaceOnly(s);
         }
 
         var files = new List<DataBurnFile>(sources.Count);

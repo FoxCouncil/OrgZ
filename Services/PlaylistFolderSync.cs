@@ -86,8 +86,9 @@ public static class PlaylistFolderSync
             return "Playlist";
         }
 
-        var invalid = Path.GetInvalidFileNameChars();
-        var cleaned = new string(playlistName.Select(c => invalid.Contains(c) ? '-' : c).ToArray());
+        // The fixed set, not Path.GetInvalidFileNameChars(): on macOS and Linux that is only NUL
+        // and '/', and a playlist file named there must still open on Windows.
+        var cleaned = new string(playlistName.Select(c => Helpers.SafeName.IsInvalid(c) ? '-' : c).ToArray());
 
         // Trailing dots and spaces cannot be opened on Windows.
         cleaned = cleaned.Trim().TrimEnd('.', ' ');

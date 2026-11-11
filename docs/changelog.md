@@ -1,6 +1,12 @@
 # Changelog
 
-## v0.17.41 (Current)
+## v0.17.42 (Current)
+
+### Library
+
+- Playlist files and data disc file names made on macOS and Linux no longer hold characters that Windows cannot open
+
+## v0.17.41
 
 ### AirPlay
 
