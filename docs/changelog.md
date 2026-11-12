@@ -1,6 +1,12 @@
 # Changelog
 
-## v0.17.57 (Current)
+## v0.17.58 (Current)
+
+### Library
+
+- Fixed **Rating**, **Sync** and **Sync to Library** in the right-click menu acting on one track instead of the whole selection
+
+## v0.17.57
 
 ### Audiobooks
 

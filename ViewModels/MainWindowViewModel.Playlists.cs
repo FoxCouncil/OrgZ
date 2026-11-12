@@ -1044,6 +1044,28 @@ internal partial class MainWindowViewModel
     }
 
     /// <summary>
+    /// Row menu > Sync > (device) for the whole selection. One track takes the single-track
+    /// path above; several go through the same multi-track sync a playlist uses (one batch
+    /// write, host-side work ahead of the copy, one summary), with no playlist written.
+    /// Selected rows the device cannot take (a stream, a track already on a device) are left out.
+    /// </summary>
+    internal async Task SyncItemsToDeviceAsync(IReadOnlyList<MediaItem> items, ConnectedDevice device)
+    {
+        var tracks = items.Where(i => CanSyncItemToDevice(i, device)).ToList();
+        if (tracks.Count == 0)
+        {
+            return;
+        }
+        if (tracks.Count == 1)
+        {
+            await SyncItemToDeviceAsync(tracks[0], device);
+            return;
+        }
+
+        await SyncPlaylistToDeviceAsync(null, tracks, device, isSelection: true);
+    }
+
+    /// <summary>
     /// THE one way a track's bytes land on a device - drag-drop, right-click Sync, playlist sync,
     /// full device sync, and audiobook sync all funnel here so the gestures can never diverge again.
     /// The LCD detail row shows the live phase + track title ("Transcoding “X”…" / "Copying “X”…")
@@ -1955,6 +1977,15 @@ internal partial class MainWindowViewModel
         }
     }
 
+    /// <summary>Row menu > Rating: the rating goes to every selected track.</summary>
+    internal void SetRating(IReadOnlyList<MediaItem> items, int? rating)
+    {
+        foreach (var item in items)
+        {
+            SetRating(item, rating);
+        }
+    }
+
     internal void SetRating(MediaItem item, int? rating)
     {
         if (item.Kind != MediaKind.Music)
@@ -2503,22 +2534,48 @@ internal partial class MainWindowViewModel
     /// devices); soft duplicates (same title + artist already in the library), low-quality sources
     /// (&lt; 128 kbps), and extension/format mismatches warn before anything is copied.
     /// </summary>
-    internal async Task SyncDeviceTrackToLibraryAsync(MediaItem deviceItem, bool addToFavorites, int? playlistId)
+    internal Task SyncDeviceTrackToLibraryAsync(MediaItem deviceItem, bool addToFavorites, int? playlistId)
+        => SyncDeviceTrackToLibraryAsync(deviceItem, addToFavorites, playlistId, nameTheTrack: false);
+
+    /// <summary>
+    /// Row menu > Sync to Library for the whole selection: each selected device track in turn.
+    /// A track with a warning asks on its own, and with several tracks the question names the
+    /// track; a "no" leaves that one track out and the rest go on.
+    /// </summary>
+    internal async Task SyncDeviceTracksToLibraryAsync(IReadOnlyList<MediaItem> deviceItems, bool addToFavorites, int? playlistId)
+    {
+        int done = 0;
+        foreach (var deviceItem in deviceItems)
+        {
+            if (await SyncDeviceTrackToLibraryAsync(deviceItem, addToFavorites, playlistId, nameTheTrack: deviceItems.Count > 1))
+            {
+                done++;
+            }
+        }
+
+        if (deviceItems.Count > 1)
+        {
+            UpdateMainStatus($"Synced {done} of {deviceItems.Count} tracks to {(addToFavorites ? "Favorites" : playlistId != null ? "the playlist" : "your library")}.");
+        }
+    }
+
+    /// <summary>True when the track was copied and imported.</summary>
+    private async Task<bool> SyncDeviceTrackToLibraryAsync(MediaItem deviceItem, bool addToFavorites, int? playlistId, bool nameTheTrack)
     {
         if (deviceItem.Source?.StartsWith("device:", StringComparison.Ordinal) != true || string.IsNullOrEmpty(deviceItem.FilePath) || !File.Exists(deviceItem.FilePath))
         {
             UpdateMainStatus($"Can't sync “{deviceItem.Title}” — the file isn't reachable on the device.");
-            return;
+            return false;
         }
         if (string.IsNullOrEmpty(App.FolderPath))
         {
             UpdateMainStatus("No library folder is configured.");
-            return;
+            return false;
         }
         if (IsProtectedTrack(deviceItem.FilePath))
         {
             UpdateMainStatus($"“{deviceItem.Title}” is FairPlay-protected — it can't be synced to the library.");
-            return;
+            return false;
         }
 
         var warnings = new List<string>();
@@ -2539,10 +2596,12 @@ internal partial class MainWindowViewModel
         }
         if (warnings.Count > 0)
         {
-            var confirm = new Views.ConfirmDialog("Sync to Library", string.Join("\n\n", warnings) + "\n\nSync anyway?", "Sync");
+            // With several tracks in one gesture the question says which track it is about.
+            var about = nameTheTrack ? $"“{deviceItem.Title ?? Path.GetFileName(deviceItem.FilePath)}”\n\n" : string.Empty;
+            var confirm = new Views.ConfirmDialog("Sync to Library", about + string.Join("\n\n", warnings) + "\n\nSync anyway?", "Sync");
             if (!await confirm.ShowDialog<bool>(_window))
             {
-                return;
+                return false;
             }
         }
 
@@ -2573,7 +2632,7 @@ internal partial class MainWindowViewModel
         {
             _log.Error(ex, "Reverse sync copy failed: {Source} -> {Dest}", deviceItem.FilePath, dest);
             UpdateMainStatus($"Couldn't copy “{deviceItem.Title}” — {ex.Message}");
-            return;
+            return false;
         }
 
         // Import directly (the folder watcher would eventually catch it, but the caller needs the
@@ -2582,7 +2641,7 @@ internal partial class MainWindowViewModel
         if (item == null)
         {
             UpdateMainStatus($"Copied “{deviceItem.Title}” but couldn't import it.");
-            return;
+            return false;
         }
         _allItems.Add(item);
         await AnalyzeAllFilesAsync([item]);
@@ -2601,6 +2660,7 @@ internal partial class MainWindowViewModel
 
         _log.Information("Reverse-synced “{Title}” from {Device} -> {Dest}", deviceItem.Title, deviceItem.Source, dest);
         UpdateMainStatus($"Synced “{item.Title ?? deviceItem.Title}” to {(addToFavorites ? "Favorites" : playlistId != null ? "the playlist" : "your library")}.");
+        return true;
     }
 
     /// <summary>FairPlay detection: the .m4p extension, or a 'drms' sample entry hiding inside an

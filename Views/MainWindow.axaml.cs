@@ -1371,13 +1371,7 @@ public partial class MainWindow : Window
     {
         // No Rating
         var noRating = new Avalonia.Controls.MenuItem { Header = "No Rating" };
-        noRating.Click += (_, _) =>
-        {
-            if (_viewModel.SelectedItem != null)
-            {
-                _viewModel.SetRating(_viewModel.SelectedItem, null);
-            }
-        };
+        noRating.Click += (_, _) => _viewModel.SetRating(SelectedTracks(), null);
         parent.Items.Add(noRating);
 
         parent.Items.Add(new Separator());
@@ -1387,13 +1381,7 @@ public partial class MainWindow : Window
             var stars = i;
             var label = new string('★', stars) + new string('☆', 5 - stars);
             var item = new Avalonia.Controls.MenuItem { Header = label };
-            item.Click += (_, _) =>
-            {
-                if (_viewModel.SelectedItem != null)
-                {
-                    _viewModel.SetRating(_viewModel.SelectedItem, stars);
-                }
-            };
+            item.Click += (_, _) => _viewModel.SetRating(SelectedTracks(), stars);
             parent.Items.Add(item);
         }
     }
@@ -1402,10 +1390,10 @@ public partial class MainWindow : Window
     {
         parent.Items.Clear();
 
-        var item = _viewModel.SelectedItem;
-        var targets = item is null
-            ? []
-            : _viewModel.ConnectedDevicesSnapshot().Where(d => _viewModel.CanSyncItemToDevice(item, d)).ToList();
+        // The whole selection, as every other entry of this menu: a device is offered when it can
+        // take at least one of the selected tracks.
+        var tracks = SelectedTracks();
+        var targets = _viewModel.ConnectedDevicesSnapshot().Where(d => tracks.Any(t => _viewModel.CanSyncItemToDevice(t, d))).ToList();
 
         if (targets.Count == 0)
         {
@@ -1416,16 +1404,10 @@ public partial class MainWindow : Window
         foreach (var device in targets)
         {
             var dev = device;   // capture
-            // Grey out a device the track is already on - the same "already there" cue the
-            // Add-to-Playlist submenu gives for the current playlist.
-            var entry = new Avalonia.Controls.MenuItem { Header = dev.SidebarLabel, IsEnabled = item is not null && !_viewModel.IsItemAlreadyOnDevice(item, dev) };
-            entry.Click += async (_, _) =>
-            {
-                if (_viewModel.SelectedItem is { } sel)
-                {
-                    await _viewModel.SyncItemToDeviceAsync(sel, dev);
-                }
-            };
+            // Grey out a device that already holds every selected track it could take - the same
+            // "already there" cue the Add-to-Playlist submenu gives for the current playlist.
+            var entry = new Avalonia.Controls.MenuItem { Header = dev.SidebarLabel, IsEnabled = tracks.Any(t => _viewModel.CanSyncItemToDevice(t, dev) && !_viewModel.IsItemAlreadyOnDevice(t, dev)) };
+            entry.Click += async (_, _) => await _viewModel.SyncItemsToDeviceAsync(SelectedTracks(), dev);
             parent.Items.Add(entry);
         }
     }
@@ -1435,23 +1417,11 @@ public partial class MainWindow : Window
         parent.Items.Clear();
 
         var music = new Avalonia.Controls.MenuItem { Header = "Music" };
-        music.Click += async (_, _) =>
-        {
-            if (_viewModel.SelectedItem is { } sel)
-            {
-                await _viewModel.SyncDeviceTrackToLibraryAsync(sel, addToFavorites: false, playlistId: null);
-            }
-        };
+        music.Click += async (_, _) => await _viewModel.SyncDeviceTracksToLibraryAsync(SelectedTracks(), addToFavorites: false, playlistId: null);
         parent.Items.Add(music);
 
         var favorites = new Avalonia.Controls.MenuItem { Header = "Favorites" };
-        favorites.Click += async (_, _) =>
-        {
-            if (_viewModel.SelectedItem is { } sel)
-            {
-                await _viewModel.SyncDeviceTrackToLibraryAsync(sel, addToFavorites: true, playlistId: null);
-            }
-        };
+        favorites.Click += async (_, _) => await _viewModel.SyncDeviceTracksToLibraryAsync(SelectedTracks(), addToFavorites: true, playlistId: null);
         parent.Items.Add(favorites);
 
         var playlists = _viewModel.FlattenedPlaylistItems().Where(p => p.PlaylistId.HasValue).ToList();
@@ -1462,13 +1432,7 @@ public partial class MainWindow : Window
             {
                 var playlistId = p.PlaylistId!.Value;
                 var entry = new Avalonia.Controls.MenuItem { Header = p.Name };
-                entry.Click += async (_, _) =>
-                {
-                    if (_viewModel.SelectedItem is { } sel)
-                    {
-                        await _viewModel.SyncDeviceTrackToLibraryAsync(sel, addToFavorites: false, playlistId: playlistId);
-                    }
-                };
+                entry.Click += async (_, _) => await _viewModel.SyncDeviceTracksToLibraryAsync(SelectedTracks(), addToFavorites: false, playlistId: playlistId);
                 parent.Items.Add(entry);
             }
         }

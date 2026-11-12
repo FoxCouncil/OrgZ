@@ -77,11 +77,14 @@ internal partial class MainWindowViewModel
     /// filesystem paths all live behind <see cref="IPodDevice.AddTrackAsync"/> / <see cref="IPodDevice.CreatePlaylistAsync"/>.
     /// </summary>
     /// <summary>A null <paramref name="name"/> syncs the tracks with NO native playlist - the
-    /// entire-library leg, which only fills the device's master list.</summary>
-    private async Task SyncPlaylistToDeviceAsync(string? name, IReadOnlyList<MediaItem> tracks, ConnectedDevice device)
+    /// entire-library leg, which only fills the device's master list. <paramref name="isSelection"/>
+    /// marks the tracks as a hand-picked selection (row menu > Sync) rather than the whole
+    /// library, so the messages count the tracks and do not say "your library".</summary>
+    private async Task SyncPlaylistToDeviceAsync(string? name, IReadOnlyList<MediaItem> tracks, ConnectedDevice device, bool isSelection = false)
     {
         using var volumeHold = DeviceVolumeHold.During(device.MountPath);
-        var label = name ?? "Music Library";
+        var label = name ?? (isSelection ? $"{tracks.Count} tracks" : "Music Library");
+        var quotedLabel = name is null && isSelection ? label : $"“{label}”";
         if (tracks.Count == 0)
         {
             UpdateMainStatus($"“{label}” is empty — nothing to sync.");
@@ -116,7 +119,7 @@ internal partial class MainWindowViewModel
                     keepAliveEnabled: true))
             {
                 _log.Information("Sync of {Name} to {Device} handed to the background service ({Count} track(s))", label, device.MountPath, missing.Count);
-                UpdateMainStatus($"Syncing “{label}” to {device.Name} in the background — it keeps going even if OrgZ closes.");
+                UpdateMainStatus($"Syncing {quotedLabel} to {device.Name} in the background — it keeps going even if OrgZ closes.");
                 await ReattachToServiceJobsAsync();
                 return;
             }
@@ -241,7 +244,9 @@ internal partial class MainWindowViewModel
                 UpdateMainStatus($"{device.Name} is full — {added} track(s) added, {didntFit} didn't fit.");
                 return;
             }
-            UpdateMainStatus(name is null
+            UpdateMainStatus(name is null && isSelection
+                ? $"Synced {playlistItems.Count} track(s) to {device.Name} — {added} new."
+                : name is null
                 ? $"Synced your library to {device.Name} — {playlistItems.Count} track(s), {added} new."
                 : ipod.SupportsPlaylists
                 ? $"Synced “{name}” to {device.Name} — {playlistItems.Count} track(s), {added} new."

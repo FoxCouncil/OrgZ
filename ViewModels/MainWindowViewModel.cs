@@ -1711,6 +1711,12 @@ internal partial class MainWindowViewModel : ObservableObject, IDisposable
     /// <summary>Re-applies the active view's filter.</summary>
     internal void RefreshView() => ApplyFilter();
 
+    /// <summary>
+    /// Connects a device the way device detection does: sidebar entry, view, library read.
+    /// A headless window has no detection service running, so a test hands the device in here.
+    /// </summary>
+    internal Task ConnectDeviceForTests(ConnectedDevice device) => HandleDeviceConnectedAsync(device);
+
     /// <summary>The CD-track backing list, for seeding an inserted disc.</summary>
     internal IList<MediaItem> CdTrackList => _cdTracks;
 
