@@ -1,6 +1,12 @@
 # Changelog
 
-## v0.17.58 (Current)
+## v0.17.59 (Current)
+
+### Sharing
+
+- Renamed **Import Playlist** on a shared playlist to **Copy to Library**, so it no longer shares a name with **File > Import Playlist...**
+
+## v0.17.58
 
 ### Library
 

@@ -632,7 +632,11 @@ public partial class Sidebar : UserControl
         SelectOnly(ShareTreeView, item);
     }
 
-    /// <summary>Right-click on a share's remote playlist offers Import; the share row itself has no verbs.</summary>
+    /// <summary>
+    /// Right-click on a share's remote playlist offers to copy it; the share row itself has no
+    /// verbs. The label is not "Import Playlist": that is the File menu command that reads a
+    /// playlist file, and one label names one command.
+    /// </summary>
     private void ShareTreeView_ContextRequested(object? sender, Avalonia.Input.ContextRequestedEventArgs e)
     {
         var treeItem = (e.Source as Visual)?.FindAncestorOfType<TreeViewItem>();
@@ -645,7 +649,7 @@ public partial class Sidebar : UserControl
         }
 
         var menu = new ContextMenu();
-        var import = new MenuItem { Header = "Import Playlist" };
+        var import = new MenuItem { Header = "Copy to Library" };
         import.Click += async (_, _) => await vm.ImportSharePlaylistAsync(sb);
         menu.Items.Add(import);
 

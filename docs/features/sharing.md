@@ -62,8 +62,8 @@ from the list. New tracks added on the remote show up on the next refresh.
 - **Tracks**: select them and drag them onto **Music** in the sidebar. Each is
   downloaded over its stream URL and filed in your library folder the same way a
   CD rip is.
-- **A whole playlist**: right-click it under the share and choose **Import
-  Playlist**. The tracks are copied first, then a local playlist is created from
+- **A whole playlist**: right-click it under the share and choose **Copy to
+  Library**. The tracks are copied first, then a local playlist is created from
   the ones that made it.
 
 ## Troubleshooting

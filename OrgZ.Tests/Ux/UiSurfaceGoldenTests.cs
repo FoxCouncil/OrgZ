@@ -233,6 +233,69 @@ public sealed class UiSurfaceGoldenTests : IDisposable
     [Fact]
     public Task Right_click_on_a_favorites_row() => CheckGestureAsync("gesture-favorites-row-menu", () => MainWindowOn("Favorites"), window => RightClickRow(window, 1));
 
+    /// <summary>Another OrgZ library mounted from the network, with two playlists.</summary>
+    private static MainWindow MainWindowWithShare()
+    {
+        var window = new MainWindow(screenshotMode: true);
+        var vm = window.ViewModel;
+
+        var share = new OrgZ.Services.Sharing.DiscoveredShare("Studio Library", "studio.local", 7391, "10.0.0.24");
+        var source = $"share:{share.Key}";
+
+        var tracks = UxSession.SampleLibrary()
+            .Where(i => i.Kind == MediaKind.Music)
+            .Select(t => new MediaItem
+            {
+                Id = $"{source}/{t.Id}",
+                Kind = MediaKind.Music,
+                Title = t.Title,
+                Artist = t.Artist,
+                Album = t.Album,
+                Track = t.Track,
+                Duration = t.Duration,
+                Extension = t.Extension,
+                Source = source,
+                StreamUrl = $"{share.BaseUrl}/stream",
+                IsAnalyzed = true,
+            })
+            .ToList();
+
+        var playlists = new List<OrgZ.Services.Sharing.ShareDiscovery.SharePlaylist>
+        {
+            new("Favorites", tracks.Take(2).Select(t => t.Id).ToList(), "favorites"),
+            new("Night Drive", tracks.Skip(3).Select(t => t.Id).ToList()),
+        };
+
+        vm.SetItems([]);
+        vm.MountShareForScreenshots(share, tracks, playlists);
+        vm.SelectedSidebarItem = vm.ShareItems.First();
+        vm.UpdateData();
+        return window;
+    }
+
+    /// <summary>
+    /// Right-clicks the sidebar entry named <paramref name="name"/> and returns the menu that
+    /// opens. The sidebar builds these menus at the click, so the menu is taken from the
+    /// "opened" event it raises.
+    /// </summary>
+    private static Avalonia.LogicalTree.ILogical RightClickSidebarEntry(Window window, string name)
+    {
+        ContextMenu? opened = null;
+        using var watch = MenuBase.OpenedEvent.AddClassHandler<ContextMenu>((menu, _) => opened = menu);
+
+        var entry = window.GetVisualDescendants().OfType<TreeViewItem>().First(i => i.IsEffectivelyVisible && i.DataContext is SidebarItem { Name: var n } && n == name);
+        var at = entry.TranslatePoint(new Avalonia.Point(40, 10), window) ?? throw new InvalidOperationException("The sidebar entry is not on screen");
+
+        window.MouseDown(at, Avalonia.Input.MouseButton.Right);
+        window.MouseUp(at, Avalonia.Input.MouseButton.Right);
+        UxSession.Settle();
+
+        return opened ?? throw new InvalidOperationException($"The right-click on '{name}' did not open a menu");
+    }
+
+    [Fact]
+    public Task Right_click_on_a_shared_playlist() => CheckGestureAsync("gesture-share-playlist-menu", MainWindowWithShare, window => RightClickSidebarEntry(window, "Night Drive"));
+
     // ── Dialogs ───────────────────────────────────────────────
 
     [Fact]
