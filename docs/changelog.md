@@ -1,6 +1,12 @@
 # Changelog
 
-## v0.17.66 (Current)
+## v0.17.67 (Current)
+
+### Library
+
+- Fixed group headers of a grouped view staying in memory after the view was left
+
+## v0.17.66
 
 ### Podcasts
 

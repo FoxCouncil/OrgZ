@@ -716,11 +716,15 @@ public partial class MainWindow : Window
     private string? _currentGroupedViewKey;
 
     /// <summary>
-    /// Headers already wired to <see cref="OnGroupHeaderStateChanged"/>. The DataGrid recycles a
-    /// small, viewport-sized pool of these and hands the same instances back for different groups,
-    /// so this stays bounded and the observer reads the group off the header at fire time.
+    /// Headers already wired to <see cref="OnGroupHeaderStateChanged"/>. The DataGrid hands the
+    /// same header back for different groups while a view is shown, so the observer reads the
+    /// group off the header at fire time. A view that is left takes its headers with it and the
+    /// next visit draws new ones (measured: 10 new headers per visit to Radio), so this table
+    /// holds them weakly: a strong set kept every header ever drawn for the life of the window.
     /// </summary>
-    private readonly HashSet<DataGridRowGroupHeader> _observedHeaders = new();
+    private readonly System.Runtime.CompilerServices.ConditionalWeakTable<DataGridRowGroupHeader, object> _observedHeaders = new();
+
+    private static readonly object ObservedMarker = new();
 
     /// <summary>
     /// Group keys we've already applied the saved expansion state to during this view
@@ -767,7 +771,7 @@ public partial class MainWindow : Window
         // bind time by OnGridItemsSourceChanged (which also covers groups that haven't realized
         // yet). All that remains is watching each header for changes to its real expanded state.
         var header = e.RowGroupHeader;
-        if (_observedHeaders.Add(header))
+        if (_observedHeaders.TryAdd(header, ObservedMarker))
         {
             header.Classes.CollectionChanged += (s, _) => OnGroupHeaderStateChanged(s as Classes, header);
         }
