@@ -31,7 +31,7 @@ public partial class LcdDisplay : UserControl
     private bool _vuActive;
     private long _vuLastFrameTicks;
     private MainWindowViewModel? _watchedViewModel;
-
+    private bool _inVisualTree;
 
     public LcdDisplay()
     {
@@ -59,23 +59,21 @@ public partial class LcdDisplay : UserControl
                 thumb.Margin = new Thickness(0, 1, 0, 0);
             }
         };
+        // The view model outlives a window (a mini-player is built for each switch), and a
+        // subscription to it keeps this control and its window in memory. So the control
+        // listens only while it is in a visual tree: a closed window lets go, and a control
+        // that returns to a tree takes up the current page and track again.
         DetachedFromVisualTree += (_, _) =>
         {
-            // Stop ticking while off-screen. _vuActive still tracks the active page,
-            // so AttachedToVisualTree restarts the meter if we return on the VU page.
-            _vuTimer?.Stop();
-            _marqueeCts?.Cancel();
+            _inVisualTree = false;
+            DetachFromViewModel();
         };
-        // When the LCD is hosted in a window whose DataContext is assigned before the
-        // window is shown (the mini-player), VU activation can be decided while this
-        // control isn't in a visual tree yet. Restart the meter once we're attached so
-        // it animates on the first switch to the mini-player.
+        // The mini-player's DataContext is assigned before the window is shown, when this
+        // control is not in a visual tree yet. The meter starts here, on the first show.
         AttachedToVisualTree += (_, _) =>
         {
-            if (_vuActive)
-            {
-                StartVuTimer();
-            }
+            _inVisualTree = true;
+            AttachToViewModel();
         };
     }
 
@@ -106,7 +104,7 @@ public partial class LcdDisplay : UserControl
         e.Handled = true;
     }
 
-    private void AttachToViewModel()
+    private void DetachFromViewModel()
     {
         if (_watchedViewModel != null)
         {
@@ -114,7 +112,17 @@ public partial class LcdDisplay : UserControl
             _watchedViewModel = null;
         }
 
-        if (DataContext is MainWindowViewModel vm)
+        // A running timer is held by the dispatcher, and it holds this control.
+        _vuTimer?.Stop();
+        _vuActive = false;
+        _marqueeCts?.Cancel();
+    }
+
+    private void AttachToViewModel()
+    {
+        DetachFromViewModel();
+
+        if (_inVisualTree && DataContext is MainWindowViewModel vm)
         {
             _watchedViewModel = vm;
             vm.PropertyChanged += OnViewModelPropertyChanged;

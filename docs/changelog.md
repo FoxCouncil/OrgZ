@@ -1,6 +1,12 @@
 # Changelog
 
-## v0.17.61 (Current)
+## v0.17.62 (Current)
+
+### Mini-Player
+
+- Fixed each closed mini-player staying in memory and its display going on reacting to the player
+
+## v0.17.61
 
 ### Devices
 
