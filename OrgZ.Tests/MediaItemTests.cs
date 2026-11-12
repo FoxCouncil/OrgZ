@@ -116,8 +116,8 @@ public class MediaItemTests
     [InlineData("application/x-mpegURL", "HLS")]
     [InlineData("audio/mpegurl", "HLS")]
     [InlineData("audio/x-mpegurl", "HLS")]
-    [InlineData("unknown", "-")]
-    [InlineData("UNDEFINED", "-")]
+    [InlineData("unknown", "—")]
+    [InlineData("UNDEFINED", "—")]
     public void CodecLabel_MapsKnownMimeTypes(string codec, string expected)
     {
         var item = new MediaItem { Id = "x", Kind = MediaKind.Radio, Codec = codec };
@@ -129,8 +129,8 @@ public class MediaItemTests
     {
         var nullItem = new MediaItem { Id = "x", Kind = MediaKind.Radio };
         var emptyItem = new MediaItem { Id = "y", Kind = MediaKind.Radio, Codec = "" };
-        Assert.Equal("-", nullItem.CodecLabel);
-        Assert.Equal("-", emptyItem.CodecLabel);
+        Assert.Equal("—", nullItem.CodecLabel);
+        Assert.Equal("—", emptyItem.CodecLabel);
     }
 
     [Fact]

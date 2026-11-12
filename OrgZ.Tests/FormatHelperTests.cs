@@ -95,7 +95,7 @@ public class FormatHelperTests
     [Fact]
     public void FormatDateWithRelative_returns_dash_for_null()
     {
-        Assert.Equal("-", FormatHelper.FormatDateWithRelative(null));
+        Assert.Equal("—", FormatHelper.FormatDateWithRelative(null));
     }
 
     [Fact]

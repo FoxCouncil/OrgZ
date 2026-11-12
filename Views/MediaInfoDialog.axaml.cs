@@ -174,7 +174,7 @@ public partial class MediaInfoDialog : Window
         if (isMusic)
         {
             SummaryWhereLabel.Text = "Where:";
-            SummaryWherePath.Text = item.FilePath ?? "-";
+            SummaryWherePath.Text = item.FilePath ?? "—";
         }
         else if (isPodcast && !string.IsNullOrWhiteSpace(item.FilePath))
         {
@@ -184,7 +184,7 @@ public partial class MediaInfoDialog : Window
         else
         {
             SummaryWhereLabel.Text = "Stream:";
-            SummaryWherePath.Text = item.StreamUrl ?? "-";
+            SummaryWherePath.Text = item.StreamUrl ?? "—";
         }
     }
 
@@ -192,12 +192,12 @@ public partial class MediaInfoDialog : Window
     {
         SummaryMediaKind.Text = item.Kind.ToString();
 
-        SummarySize.Text = item.FileSize.HasValue ? FormatHelper.FormatFileSize(item.FileSize.Value) : "-";
+        SummarySize.Text = item.FileSize.HasValue ? FormatHelper.FormatFileSize(item.FileSize.Value) : "—";
         SummaryR1C2Label.Text = "Channels:";
-        SummaryR1C2Value.Text = !string.IsNullOrEmpty(item.ChannelsLabel) ? item.ChannelsLabel : "-";
+        SummaryR1C2Value.Text = !string.IsNullOrEmpty(item.ChannelsLabel) ? item.ChannelsLabel : "—";
 
         SummaryR2C0Label.Text = "Bit Depth:";
-        SummaryR2C0Value.Text = item.BitDepth is > 0 ? $"{item.BitDepth}-bit" : "-";
+        SummaryR2C0Value.Text = item.BitDepth is > 0 ? $"{item.BitDepth}-bit" : "—";
 
         // Items scanned before BitDepth existed have null here - probe the file so the
         // field fills without a full rescan. Off-thread: this is a second TagLib open of
@@ -227,19 +227,19 @@ public partial class MediaInfoDialog : Window
             }, CancellationToken.None, TaskContinuationOptions.OnlyOnRanToCompletion, TaskScheduler.FromCurrentSynchronizationContext());
         }
         SummaryR2C2Label.Text = "Genre:";
-        SummaryR2C2Value.Text = !string.IsNullOrEmpty(item.Genre) ? item.Genre : "-";
+        SummaryR2C2Value.Text = !string.IsNullOrEmpty(item.Genre) ? item.Genre : "—";
 
         SummaryR3C0Label.Text = "Bit Rate:";
-        SummaryR3C0Value.Text = item.AudioBitrate is > 0 ? $"{item.AudioBitrate} kbps" : "-";
+        SummaryR3C0Value.Text = item.AudioBitrate is > 0 ? $"{item.AudioBitrate} kbps" : "—";
         SummaryKind.Text = item.KindLabel;
 
         SummaryR4C0Label.Text = "Sample Rate:";
-        SummaryR4C0Value.Text = item.SampleRate is > 0 ? $"{item.SampleRate:N0} Hz" : "-";
+        SummaryR4C0Value.Text = item.SampleRate is > 0 ? $"{item.SampleRate:N0} Hz" : "—";
         SummaryR4C2Label.Text = "Codec:";
-        SummaryR4C2Value.Text = !string.IsNullOrEmpty(item.CodecDescription) ? item.CodecDescription : "-";
+        SummaryR4C2Value.Text = !string.IsNullOrEmpty(item.CodecDescription) ? item.CodecDescription : "—";
 
         SummaryR5C0Label.Text = "Encoded with:";
-        SummaryR5C0Value.Text = !string.IsNullOrEmpty(item.EncoderSettings) ? item.EncoderSettings : "-";
+        SummaryR5C0Value.Text = !string.IsNullOrEmpty(item.EncoderSettings) ? item.EncoderSettings : "—";
         SummaryR5C2Label.Text = "";
         SummaryR5C2Value.Text = "";
     }
@@ -248,17 +248,17 @@ public partial class MediaInfoDialog : Window
     {
         SummaryMediaKind.Text = item.Kind.ToString();
 
-        SummarySize.Text = item.Bitrate is > 0 ? $"{item.Bitrate} kbps" : "-";
+        SummarySize.Text = item.Bitrate is > 0 ? $"{item.Bitrate} kbps" : "—";
         SummaryR1C2Label.Text = "Country:";
-        SummaryR1C2Value.Text = !string.IsNullOrEmpty(item.Country) ? item.Country : "-";
+        SummaryR1C2Value.Text = !string.IsNullOrEmpty(item.Country) ? item.Country : "—";
 
         SummaryR2C0Label.Text = "Codec:";
         SummaryR2C0Value.Text = item.CodecLabel;
         SummaryR2C2Label.Text = "Votes:";
-        SummaryR2C2Value.Text = item.Votes is > 0 ? $"{item.Votes:N0}" : "-";
+        SummaryR2C2Value.Text = item.Votes is > 0 ? $"{item.Votes:N0}" : "—";
 
         SummaryR3C0Label.Text = "Clicks:";
-        SummaryR3C0Value.Text = item.ClickCount is > 0 ? $"{item.ClickCount:N0}" : "-";
+        SummaryR3C0Value.Text = item.ClickCount is > 0 ? $"{item.ClickCount:N0}" : "—";
         SummaryKind.Text = "Internet Radio";
 
         SummaryR4C0Label.Text = "";
@@ -288,16 +288,16 @@ public partial class MediaInfoDialog : Window
         // Row 1: Size (file size when downloaded, otherwise blank) + Show
         SummarySize.Text = item.FileSize.HasValue
             ? FormatHelper.FormatFileSize(item.FileSize.Value)
-            : "-";
+            : "—";
 
         SummaryR1C2Label.Text = "Show:";
-        SummaryR1C2Value.Text = !string.IsNullOrEmpty(item.Artist) ? item.Artist : "-";
+        SummaryR1C2Value.Text = !string.IsNullOrEmpty(item.Artist) ? item.Artist : "—";
 
         // Row 2: Duration + Published
         SummaryR2C0Label.Text = "Duration:";
         SummaryR2C0Value.Text = item.Duration.HasValue
             ? FormatHelper.FormatDurationCompact(item.Duration.Value)
-            : "-";
+            : "—";
 
         SummaryR2C2Label.Text = "Published:";
         SummaryR2C2Value.Text = FormatHelper.FormatDateWithRelative(item.DateAdded);
@@ -353,7 +353,7 @@ public partial class MediaInfoDialog : Window
         RadioInfoCountry.Text = item.Country ?? "";
         RadioInfoHomepage.Text = item.HomepageUrl ?? "";
         RadioInfoCodec.Text = item.CodecLabel;
-        RadioInfoBitrate.Text = item.Bitrate is > 0 ? $"{item.Bitrate} kbps" : "-";
+        RadioInfoBitrate.Text = item.Bitrate is > 0 ? $"{item.Bitrate} kbps" : "—";
     }
 
     private void LoadPodcastInfo(MediaItem item)
@@ -362,7 +362,7 @@ public partial class MediaInfoDialog : Window
         PodcastInfoShow.Text = item.Artist ?? "";
         PodcastInfoDuration.Text = item.Duration.HasValue
             ? FormatHelper.FormatDurationCompact(item.Duration.Value)
-            : "-";
+            : "—";
         PodcastInfoPublished.Text = FormatHelper.FormatDateWithRelative(item.DateAdded);
 
         // Show notes ride on the Comment field -- the canonical "long

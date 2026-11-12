@@ -1,6 +1,12 @@
 # Changelog
 
-## v0.17.70 (Current)
+## v0.17.71 (Current)
+
+### Library
+
+- **Get Info** and the radio codec column show — for an empty field, no longer a hyphen
+
+## v0.17.70
 
 ### Stability
 

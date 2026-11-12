@@ -112,7 +112,7 @@ internal static class FormatHelper
     {
         if (!date.HasValue)
         {
-            return "-";
+            return "—";
         }
 
         return $"{date.Value.ToLocalTime():g} ({FormatTimeAgo(DateTime.UtcNow - date.Value)})";

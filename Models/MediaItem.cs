@@ -381,7 +381,7 @@ public partial class MediaItem : ObservableObject
 
     public string CodecLabel => Codec?.ToUpperInvariant() switch
     {
-        null or "" => "-",
+        null or "" => "—",
         "AUDIO/MPEG" => "MP3",
         "AUDIO/AACP" or "AAC+" => "AAC+",
         "AUDIO/AAC" => "AAC",
@@ -389,7 +389,7 @@ public partial class MediaItem : ObservableObject
         "AUDIO/FLAC" => "FLAC",
         // HLS manifests arrive under several MIME spellings depending on the server.
         "APPLICATION/VND.APPLE.MPEGURL" or "APPLICATION/X-MPEGURL" or "AUDIO/MPEGURL" or "AUDIO/X-MPEGURL" => "HLS",
-        "UNKNOWN" or "UNDEFINED" => "-",
+        "UNKNOWN" or "UNDEFINED" => "—",
         var c => c
     };
 
