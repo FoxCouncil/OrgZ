@@ -37,6 +37,9 @@ public sealed class AudioOutputManager : IDisposable
     private System.Threading.Timer? _pollTimer;
     private bool _disposed;
 
+    /// <summary>1 while a poll runs. See <see cref="PollForChanges"/>.</summary>
+    private int _polling;
+
     /// <summary>
     /// Fires when any provider's device list changes - e.g., a USB DAC plugs
     /// in, PulseAudio registers a new sink, or an AirPlay receiver wakes up.
@@ -112,31 +115,47 @@ public sealed class AudioOutputManager : IDisposable
         }
     }
 
-    private void PollForChanges()
+    internal void PollForChanges()
     {
         if (_disposed)
         {
             return;
         }
 
-        bool anyChanged = false;
-        foreach (var provider in _providers)
+        // The timer fires every five seconds whether or not its last tick has finished. A
+        // provider that is slow to answer (a sound server that hangs) would be asked again
+        // on a second thread, and both threads would write _lastSeenIds. A tick that finds
+        // the last one still running does nothing; the next tick sees whatever changed.
+        if (Interlocked.Exchange(ref _polling, 1) != 0)
         {
-            HashSet<string> current;
-            try
-            {
-                current = provider.EnumerateDevices().Select(d => d.DeviceId).ToHashSet();
-            }
-            catch
-            {
-                continue;
-            }
+            return;
+        }
 
-            if (!_lastSeenIds.TryGetValue(provider.ProviderId, out var previous) || !previous.SetEquals(current))
+        bool anyChanged = false;
+        try
+        {
+            foreach (var provider in _providers)
             {
-                _lastSeenIds[provider.ProviderId] = current;
-                anyChanged = true;
+                HashSet<string> current;
+                try
+                {
+                    current = provider.EnumerateDevices().Select(d => d.DeviceId).ToHashSet();
+                }
+                catch
+                {
+                    continue;
+                }
+
+                if (!_lastSeenIds.TryGetValue(provider.ProviderId, out var previous) || !previous.SetEquals(current))
+                {
+                    _lastSeenIds[provider.ProviderId] = current;
+                    anyChanged = true;
+                }
             }
+        }
+        finally
+        {
+            Volatile.Write(ref _polling, 0);
         }
 
         if (anyChanged)

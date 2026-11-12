@@ -1,6 +1,12 @@
 # Changelog
 
-## v0.17.64 (Current)
+## v0.17.65 (Current)
+
+### Audio output
+
+- Fixed the check for plugged or unplugged outputs running twice at once when a sound system is slow to answer
+
+## v0.17.64
 
 ### Radio
 
