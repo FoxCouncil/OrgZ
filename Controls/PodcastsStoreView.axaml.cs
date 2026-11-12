@@ -16,7 +16,9 @@ public partial class PodcastsStoreView : UserControl
 
     private PodcastsViewModel? ViewModel => DataContext as PodcastsViewModel;
 
-    private async void FeedTile_Click(object? sender, RoutedEventArgs e)
+    private void FeedTile_Click(object? sender, RoutedEventArgs e) => Helpers.TaskObserver.Run(() => FeedTile_ClickAsync(sender, e), nameof(FeedTile_Click));
+
+    private async Task FeedTile_ClickAsync(object? sender, RoutedEventArgs e)
     {
         if (sender is Button b && b.Tag is PodcastFeed feed && ViewModel is { } vm)
         {
@@ -30,7 +32,9 @@ public partial class PodcastsStoreView : UserControl
     /// <c>Feed</c> and hand off to <see cref="PodcastsViewModel.OpenFeedAsync"/>
     /// - same navigation as the tile buttons in the carousels.
     /// </summary>
-    private async void NumberedFeedItem_Click(object? sender, RoutedEventArgs e)
+    private void NumberedFeedItem_Click(object? sender, RoutedEventArgs e) => Helpers.TaskObserver.Run(() => NumberedFeedItem_ClickAsync(sender, e), nameof(NumberedFeedItem_Click));
+
+    private async Task NumberedFeedItem_ClickAsync(object? sender, RoutedEventArgs e)
     {
         if (sender is Button b && b.Tag is NumberedFeed nf && ViewModel is { } vm)
         {
@@ -42,7 +46,9 @@ public partial class PodcastsStoreView : UserControl
     /// A row in the left-column Categories list. Opens the shared feed-list
     /// view filled with that genre's trending feeds.
     /// </summary>
-    private async void CategoryItem_Click(object? sender, RoutedEventArgs e)
+    private void CategoryItem_Click(object? sender, RoutedEventArgs e) => Helpers.TaskObserver.Run(() => CategoryItem_ClickAsync(sender, e), nameof(CategoryItem_Click));
+
+    private async Task CategoryItem_ClickAsync(object? sender, RoutedEventArgs e)
     {
         if (sender is Button { Tag: PodcastCategory cat } && ViewModel is { } vm)
         {
@@ -54,7 +60,9 @@ public partial class PodcastsStoreView : UserControl
     /// A tile in the left-column "Subscribed" preview. Opens that show's feed-detail page - the
     /// header's "Show All" opens the full subscriptions view instead.
     /// </summary>
-    private async void SubscribedShow_Click(object? sender, RoutedEventArgs e)
+    private void SubscribedShow_Click(object? sender, RoutedEventArgs e) => Helpers.TaskObserver.Run(() => SubscribedShow_ClickAsync(sender, e), nameof(SubscribedShow_Click));
+
+    private async Task SubscribedShow_ClickAsync(object? sender, RoutedEventArgs e)
     {
         if (sender is Button { Tag: PodcastSubscription sub } && ViewModel is { } vm)
         {

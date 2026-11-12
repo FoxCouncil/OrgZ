@@ -251,7 +251,9 @@ public partial class SettingsDialog : Window
         }
     }
 
-    private async void ClearPodcastDownloadsButton_Click(object? sender, RoutedEventArgs e)
+    private void ClearPodcastDownloadsButton_Click(object? sender, RoutedEventArgs e) => Helpers.TaskObserver.Run(() => ClearPodcastDownloadsButton_ClickAsync(sender, e), nameof(ClearPodcastDownloadsButton_Click));
+
+    private async Task ClearPodcastDownloadsButton_ClickAsync(object? sender, RoutedEventArgs e)
     {
         var dialog = new ConfirmDialog(
             "Clear podcast downloads",
@@ -268,7 +270,9 @@ public partial class SettingsDialog : Window
         LoadPodcastStorage();
     }
 
-    private async void RefreshPodcastsButton_Click(object? sender, RoutedEventArgs e)
+    private void RefreshPodcastsButton_Click(object? sender, RoutedEventArgs e) => Helpers.TaskObserver.Run(() => RefreshPodcastsButton_ClickAsync(sender, e), nameof(RefreshPodcastsButton_Click));
+
+    private async Task RefreshPodcastsButton_ClickAsync(object? sender, RoutedEventArgs e)
     {
         if (PodcastSubscriptionService.Instance.IsRefreshing)
         {
@@ -670,7 +674,9 @@ public partial class SettingsDialog : Window
         ServiceKeepSharingCheck.IsEnabled = available;
     }
 
-    private async void ShareEnabled_Click(object? sender, RoutedEventArgs e)
+    private void ShareEnabled_Click(object? sender, RoutedEventArgs e) => Helpers.TaskObserver.Run(() => ShareEnabled_ClickAsync(sender, e), nameof(ShareEnabled_Click));
+
+    private async Task ShareEnabled_ClickAsync(object? sender, RoutedEventArgs e)
     {
         var wantOn = ShareEnabledCheck.IsChecked == true;
         ShareStatusText.Text = wantOn ? "Starting…" : "Stopping…";
@@ -780,7 +786,9 @@ public partial class SettingsDialog : Window
         ServiceUninstallButton.IsEnabled = buttons.Uninstall;
     }
 
-    private async void ServiceRefresh_Click(object? sender, RoutedEventArgs e)
+    private void ServiceRefresh_Click(object? sender, RoutedEventArgs e) => Helpers.TaskObserver.Run(() => ServiceRefresh_ClickAsync(sender, e), nameof(ServiceRefresh_Click));
+
+    private async Task ServiceRefresh_ClickAsync(object? sender, RoutedEventArgs e)
     {
         await RefreshServiceStatusAsync();
     }
@@ -804,19 +812,29 @@ public partial class SettingsDialog : Window
         await RefreshServiceStatusAsync();
     }
 
-    private async void ServiceInstall_Click(object? sender, RoutedEventArgs e)
+    private void ServiceInstall_Click(object? sender, RoutedEventArgs e) => Helpers.TaskObserver.Run(() => ServiceInstall_ClickAsync(sender, e), nameof(ServiceInstall_Click));
+
+    private async Task ServiceInstall_ClickAsync(object? sender, RoutedEventArgs e)
         => await RunServiceActionAsync("Installing…", "Install failed", DeviceHelperInstaller.InstallAsync);
 
-    private async void ServiceUninstall_Click(object? sender, RoutedEventArgs e)
+    private void ServiceUninstall_Click(object? sender, RoutedEventArgs e) => Helpers.TaskObserver.Run(() => ServiceUninstall_ClickAsync(sender, e), nameof(ServiceUninstall_Click));
+
+    private async Task ServiceUninstall_ClickAsync(object? sender, RoutedEventArgs e)
         => await RunServiceActionAsync("Uninstalling…", "Uninstall failed", DeviceHelperInstaller.UninstallAsync);
 
-    private async void ServiceStart_Click(object? sender, RoutedEventArgs e)
+    private void ServiceStart_Click(object? sender, RoutedEventArgs e) => Helpers.TaskObserver.Run(() => ServiceStart_ClickAsync(sender, e), nameof(ServiceStart_Click));
+
+    private async Task ServiceStart_ClickAsync(object? sender, RoutedEventArgs e)
         => await RunServiceActionAsync("Starting…", "Start failed", DeviceHelperInstaller.StartAsync);
 
-    private async void ServiceStop_Click(object? sender, RoutedEventArgs e)
+    private void ServiceStop_Click(object? sender, RoutedEventArgs e) => Helpers.TaskObserver.Run(() => ServiceStop_ClickAsync(sender, e), nameof(ServiceStop_Click));
+
+    private async Task ServiceStop_ClickAsync(object? sender, RoutedEventArgs e)
         => await RunServiceActionAsync("Stopping…", "Stop failed", DeviceHelperInstaller.StopAsync);
 
-    private async void ChangeFolderButton_Click(object? sender, RoutedEventArgs e)
+    private void ChangeFolderButton_Click(object? sender, RoutedEventArgs e) => Helpers.TaskObserver.Run(() => ChangeFolderButton_ClickAsync(sender, e), nameof(ChangeFolderButton_Click));
+
+    private async Task ChangeFolderButton_ClickAsync(object? sender, RoutedEventArgs e)
     {
         var folders = await StorageProvider.OpenFolderPickerAsync(
             new FolderPickerOpenOptions

@@ -43,7 +43,9 @@ public partial class MessageLogDialog : Window
     }
 
     /// <summary>Copies the selected messages - or all of them when nothing is selected.</summary>
-    private async void CopyButton_Click(object? sender, RoutedEventArgs e)
+    private void CopyButton_Click(object? sender, RoutedEventArgs e) => Helpers.TaskObserver.Run(() => CopyButton_ClickAsync(sender, e), nameof(CopyButton_Click));
+
+    private async Task CopyButton_ClickAsync(object? sender, RoutedEventArgs e)
     {
         var selected = MessageList.SelectedItems?.OfType<string>().ToList();
         var lines = selected is { Count: > 0 } ? selected : _messages.ToList();

@@ -534,7 +534,9 @@ public partial class MediaInfoDialog : Window
         }
     }
 
-    private async void ArtworkAdd_Click(object? sender, RoutedEventArgs e)
+    private void ArtworkAdd_Click(object? sender, RoutedEventArgs e) => Helpers.TaskObserver.Run(() => ArtworkAdd_ClickAsync(sender, e), nameof(ArtworkAdd_Click));
+
+    private async Task ArtworkAdd_ClickAsync(object? sender, RoutedEventArgs e)
     {
         if (string.IsNullOrEmpty(_item.FilePath))
         {

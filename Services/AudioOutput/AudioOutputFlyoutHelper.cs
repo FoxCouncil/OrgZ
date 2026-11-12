@@ -236,16 +236,15 @@ internal static class AudioOutputFlyoutHelper
         Grid.SetColumn(slider, 2);
         grid.Children.Add(slider);
 
-        check.IsCheckedChanged += async (_, _) =>
+        check.IsCheckedChanged += (_, _) => Helpers.TaskObserver.Run(async () =>
         {
             if (_revertingCheck)
             {
                 return;
             }
 
-            // An async void handler: an exception escaping it has nowhere to go but the
-            // process. The dialog can throw for ordinary reasons - the owner closing while the
-            // picker is up, or already showing a modal - and none of them are worth a crash.
+            // The dialog can throw for ordinary reasons - the owner closing while the picker
+            // is up, or already showing a modal. Caught here so the log names the device.
             try
             {
                 // Busy-ness is read from the receiver's own broadcast, and the row's copy was
@@ -291,7 +290,7 @@ internal static class AudioOutputFlyoutHelper
             {
                 _log.Warning(ex, "Audio output selection failed for {Device}", device.DisplayName);
             }
-        };
+        }, "audio output selection");
 
         // A speaker's volume can move without us: someone touches the HomePod, or drags the
         // slider in the Home app. The row follows it while it is on screen, so the picker

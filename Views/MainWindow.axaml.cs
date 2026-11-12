@@ -154,10 +154,10 @@ public partial class MainWindow : Window
             ["RemoveFromDevice"] = ContextMenu_RemoveFromDevice,
             ["Check"] = (_, _) => _viewModel.SetChecked(SelectedTracks(), true),
             ["Uncheck"] = (_, _) => _viewModel.SetChecked(SelectedTracks(), false),
-            ["RipTrack"] = async (s, e) => await _viewModel.RipSelectedCdTrackAsync(),
-            ["RipCd"] = async (s, e) => await _viewModel.RipCurrentCdAsync(),
+            ["RipTrack"] = (s, e) => Helpers.TaskObserver.Run(() => _viewModel.RipSelectedCdTrackAsync(), "RipSelectedCdTrackAsync"),
+            ["RipCd"] = (s, e) => Helpers.TaskObserver.Run(() => _viewModel.RipCurrentCdAsync(), "RipCurrentCdAsync"),
             ["BurnToCd"] = ContextMenu_BurnToCd,
-            ["RemoveStation"] = async (s, e) => await _viewModel.RemoveUserStationAsync(_viewModel.SelectedItem),
+            ["RemoveStation"] = (s, e) => Helpers.TaskObserver.Run(() => _viewModel.RemoveUserStationAsync(_viewModel.SelectedItem), "RemoveUserStationAsync"),
         };
 
         _viewModel.PropertyChanging += ViewModel_PropertyChanging;
@@ -219,7 +219,7 @@ public partial class MainWindow : Window
         // Answering it is what makes that guard usable rather than just silent.
         SingleInstanceGuard.RestoreRequested += OnSingleInstanceRestoreRequested;
 
-        Loaded += async (s, e) =>
+        Loaded += (s, e) => Helpers.TaskObserver.Run(async () =>
         {
             // Screenshot harness seeds state directly; don't scan the real library
             // or spin up OS media-service integrations.
@@ -254,7 +254,7 @@ public partial class MainWindow : Window
             {
                 Avalonia.Threading.Dispatcher.UIThread.Post(() => RestoreViewState(_lastViewConfigKey), Avalonia.Threading.DispatcherPriority.Background);
             }, Avalonia.Threading.DispatcherPriority.Render);
-        };
+        }, "main window load");
     }
 
     /// <summary>
@@ -528,7 +528,9 @@ public partial class MainWindow : Window
     // chunk of XAML that used to live in the StatusBar UserControl). Opens
     // the message log dialog - same behavior as the old
     // StatusBar.ErrorButtonClicked event, just wired directly now.
-    private async void StatusBarErrorButton_Click(object? sender, RoutedEventArgs e)
+    private void StatusBarErrorButton_Click(object? sender, RoutedEventArgs e) => Helpers.TaskObserver.Run(() => StatusBarErrorButton_ClickAsync(sender, e), nameof(StatusBarErrorButton_Click));
+
+    private async Task StatusBarErrorButton_ClickAsync(object? sender, RoutedEventArgs e)
     {
         await _viewModel.ShowMessageLog();
     }
@@ -1411,7 +1413,7 @@ public partial class MainWindow : Window
             // Grey out a device that already holds every selected track it could take - the same
             // "already there" cue the Add-to-Playlist submenu gives for the current playlist.
             var entry = new Avalonia.Controls.MenuItem { Header = dev.SidebarLabel, IsEnabled = tracks.Any(t => _viewModel.CanSyncItemToDevice(t, dev) && !_viewModel.IsItemAlreadyOnDevice(t, dev)) };
-            entry.Click += async (_, _) => await _viewModel.SyncItemsToDeviceAsync(SelectedTracks(), dev);
+            entry.Click += (_, _) => Helpers.TaskObserver.Run(() => _viewModel.SyncItemsToDeviceAsync(SelectedTracks(), dev), "SyncItemsToDeviceAsync");
             parent.Items.Add(entry);
         }
     }
@@ -1421,11 +1423,11 @@ public partial class MainWindow : Window
         parent.Items.Clear();
 
         var music = new Avalonia.Controls.MenuItem { Header = "Music" };
-        music.Click += async (_, _) => await _viewModel.SyncDeviceTracksToLibraryAsync(SelectedTracks(), addToFavorites: false, playlistId: null);
+        music.Click += (_, _) => Helpers.TaskObserver.Run(() => _viewModel.SyncDeviceTracksToLibraryAsync(SelectedTracks(), addToFavorites: false, playlistId: null), "SyncDeviceTracksToLibraryAsync");
         parent.Items.Add(music);
 
         var favorites = new Avalonia.Controls.MenuItem { Header = "Favorites" };
-        favorites.Click += async (_, _) => await _viewModel.SyncDeviceTracksToLibraryAsync(SelectedTracks(), addToFavorites: true, playlistId: null);
+        favorites.Click += (_, _) => Helpers.TaskObserver.Run(() => _viewModel.SyncDeviceTracksToLibraryAsync(SelectedTracks(), addToFavorites: true, playlistId: null), "SyncDeviceTracksToLibraryAsync");
         parent.Items.Add(favorites);
 
         var playlists = _viewModel.FlattenedPlaylistItems().Where(p => p.PlaylistId.HasValue).ToList();
@@ -1436,7 +1438,7 @@ public partial class MainWindow : Window
             {
                 var playlistId = p.PlaylistId!.Value;
                 var entry = new Avalonia.Controls.MenuItem { Header = p.Name };
-                entry.Click += async (_, _) => await _viewModel.SyncDeviceTracksToLibraryAsync(SelectedTracks(), addToFavorites: false, playlistId: playlistId);
+                entry.Click += (_, _) => Helpers.TaskObserver.Run(() => _viewModel.SyncDeviceTracksToLibraryAsync(SelectedTracks(), addToFavorites: false, playlistId: playlistId), "SyncDeviceTracksToLibraryAsync");
                 parent.Items.Add(entry);
             }
         }
@@ -1524,12 +1526,16 @@ public partial class MainWindow : Window
         _viewModel.RemoveTracksFromPlaylist(SelectedTracks());
     }
 
-    private async void ContextMenu_RemoveFromLibrary(object? sender, RoutedEventArgs e)
+    private void ContextMenu_RemoveFromLibrary(object? sender, RoutedEventArgs e) => Helpers.TaskObserver.Run(() => ContextMenu_RemoveFromLibraryAsync(sender, e), nameof(ContextMenu_RemoveFromLibrary));
+
+    private async Task ContextMenu_RemoveFromLibraryAsync(object? sender, RoutedEventArgs e)
     {
         await _viewModel.RemoveFromLibraryAsync(SelectedTracks());
     }
 
-    private async void ContextMenu_RemoveFromDevice(object? sender, RoutedEventArgs e)
+    private void ContextMenu_RemoveFromDevice(object? sender, RoutedEventArgs e) => Helpers.TaskObserver.Run(() => ContextMenu_RemoveFromDeviceAsync(sender, e), nameof(ContextMenu_RemoveFromDevice));
+
+    private async Task ContextMenu_RemoveFromDeviceAsync(object? sender, RoutedEventArgs e)
     {
         await _viewModel.RemoveFromDeviceAsync(SelectedTracks());
     }
@@ -1580,7 +1586,9 @@ public partial class MainWindow : Window
         }
     }
 
-    private async void ContextMenu_CopyUrl(object? sender, RoutedEventArgs e)
+    private void ContextMenu_CopyUrl(object? sender, RoutedEventArgs e) => Helpers.TaskObserver.Run(() => ContextMenu_CopyUrlAsync(sender, e), nameof(ContextMenu_CopyUrl));
+
+    private async Task ContextMenu_CopyUrlAsync(object? sender, RoutedEventArgs e)
     {
         if (_viewModel.SelectedItem?.StreamUrl != null && Clipboard != null)
         {
@@ -1588,7 +1596,9 @@ public partial class MainWindow : Window
         }
     }
 
-    private async void ContextMenu_GetInfo(object? sender, RoutedEventArgs e)
+    private void ContextMenu_GetInfo(object? sender, RoutedEventArgs e) => Helpers.TaskObserver.Run(() => ContextMenu_GetInfoAsync(sender, e), nameof(ContextMenu_GetInfo));
+
+    private async Task ContextMenu_GetInfoAsync(object? sender, RoutedEventArgs e)
     {
         await _viewModel.ShowMediaInfo();
     }
@@ -1640,7 +1650,9 @@ public partial class MainWindow : Window
         _viewModel.NavigateToPlaying();
     }
 
-    private async void ContextMenu_BurnToCd(object? sender, RoutedEventArgs e)
+    private void ContextMenu_BurnToCd(object? sender, RoutedEventArgs e) => Helpers.TaskObserver.Run(() => ContextMenu_BurnToCdAsync(sender, e), nameof(ContextMenu_BurnToCd));
+
+    private async Task ContextMenu_BurnToCdAsync(object? sender, RoutedEventArgs e)
     {
         var tracks = SelectedTracks();
         if (tracks.Count == 0)
@@ -1868,7 +1880,9 @@ public partial class MainWindow : Window
         _gridPressSelection = SelectedTracks();
     }
 
-    private async void MediaDataGrid_PointerMoved(object? sender, PointerEventArgs e)
+    private void MediaDataGrid_PointerMoved(object? sender, PointerEventArgs e) => Helpers.TaskObserver.Run(() => MediaDataGrid_PointerMovedAsync(sender, e), nameof(MediaDataGrid_PointerMoved));
+
+    private async Task MediaDataGrid_PointerMovedAsync(object? sender, PointerEventArgs e)
     {
         if (_gridDragOrigin == null || _gridDragItem == null || _gridPressEvent == null)
         {

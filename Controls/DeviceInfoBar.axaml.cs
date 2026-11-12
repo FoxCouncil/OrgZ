@@ -40,7 +40,9 @@ public partial class DeviceInfoBar : UserControl
     /// path back for a device where the user declined that first authorization. Both call
     /// the same <c>ReadDeviceIdentityAsync</c>.
     /// </summary>
-    private async void FirmwareValue_PointerPressed(object? sender, PointerPressedEventArgs e)
+    private void FirmwareValue_PointerPressed(object? sender, PointerPressedEventArgs e) => Helpers.TaskObserver.Run(() => FirmwareValue_PointerPressedAsync(sender, e), nameof(FirmwareValue_PointerPressed));
+
+    private async Task FirmwareValue_PointerPressedAsync(object? sender, PointerPressedEventArgs e)
     {
         if (DataContext is not ConnectedDevice device || !device.IsAppleFirmwareReadable || _firmwareReadInFlight)
         {

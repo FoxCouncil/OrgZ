@@ -66,7 +66,9 @@ public partial class QueuePanel : UserControl
         _pressEvent = e;
     }
 
-    private async void QueueListBox_PointerMoved(object? sender, PointerEventArgs e)
+    private void QueueListBox_PointerMoved(object? sender, PointerEventArgs e) => Helpers.TaskObserver.Run(() => QueueListBox_PointerMovedAsync(sender, e), nameof(QueueListBox_PointerMoved));
+
+    private async Task QueueListBox_PointerMovedAsync(object? sender, PointerEventArgs e)
     {
         if (_pressOrigin == null || _pressIndex < 0 || _pressEvent == null)
         {

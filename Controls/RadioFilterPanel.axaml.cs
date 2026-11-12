@@ -24,7 +24,9 @@ public partial class RadioFilterPanel : UserControl
         }
     }
 
-    private async void AddStation_Click(object? sender, RoutedEventArgs e)
+    private void AddStation_Click(object? sender, RoutedEventArgs e) => Helpers.TaskObserver.Run(() => AddStation_ClickAsync(sender, e), nameof(AddStation_Click));
+
+    private async Task AddStation_ClickAsync(object? sender, RoutedEventArgs e)
     {
         if (TopLevel.GetTopLevel(this) is not Window window)
         {

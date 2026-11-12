@@ -16,7 +16,9 @@ public partial class PodcastsSubscriptionsView : UserControl
 
     private PodcastsViewModel? ViewModel => DataContext as PodcastsViewModel;
 
-    private async void SubscriptionTile_Click(object? sender, RoutedEventArgs e)
+    private void SubscriptionTile_Click(object? sender, RoutedEventArgs e) => Helpers.TaskObserver.Run(() => SubscriptionTile_ClickAsync(sender, e), nameof(SubscriptionTile_Click));
+
+    private async Task SubscriptionTile_ClickAsync(object? sender, RoutedEventArgs e)
     {
         if (sender is Button { Tag: PodcastSubscription sub } && ViewModel is { } vm)
         {
@@ -24,7 +26,9 @@ public partial class PodcastsSubscriptionsView : UserControl
         }
     }
 
-    private async void AddRss_Click(object? sender, RoutedEventArgs e)
+    private void AddRss_Click(object? sender, RoutedEventArgs e) => Helpers.TaskObserver.Run(() => AddRss_ClickAsync(sender, e), nameof(AddRss_Click));
+
+    private async Task AddRss_ClickAsync(object? sender, RoutedEventArgs e)
     {
         if (ViewModel is not { } vm || TopLevel.GetTopLevel(this) is not Window window)
         {
@@ -70,7 +74,9 @@ public partial class PodcastsSubscriptionsView : UserControl
         }
     }
 
-    private async void ImportOpml_Click(object? sender, RoutedEventArgs e)
+    private void ImportOpml_Click(object? sender, RoutedEventArgs e) => Helpers.TaskObserver.Run(() => ImportOpml_ClickAsync(sender, e), nameof(ImportOpml_Click));
+
+    private async Task ImportOpml_ClickAsync(object? sender, RoutedEventArgs e)
     {
         if (ViewModel is not { } vm || TopLevel.GetTopLevel(this) is not { } top)
         {
@@ -97,7 +103,9 @@ public partial class PodcastsSubscriptionsView : UserControl
         await vm.ImportOpmlAsync(await reader.ReadToEndAsync());
     }
 
-    private async void ExportOpml_Click(object? sender, RoutedEventArgs e)
+    private void ExportOpml_Click(object? sender, RoutedEventArgs e) => Helpers.TaskObserver.Run(() => ExportOpml_ClickAsync(sender, e), nameof(ExportOpml_Click));
+
+    private async Task ExportOpml_ClickAsync(object? sender, RoutedEventArgs e)
     {
         if (ViewModel is not { } vm || TopLevel.GetTopLevel(this) is not { } top)
         {

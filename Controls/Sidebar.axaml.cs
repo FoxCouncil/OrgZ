@@ -75,7 +75,9 @@ public partial class Sidebar : UserControl
         e.Handled = true;
     }
 
-    private async void LibraryListBox_Drop(object? sender, DragEventArgs e)
+    private void LibraryListBox_Drop(object? sender, DragEventArgs e) => Helpers.TaskObserver.Run(() => LibraryListBox_DropAsync(sender, e), nameof(LibraryListBox_Drop));
+
+    private async Task LibraryListBox_DropAsync(object? sender, DragEventArgs e)
     {
         var media = DraggedMedia();
         if (e.DataTransfer.Contains(MediaItemDragFormat)
@@ -104,7 +106,9 @@ public partial class Sidebar : UserControl
         e.Handled = true;
     }
 
-    private async void DeviceTreeView_Drop(object? sender, DragEventArgs e)
+    private void DeviceTreeView_Drop(object? sender, DragEventArgs e) => Helpers.TaskObserver.Run(() => DeviceTreeView_DropAsync(sender, e), nameof(DeviceTreeView_Drop));
+
+    private async Task DeviceTreeView_DropAsync(object? sender, DragEventArgs e)
     {
         if (!e.DataTransfer.Contains(MediaItemDragFormat))
         {
@@ -170,7 +174,7 @@ public partial class Sidebar : UserControl
             // Top level is the two everyday actions only - Sync and Eject. Everything else
             // (config + the destructive erase) lives under Settings.
             var sync = new Avalonia.Controls.MenuItem { Header = "Sync" };
-            sync.Click += async (_, _) => await vm.SyncDeviceAsync(sb);
+            sync.Click += (_, _) => Helpers.TaskObserver.Run(() => vm.SyncDeviceAsync(sb), "SyncDeviceAsync");
             menu.Items.Add(sync);
 
             var eject = new Avalonia.Controls.MenuItem { Header = "Eject" };
@@ -182,7 +186,7 @@ public partial class Sidebar : UserControl
             var settings = new Avalonia.Controls.MenuItem { Header = "Settings" };
 
             var renameDevice = new Avalonia.Controls.MenuItem { Header = "Rename…" };
-            renameDevice.Click += async (_, _) => await vm.RenameDeviceAsync(sb);
+            renameDevice.Click += (_, _) => Helpers.TaskObserver.Run(() => vm.RenameDeviceAsync(sb), "RenameDeviceAsync");
             settings.Items.Add(renameDevice);
 
             var refresh = new Avalonia.Controls.MenuItem { Header = "Refresh Device Info" };
@@ -190,13 +194,13 @@ public partial class Sidebar : UserControl
             settings.Items.Add(refresh);
 
             var syncSettings = new Avalonia.Controls.MenuItem { Header = "Sync Settings…" };
-            syncSettings.Click += async (_, _) => await vm.SyncDeviceAsync(sb, forceSettings: true);
+            syncSettings.Click += (_, _) => Helpers.TaskObserver.Run(() => vm.SyncDeviceAsync(sb, forceSettings: true), "SyncDeviceAsync");
             settings.Items.Add(syncSettings);
 
             settings.Items.Add(new Avalonia.Controls.Separator());
 
             var erase = new Avalonia.Controls.MenuItem { Header = "Erase iPod…" };
-            erase.Click += async (_, _) => await vm.EraseDeviceAsync(sb);
+            erase.Click += (_, _) => Helpers.TaskObserver.Run(() => vm.EraseDeviceAsync(sb), "EraseDeviceAsync");
             settings.Items.Add(erase);
 
             menu.Items.Add(settings);
@@ -205,7 +209,7 @@ public partial class Sidebar : UserControl
         {
             // The CD node: both services exist, so both act (they used to be dead placeholders).
             var rip = new Avalonia.Controls.MenuItem { Header = "Rip CD…" };
-            rip.Click += async (_, _) => await vm.RipCurrentCdAsync();
+            rip.Click += (_, _) => Helpers.TaskObserver.Run(() => vm.RipCurrentCdAsync(), "RipCurrentCdAsync");
             menu.Items.Add(rip);
 
             var eject = new Avalonia.Controls.MenuItem { Header = "Eject" };
@@ -443,7 +447,9 @@ public partial class Sidebar : UserControl
         }
     }
 
-    private async void PlaylistTree_PointerMoved(object? sender, PointerEventArgs e)
+    private void PlaylistTree_PointerMoved(object? sender, PointerEventArgs e) => Helpers.TaskObserver.Run(() => PlaylistTree_PointerMovedAsync(sender, e), nameof(PlaylistTree_PointerMoved));
+
+    private async Task PlaylistTree_PointerMovedAsync(object? sender, PointerEventArgs e)
     {
         if (_playlistDragCandidate is not { } candidate || _playlistPressEvent is not { } press)
         {
@@ -650,7 +656,7 @@ public partial class Sidebar : UserControl
 
         var menu = new ContextMenu();
         var import = new MenuItem { Header = "Copy to Library" };
-        import.Click += async (_, _) => await vm.ImportSharePlaylistAsync(sb);
+        import.Click += (_, _) => Helpers.TaskObserver.Run(() => vm.ImportSharePlaylistAsync(sb), "ImportSharePlaylistAsync");
         menu.Items.Add(import);
 
         menu.Open(treeItem);

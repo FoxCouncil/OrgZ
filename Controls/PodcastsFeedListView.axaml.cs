@@ -50,7 +50,9 @@ public partial class PodcastsFeedListView : UserControl
         ColumnCount = usable <= TargetTileWidth ? 1 : (int)(usable / TargetTileWidth);
     }
 
-    private async void FeedTile_Click(object? sender, RoutedEventArgs e)
+    private void FeedTile_Click(object? sender, RoutedEventArgs e) => Helpers.TaskObserver.Run(() => FeedTile_ClickAsync(sender, e), nameof(FeedTile_Click));
+
+    private async Task FeedTile_ClickAsync(object? sender, RoutedEventArgs e)
     {
         if (sender is Button b && b.Tag is PodcastFeed feed && ViewModel is { } vm)
         {

@@ -1,6 +1,12 @@
 # Changelog
 
-## v0.17.68 (Current)
+## v0.17.69 (Current)
+
+### Stability
+
+- Fixed OrgZ closing when a menu or button action failed; the failure is now logged
+
+## v0.17.68
 
 ### Podcasts
 

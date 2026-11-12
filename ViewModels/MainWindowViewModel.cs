@@ -5038,17 +5038,7 @@ internal partial class MainWindowViewModel : ObservableObject, IDisposable
     /// </summary>
     private static void UI(Func<Task> action)
     {
-        Dispatcher.UIThread.Post(async () =>
-        {
-            try
-            {
-                await action();
-            }
-            catch (Exception ex)
-            {
-                _log.Error(ex, "Async UI task faulted");
-            }
-        });
+        Dispatcher.UIThread.Post(() => TaskObserver.Run(action, "Async UI task"));
     }
 
     /// <summary>Shim over <see cref="TaskObserver.FireAndForget"/> - kept so the VM's many call sites stay short.</summary>

@@ -332,7 +332,9 @@ public sealed class DeviceDetectionService : IDisposable
         return userDirectory is not null && string.Equals(Path.GetDirectoryName(userDirectory), watcher.Path, StringComparison.Ordinal);
     }
 
-    private async void OnLinuxMountCreated(object sender, FileSystemEventArgs e)
+    private void OnLinuxMountCreated(object sender, FileSystemEventArgs e) => Helpers.TaskObserver.Run(() => OnLinuxMountCreatedAsync(sender, e), nameof(OnLinuxMountCreated));
+
+    private async Task OnLinuxMountCreatedAsync(object sender, FileSystemEventArgs e)
     {
         if (!IsLinuxMountPoint(sender, e.FullPath))
         {

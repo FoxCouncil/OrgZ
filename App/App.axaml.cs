@@ -80,7 +80,9 @@ public partial class App : Application
         window.Title = FolderPath != string.Empty ? $"OrgZ v{Version} - {FolderPath}" : $"OrgZ v{Version} - [No folder selected]";
     }
 
-    private async void OnMainWindowOpenedPickFolder(object? sender, EventArgs e)
+    private void OnMainWindowOpenedPickFolder(object? sender, EventArgs e) => Helpers.TaskObserver.Run(() => OnMainWindowOpenedPickFolderAsync(sender, e), nameof(OnMainWindowOpenedPickFolder));
+
+    private async Task OnMainWindowOpenedPickFolderAsync(object? sender, EventArgs e)
     {
         if (sender is not Window window)
         {
@@ -120,7 +122,9 @@ public partial class App : Application
     // app installs to Program Files, means an unexplained UAC prompt at some future launch.
     // The check is quiet; the user decides when to install.
 
-    private async void AboutMenuItem_Click(object? sender, EventArgs e)
+    private void AboutMenuItem_Click(object? sender, EventArgs e) => Helpers.TaskObserver.Run(() => AboutMenuItem_ClickAsync(sender, e), nameof(AboutMenuItem_Click));
+
+    private async Task AboutMenuItem_ClickAsync(object? sender, EventArgs e)
     {
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop
             && desktop.MainWindow?.DataContext is MainWindowViewModel vm)

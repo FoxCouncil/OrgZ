@@ -146,7 +146,9 @@ public partial class PodcastsFeedDetailView : UserControl
         return null;
     }
 
-    private async void DownloadEpisode_Click(object? sender, RoutedEventArgs e)
+    private void DownloadEpisode_Click(object? sender, RoutedEventArgs e) => Helpers.TaskObserver.Run(() => DownloadEpisode_ClickAsync(sender, e), nameof(DownloadEpisode_Click));
+
+    private async Task DownloadEpisode_ClickAsync(object? sender, RoutedEventArgs e)
     {
         if (sender is not Button b || ResolveRow(b) is not { } row || ViewModel is not { } vm)
         {
@@ -232,7 +234,9 @@ public partial class PodcastsFeedDetailView : UserControl
         }
     }
 
-    private async void ContextGetInfo_Click(object? sender, RoutedEventArgs e)
+    private void ContextGetInfo_Click(object? sender, RoutedEventArgs e) => Helpers.TaskObserver.Run(() => ContextGetInfo_ClickAsync(sender, e), nameof(ContextGetInfo_Click));
+
+    private async Task ContextGetInfo_ClickAsync(object? sender, RoutedEventArgs e)
     {
         if (GetEpisodesGridSelection() is { } row && ViewModel is { } vm)
         {

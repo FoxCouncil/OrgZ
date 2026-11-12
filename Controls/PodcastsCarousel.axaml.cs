@@ -146,7 +146,9 @@ public partial class PodcastsCarousel : UserControl
     /// own DataContext may already be the VM (inherited) or null at design
     /// time; we accept whichever ancestor carries it.
     /// </summary>
-    private async void Item_Click(object? sender, RoutedEventArgs e)
+    private void Item_Click(object? sender, RoutedEventArgs e) => Helpers.TaskObserver.Run(() => Item_ClickAsync(sender, e), nameof(Item_Click));
+
+    private async Task Item_ClickAsync(object? sender, RoutedEventArgs e)
     {
         if (sender is Button b && b.Tag is PodcastFeed feed && FindViewModel() is { } vm)
         {
@@ -154,7 +156,9 @@ public partial class PodcastsCarousel : UserControl
         }
     }
 
-    private async void SeeAll_Click(object? sender, RoutedEventArgs e)
+    private void SeeAll_Click(object? sender, RoutedEventArgs e) => Helpers.TaskObserver.Run(() => SeeAll_ClickAsync(sender, e), nameof(SeeAll_Click));
+
+    private async Task SeeAll_ClickAsync(object? sender, RoutedEventArgs e)
     {
         if (FindViewModel() is { } vm)
         {
