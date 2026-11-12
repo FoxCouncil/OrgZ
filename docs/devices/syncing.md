@@ -124,6 +124,10 @@ the volume and tears down its sidebar entry once the OS confirms removal. Always
 eject before unplugging so an in-progress write (like a freshly sent playlist)
 is fully flushed.
 
+On Linux, Eject goes through `udisksctl` (package `udisks2`, part of a desktop
+install): every mounted partition of the device is unmounted, then the device is
+powered off.
+
 ## Troubleshooting
 
 | Symptom | Likely cause |

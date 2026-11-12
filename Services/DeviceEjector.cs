@@ -10,6 +10,8 @@ namespace OrgZ.Services;
 /// On macOS it runs <c>diskutil eject</c>, which unmounts every volume on the disk
 /// and sends the SCSI eject - a classic iPod then withdraws its medium and shows
 /// "OK to disconnect", and won't re-present storage until physically replugged.
+/// On Linux see <see cref="LinuxEject"/>: udisks2 for a mounted device, <c>eject</c> for a
+/// disc drive.
 /// </summary>
 public static class DeviceEjector
 {
@@ -119,7 +121,11 @@ public static class DeviceEjector
             }
         }
 
-        // Linux: udisksctl would be the non-root path - not wired up yet.
+        if (OperatingSystem.IsLinux())
+        {
+            return LinuxEject.Eject(mountPath, out error);
+        }
+
         error = "eject not implemented on this platform";
         return false;
 #endif

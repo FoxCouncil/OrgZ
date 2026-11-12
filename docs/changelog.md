@@ -1,6 +1,12 @@
 # Changelog
 
-## v0.17.60 (Current)
+## v0.17.61 (Current)
+
+### Devices
+
+- Added **Eject** on Linux: a device is unmounted and powered off through `udisksctl`, a disc drive opens through `eject`
+
+## v0.17.60
 
 ### Library
 
