@@ -25,7 +25,7 @@ public partial class AudiobooksPanel : UserControl
     {
         if (Vm is { } vm && (sender as Control)?.Tag is AudiobookListing book)
         {
-            _ = vm.OpenBookAsync(book);
+            Helpers.TaskObserver.FireAndForget(vm.OpenBookAsync(book), "open audiobook");
         }
     }
 
@@ -33,7 +33,7 @@ public partial class AudiobooksPanel : UserControl
     {
         if (Vm is { } vm && (sender as DataGrid)?.SelectedItem is AudiobookListing book)
         {
-            _ = vm.OpenBookAsync(book);
+            Helpers.TaskObserver.FireAndForget(vm.OpenBookAsync(book), "open audiobook");
         }
     }
 
@@ -60,7 +60,7 @@ public partial class AudiobooksPanel : UserControl
         // A purchased tile IS its download gesture; an already-downloaded one has nothing to do.
         if (Vm is { } vm && (sender as Control)?.Tag is LibroBookRow { IsDownloaded: false } row)
         {
-            _ = vm.DownloadLibroBookAsync(row.Book);
+            Helpers.TaskObserver.FireAndForget(vm.DownloadLibroBookAsync(row.Book), "audiobook download");
         }
     }
 

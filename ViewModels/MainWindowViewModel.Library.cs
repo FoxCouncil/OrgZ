@@ -128,7 +128,7 @@ internal partial class MainWindowViewModel
 
         // Work the service kept running while we were closed - pick it back up before
         // anything else claims the LCD.
-        _ = ReattachToServiceJobsAsync();
+        Helpers.TaskObserver.FireAndForget(ReattachToServiceJobsAsync(), "reattach to service jobs");
 
         // Share This Library: the service owns the socket but the intent lives in settings -
         // re-assert it at launch. A keep-alive=off exit stopped the share; a service restart

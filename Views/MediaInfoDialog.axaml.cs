@@ -126,7 +126,7 @@ public partial class MediaInfoDialog : Window
         if (isMusic && !string.IsNullOrEmpty(item.FilePath))
         {
             Converters.RemoteImage.SetUrl(SummaryArt, null);
-            _ = ShowAlbumArtAsync(SummaryArt, item.FilePath);
+            Helpers.TaskObserver.FireAndForget(ShowAlbumArtAsync(SummaryArt, item.FilePath), "Get Info summary art");
         }
         else if (isMusic && Services.Sharing.ShareDiscovery.ArtUrlFor(item) is { } shareArtUrl)
         {
@@ -525,7 +525,7 @@ public partial class MediaInfoDialog : Window
             // Served from the same per-file cache the Summary tab filled; Delete's
             // enabled state settles with the image (see ShowAlbumArtAsync).
             ArtworkDeleteButton.IsEnabled = false;
-            _ = ShowAlbumArtAsync(ArtworkImage, item.FilePath);
+            Helpers.TaskObserver.FireAndForget(ShowAlbumArtAsync(ArtworkImage, item.FilePath), "Get Info artwork");
         }
         else
         {

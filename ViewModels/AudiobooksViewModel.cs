@@ -120,7 +120,7 @@ public partial class AudiobooksViewModel : ObservableObject
         }
         else if (book.CanReDownload)
         {
-            _ = ReDownloadOwnedBookCommand.ExecuteAsync(book);
+            Helpers.TaskObserver.FireAndForget(ReDownloadOwnedBookCommand.ExecuteAsync(book), "audiobook re-download");
         }
     }
 
@@ -429,7 +429,7 @@ public partial class AudiobooksViewModel : ObservableObject
 
         var cts = new CancellationTokenSource();
         _searchCts = cts;
-        _ = DebouncedSearchAsync(q, cts.Token);
+        Helpers.TaskObserver.FireAndForget(DebouncedSearchAsync(q, cts.Token), "audiobook search");
     }
 
     private async Task DebouncedSearchAsync(string query, CancellationToken ct)

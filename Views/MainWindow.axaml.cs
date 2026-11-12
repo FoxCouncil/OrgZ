@@ -621,7 +621,7 @@ public partial class MainWindow : Window
 
         if (isPodcasts)
         {
-            _ = _viewModel.Podcasts.LoadStoreAsync();
+            Helpers.TaskObserver.FireAndForget(_viewModel.Podcasts.LoadStoreAsync(), "podcast store load");
             return;
         }
 
@@ -629,7 +629,7 @@ public partial class MainWindow : Window
         {
             // The store IS the page (like Podcasts); your owned books show as a section on it.
             _viewModel.Audiobooks.RefreshOwned();
-            _ = _viewModel.Audiobooks.LoadStoreAsync();
+            Helpers.TaskObserver.FireAndForget(_viewModel.Audiobooks.LoadStoreAsync(), "audiobook store load");
             return;
         }
 
@@ -1727,7 +1727,7 @@ public partial class MainWindow : Window
 
             case Key.I when e.KeyModifiers == KeyModifiers.Control:
             {
-                _ = _viewModel.ShowMediaInfo();
+                Helpers.TaskObserver.FireAndForget(_viewModel.ShowMediaInfo(), "Get Info");
                 e.Handled = true;
                 break;
             }

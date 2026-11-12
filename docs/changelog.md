@@ -1,6 +1,12 @@
 # Changelog
 
-## v0.17.69 (Current)
+## v0.17.70 (Current)
+
+### Stability
+
+- A failure of background work (art, search, download) is logged when it happens, with the name of the work
+
+## v0.17.69
 
 ### Stability
 

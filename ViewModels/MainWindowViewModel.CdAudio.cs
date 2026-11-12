@@ -522,7 +522,7 @@ internal partial class MainWindowViewModel
                 {
                     _allItems.Add(ripped);
                     ApplyFilter();
-                    _ = AnalyzeAllFilesAsync([ripped]);
+                    Helpers.TaskObserver.FireAndForget(AnalyzeAllFilesAsync([ripped]), "analyze ripped track");
                 }
             }
         });

@@ -141,7 +141,7 @@ public static class RemoteImage
                 return;
             }
 
-            _ = LoadAndAssignAsync(image, url);
+            Helpers.TaskObserver.FireAndForget(LoadAndAssignAsync(image, url), "remote picture");
         });
     }
 

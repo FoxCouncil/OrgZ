@@ -3242,7 +3242,7 @@ internal partial class MainWindowViewModel : ObservableObject, IDisposable
             && item.Source?.StartsWith("device:", StringComparison.Ordinal) != true   // never rewrite a file on a synced device - those bytes belong to its own database
             && !item.HasReplayGain && File.Exists(path) && ResolveFfmpeg() is { } ffmpeg)
         {
-            _ = Task.Run(async () =>
+            FireAndForget(Task.Run(async () =>
             {
                 var gain = await ReplayGainService.ComputeAndTagAsync(path, ffmpeg);
                 if (gain is { } g)
@@ -3259,7 +3259,7 @@ internal partial class MainWindowViewModel : ObservableObject, IDisposable
                         }
                     });
                 }
-            });
+            }), "replay-gain measure");
         }
     }
 
@@ -3485,7 +3485,7 @@ internal partial class MainWindowViewModel : ObservableObject, IDisposable
 
         if (!string.IsNullOrWhiteSpace(station.FaviconUrl))
         {
-            _ = LoadFaviconAsync(station.FaviconUrl);
+            Helpers.TaskObserver.FireAndForget(LoadFaviconAsync(station.FaviconUrl), "station favicon");
         }
 
         // Stop the outgoing station HERE, not at the swap. Connecting is real network work
@@ -3649,7 +3649,7 @@ internal partial class MainWindowViewModel : ObservableObject, IDisposable
         // means this track has none - fall back to the station favicon.
         if (changed == MetadataType.ArtworkURL)
         {
-            _ = LoadRadioTrackArtAsync(value);
+            Helpers.TaskObserver.FireAndForget(LoadRadioTrackArtAsync(value), "radio track art");
             return;
         }
 
@@ -3794,11 +3794,11 @@ internal partial class MainWindowViewModel : ObservableObject, IDisposable
                 {
                     lastInjectedArt = null;
                     RestoreStationBranding();
-                    _ = LoadRadioTrackArtAsync(null);
+                    Helpers.TaskObserver.FireAndForget(LoadRadioTrackArtAsync(null), "radio track art");
                 }
                 else if (revertArt)
                 {
-                    _ = LoadRadioTrackArtAsync(null);
+                    Helpers.TaskObserver.FireAndForget(LoadRadioTrackArtAsync(null), "radio track art");
                 }
             });
 
@@ -4022,7 +4022,7 @@ internal partial class MainWindowViewModel : ObservableObject, IDisposable
             var artUrl = !string.IsNullOrWhiteSpace(episode.Image) ? episode.Image : feed.DisplayImage;
             if (!string.IsNullOrWhiteSpace(artUrl))
             {
-                _ = LoadPodcastArtAsync(artUrl, episode, feed);
+                Helpers.TaskObserver.FireAndForget(LoadPodcastArtAsync(artUrl, episode, feed), "podcast art");
             }
         });
     }

@@ -101,6 +101,69 @@ public class AsyncHandlerTests
         Assert.True(outcome.LaterWorkRan);
     }
 
+    /// <summary>Starts a task that fails and keeps no reference to it. Not inlined, so the caller's frame holds none either.</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void StartAndDrop(string message, bool watched)
+    {
+        var task = Task.Run(() => throw new InvalidOperationException(message));
+        if (watched)
+        {
+            TaskObserver.FireAndForget(task, "test work");
+        }
+
+        try
+        {
+            ((IAsyncResult)task).AsyncWaitHandle.WaitOne(TimeSpan.FromSeconds(10));
+        }
+        catch (ObjectDisposedException)
+        {
+        }
+    }
+
+    /// <summary>How many times the runtime reported <paramref name="message"/> as a failure nobody took, after a collection.</summary>
+    private static int LeftForTheCollector(string message, bool watched)
+    {
+        var reported = 0;
+        void Note(object? sender, UnobservedTaskExceptionEventArgs e)
+        {
+            if (e.Exception.InnerExceptions.Any(inner => inner.Message == message))
+            {
+                Interlocked.Increment(ref reported);
+                e.SetObserved();
+            }
+        }
+
+        TaskScheduler.UnobservedTaskException += Note;
+        try
+        {
+            StartAndDrop(message, watched);
+            for (var pass = 0; pass < 5; pass++)
+            {
+                Thread.Sleep(50);
+                GC.Collect();
+                GC.WaitForPendingFinalizers();
+            }
+
+            return reported;
+        }
+        finally
+        {
+            TaskScheduler.UnobservedTaskException -= Note;
+        }
+    }
+
+    /// <summary>
+    /// Background work started with <c>_ = Work()</c> fails without a word until the collector
+    /// happens to find the task, which can be minutes later. Started through
+    /// <see cref="TaskObserver.FireAndForget"/>, the failure is taken when it happens.
+    /// </summary>
+    [Fact]
+    public void A_failure_of_watched_background_work_is_taken_when_it_happens()
+    {
+        Assert.Equal(1, LeftForTheCollector("unwatched work failed " + Guid.NewGuid(), watched: false));
+        Assert.Equal(0, LeftForTheCollector("watched work failed " + Guid.NewGuid(), watched: true));
+    }
+
     /// <summary>
     /// Every method of the app, the compiler-made ones for lambdas included. An awaiting
     /// handler added later as <c>async void</c> fails here, by name.

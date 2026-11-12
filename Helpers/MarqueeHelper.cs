@@ -73,12 +73,12 @@ internal static class MarqueeHelper
 
             if (overflow1 > 0 && tb1 != null)
             {
-                _ = RunMarquee(tb1, container1, containerWidth1, overflow1, maxScrollSec, cts.Token);
+                Helpers.TaskObserver.FireAndForget(RunMarquee(tb1, container1, containerWidth1, overflow1, maxScrollSec, cts.Token), "marquee");
             }
 
             if (overflow2 > 0 && tb2 != null)
             {
-                _ = RunMarquee(tb2, container2, containerWidth2, overflow2, maxScrollSec, cts.Token);
+                Helpers.TaskObserver.FireAndForget(RunMarquee(tb2, container2, containerWidth2, overflow2, maxScrollSec, cts.Token), "marquee");
             }
         }, DispatcherPriority.Render);
 

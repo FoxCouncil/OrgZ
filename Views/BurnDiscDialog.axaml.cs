@@ -106,7 +106,7 @@ public partial class BurnDiscDialog : Window
         {
             TitleInput.Focus();
             TitleInput.CaretIndex = TitleInput.Text?.Length ?? 0;
-            _ = ProbeSelectedDriveAsync();
+            Helpers.TaskObserver.FireAndForget(ProbeSelectedDriveAsync(), "burn drive probe");
         };
     }
 
@@ -340,7 +340,7 @@ public partial class BurnDiscDialog : Window
             return;
         }
 
-        _ = ProbeSelectedDriveAsync();
+        Helpers.TaskObserver.FireAndForget(ProbeSelectedDriveAsync(), "burn drive probe");
     }
 
     private void ModeCombo_SelectionChanged(object? sender, SelectionChangedEventArgs e)

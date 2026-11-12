@@ -644,7 +644,7 @@ public partial class PodcastsViewModel : ObservableObject
             _log.Warning("Cannot download episode {Id}: library root not set", episode.Id);
             return;
         }
-        _ = PodcastDownloadService.Instance.EnqueueAsync(feed, episode, libraryRoot);
+        Helpers.TaskObserver.FireAndForget(PodcastDownloadService.Instance.EnqueueAsync(feed, episode, libraryRoot), "podcast download");
         // Bump the row to InProgress immediately - the service signals Completed
         // / Failed when it's done, but the user expects the icon to flip now.
         RefreshEpisodeRowState(episode.Id);
@@ -749,7 +749,7 @@ public partial class PodcastsViewModel : ObservableObject
         bool entering = !(CurrentView == PodcastsView.FeedList && _feedListIsSearch);
         var cts = new CancellationTokenSource();
         _feedListCts = cts;
-        _ = DebouncedSearchAsync(q, cts.Token, entering);
+        Helpers.TaskObserver.FireAndForget(DebouncedSearchAsync(q, cts.Token, entering), "podcast search");
     }
 
     private async Task DebouncedSearchAsync(string query, CancellationToken ct, bool pushSource)
