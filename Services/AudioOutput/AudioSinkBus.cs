@@ -375,7 +375,10 @@ public sealed class AudioSinkBus : IDisposable
         }
     }
 
-    public void Clear()
+    public void Clear() => CloseAll();
+
+    /// <summary>Disposes every sink and returns what each one left running.</summary>
+    private List<Task> CloseAll()
     {
         List<IAudioSink> drained;
         lock (_lock)
@@ -388,10 +391,21 @@ public sealed class AudioSinkBus : IDisposable
             _lostReported.Clear();
         }
 
+        var pending = new List<Task>();
         foreach (var sink in drained)
         {
-            try { sink.Dispose(); } catch { /* best-effort */ }
+            try
+            {
+                sink.Dispose();
+                pending.Add(sink.PendingClose);
+            }
+            catch
+            {
+                // best-effort
+            }
         }
+
+        return pending;
     }
 
     /// <summary>
@@ -936,6 +950,24 @@ public sealed class AudioSinkBus : IDisposable
         }
 
         _disposed = true;
-        Clear();
+        var goodbyes = CloseAll();
+
+        // The bus is disposed when the app exits, and the process ends right after it. A
+        // network receiver's goodbye runs on another thread, so without this wait the process
+        // is gone before the goodbye is sent and the receiver keeps a session nobody ended.
+        // Bounded: a receiver that does not answer must not keep the app from closing.
+        try
+        {
+            if (!Task.WhenAll(goodbyes).Wait(ExitGoodbyeLimit))
+            {
+                _log.Warning("AudioSinkBus: a sink did not finish closing in {Seconds} s", ExitGoodbyeLimit.TotalSeconds);
+            }
+        }
+        catch (AggregateException ex)
+        {
+            _log.Debug(ex, "AudioSinkBus: a sink failed while closing");
+        }
     }
+
+    private static readonly TimeSpan ExitGoodbyeLimit = TimeSpan.FromSeconds(4);
 }

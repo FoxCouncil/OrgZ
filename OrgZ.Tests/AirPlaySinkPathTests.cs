@@ -132,6 +132,65 @@ public class AirPlaySinkPathTests : IClassFixture<AirPlaySenderFixture>
         Assert.True(position!.Value < TimeSpan.FromMinutes(1), $"the reported position is {position}, which is not a listener position");
     }
 
+    /// <summary>
+    /// Quitting the app. The exit path disposes the bus and the process ends right after it,
+    /// so a goodbye that is still waiting its turn on another thread is a goodbye the speaker
+    /// never gets, and a speaker left holding a session stops answering the next one.
+    /// The goodbye is on the wire by the time the bus's Dispose returns.
+    /// </summary>
+    [Fact]
+    public async Task The_speaker_has_its_goodbye_when_the_bus_is_disposed()
+    {
+        using var fake = new FakeAirPlayReceiver();
+        var bus = new AudioSinkBus();
+        var sink = new AirPlayRaopSink(Device, fake.Host, fake.Port, null, null);
+
+        string? failure = null;
+        sink.ConnectFailed += (_, reason) => failure = reason;
+
+        // As the app does it: a selected speaker joins the bus, which opens it.
+        bus.Add(sink);
+        await WaitAsync(() => sink.ProvidesClock || failure is not null, "the sink to start streaming");
+        Assert.Null(failure);
+
+        bus.Dispose();
+
+        // Read at once, with no wait: the process would be gone by now.
+        Assert.Equal(new[] { "streams", "session" }, fake.Teardowns);
+    }
+
+    /// <summary>
+    /// Unticking a speaker happens on the UI thread, and a speaker that has stopped answering
+    /// takes seconds to give up on. Taking it off the bus does not wait for that.
+    /// </summary>
+    [Fact]
+    public async Task Taking_a_speaker_off_the_bus_does_not_wait_for_its_goodbye()
+    {
+        using var fake = new FakeAirPlayReceiver();
+        using var bus = new AudioSinkBus();
+        var sink = new AirPlayRaopSink(Device, fake.Host, fake.Port, null, null);
+
+        string? failure = null;
+        sink.ConnectFailed += (_, reason) => failure = reason;
+
+        bus.Add(sink);
+        await WaitAsync(() => sink.ProvidesClock || failure is not null, "the sink to start streaming");
+        Assert.Null(failure);
+
+        // A receiver that takes its time over every request from here on.
+        fake.ReplyDelay = TimeSpan.FromSeconds(1);
+
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        bus.Remove(sink.Id);
+        var took = clock.Elapsed;
+
+        Assert.True(took < TimeSpan.FromMilliseconds(500), $"Removing the speaker took {took.TotalMilliseconds:0} ms");
+
+        // The goodbye still goes out, behind the caller's back.
+        fake.ReplyDelay = TimeSpan.Zero;
+        fake.WaitFor(() => fake.Teardowns.Count == 2, "both halves of the goodbye");
+    }
+
     private static async Task WaitAsync(Func<bool> condition, string what, int timeoutMs = 20000)
     {
         var deadline = Environment.TickCount64 + timeoutMs;

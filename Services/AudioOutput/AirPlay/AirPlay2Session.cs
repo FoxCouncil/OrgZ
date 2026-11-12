@@ -2219,12 +2219,14 @@ internal sealed class AirPlay2Session : IDisposable
         {
             // The goodbye runs on a POOL thread and Dispose waits on that.
             //
-            // Dispose is reached synchronously from the speaker flyout, i.e. on the UI thread
-            // with a synchronization context. Awaiting the RTSP gate here - which a keep-alive
-            // or feedback request holds a good part of every second - posts the continuation
+            // The sink disposes a session on a pool thread (AirPlayRaopSink.Close), so the
+            // window does not wait here. A caller that does have a synchronization context
+            // must still not deadlock: awaiting the RTSP gate on it - which a keep-alive or
+            // feedback request holds a good part of every second - posts the continuation
             // back to the very thread that is blocked waiting for it, so both teardowns time
             // out and the receiver never hears the goodbye at all. Off the context there is
-            // nothing to deadlock against, and the wait is only a backstop.
+            // nothing to deadlock against. The teardown gives up after two seconds on its
+            // own; the wait here is only a backstop.
             Task.Run(TeardownAsync).Wait(TimeSpan.FromSeconds(3));
         }
         catch (Exception ex)

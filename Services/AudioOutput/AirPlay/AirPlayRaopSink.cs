@@ -64,6 +64,17 @@ internal sealed class AirPlayRaopSink : IAudioSink, IRemoteControllableSink
     /// </summary>
     private Task? _teardown;
 
+    public Task PendingClose
+    {
+        get
+        {
+            lock (_lifecycle)
+            {
+                return _teardown ?? Task.CompletedTask;
+            }
+        }
+    }
+
     // Guards the PCM staging buffers. Write runs on the decoder thread while Flush/Pause
     // arrive from whoever asked for the pause, and List<byte> is not thread-safe.
     private readonly Lock _pcm = new();

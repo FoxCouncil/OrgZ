@@ -1,6 +1,12 @@
 # Changelog
 
-## v0.17.62 (Current)
+## v0.17.63 (Current)
+
+### AirPlay
+
+- Fixed OrgZ sometimes quitting before an AirPlay speaker was told the session ended
+
+## v0.17.62
 
 ### Mini-Player
 

@@ -145,6 +145,12 @@ internal sealed class FakeAirPlayReceiver : IDisposable
     private readonly List<string> _teardowns = [];
 
     /// <summary>
+    /// How long this receiver takes over each request before it answers: a speaker that is
+    /// busy, or on its way out. Zero answers at once.
+    /// </summary>
+    public TimeSpan ReplyDelay { get; set; }
+
+    /// <summary>
     /// The level this speaker is already set to, in AirPlay's decibels - what a person left
     /// it at before any sender turned up. -15 dB is half scale.
     /// </summary>
@@ -497,6 +503,11 @@ internal sealed class FakeAirPlayReceiver : IDisposable
                 lock (_gate)
                 {
                     _requests.Add(request);
+                }
+
+                if (ReplyDelay > TimeSpan.Zero)
+                {
+                    _cts.Token.WaitHandle.WaitOne(ReplyDelay);
                 }
 
                 if (request.Header("DACP-ID") is { } dacp)

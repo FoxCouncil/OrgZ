@@ -37,6 +37,10 @@ public class AudioSinkBusTests
 
         public void Open(AudioFormat format) { CurrentFormat = format; OpenCount++; }
         public void Close() { CurrentFormat = null; CloseCount++; }
+
+        /// <summary>Set to play the part of a network receiver whose goodbye is still on its way.</summary>
+        public Task StillClosing { get; set; } = Task.CompletedTask;
+        public Task PendingClose => StillClosing;
         public void Dispose() { IsDisposed = true; Close(); }
 
         public void Pause() => PauseCount++;
@@ -465,6 +469,60 @@ public class AudioSinkBusTests
         Assert.Empty(bus.Sinks);
         Assert.True(a.IsDisposed);
         Assert.True(b.IsDisposed);
+    }
+
+    /// <summary>
+    /// The app's exit disposes the bus and the process ends right after it. A receiver's
+    /// goodbye that is still on its way is waited for, so it gets out.
+    /// </summary>
+    [Fact]
+    public void Dispose_waits_for_a_sink_that_is_still_closing()
+    {
+        var bus = new AudioSinkBus();
+        var goodbye = new TaskCompletionSource();
+        bus.Add(new FakeSink("a") { StillClosing = goodbye.Task });
+
+        var sent = false;
+        var receiver = new Thread(() =>
+        {
+            Thread.Sleep(300);
+            sent = true;
+            goodbye.SetResult();
+        });
+        receiver.Start();
+
+        bus.Dispose();
+
+        Assert.True(sent, "Dispose returned before the sink had finished closing");
+        receiver.Join();
+    }
+
+    /// <summary>A receiver that never answers does not keep the app from closing.</summary>
+    [Fact]
+    public async Task Dispose_gives_up_on_a_sink_that_never_finishes_closing()
+    {
+        var bus = new AudioSinkBus();
+        bus.Add(new FakeSink("a") { StillClosing = new TaskCompletionSource().Task });
+
+        var dispose = Task.Run(bus.Dispose);
+        var finished = await Task.WhenAny(dispose, Task.Delay(TimeSpan.FromSeconds(15))) == dispose;
+
+        Assert.True(finished, "Dispose was still waiting after 15 seconds");
+    }
+
+    /// <summary>Unticking an output happens on the UI thread: it does not wait for the goodbye.</summary>
+    [Fact]
+    public async Task Remove_does_not_wait_for_a_sink_that_is_still_closing()
+    {
+        using var bus = new AudioSinkBus();
+        var goodbye = new TaskCompletionSource();
+        bus.Add(new FakeSink("a") { StillClosing = goodbye.Task });
+
+        var remove = Task.Run(() => bus.Remove("a"));
+        var finished = await Task.WhenAny(remove, Task.Delay(TimeSpan.FromSeconds(2))) == remove;
+        goodbye.SetResult();
+
+        Assert.True(finished, "Remove was still waiting after 2 seconds");
     }
 
     [Fact]

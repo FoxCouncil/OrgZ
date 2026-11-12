@@ -170,6 +170,14 @@ public interface IAudioSink : IDisposable
     void Close();
 
     /// <summary>
+    /// What the last <see cref="Close"/> left running behind its caller: a network
+    /// receiver's goodbye. Close does not wait for it, because Close runs on the UI thread
+    /// and a receiver can take seconds to answer. The app's exit does wait, or the process
+    /// ends before the receiver hears the goodbye. Complete for a sink that closes at once.
+    /// </summary>
+    Task PendingClose => Task.CompletedTask;
+
+    /// <summary>
     /// Pauses playback at the hardware level so any already-queued audio
     /// stops immediately.  Called from LibVLC's pause callback so the user's
     /// pause click is audible instantly instead of after the forwarder's
