@@ -1,6 +1,12 @@
 # Changelog
 
-## v0.17.63 (Current)
+## v0.17.64 (Current)
+
+### Radio
+
+- Fixed a freeze when switching away from a station at the moment its stream sent an embedded picture
+
+## v0.17.63
 
 ### AirPlay
 
