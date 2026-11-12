@@ -79,12 +79,29 @@ public static class AlbumArtWriter
             return ArtResult.Fail("That track's file is missing.");
         }
 
+        var loaded = LoadImage(imagePath, out var data);
+        if (!loaded.Ok)
+        {
+            return loaded;
+        }
+
+        return SetArtwork(audioPath, data, MimeTypeFor(data)!);
+    }
+
+    /// <summary>
+    /// Reads an image file and checks that it can be stored as artwork. No audio file is
+    /// touched: a caller that stores the art later (Get Info, on OK) rejects a bad image at
+    /// the moment it is chosen.
+    /// </summary>
+    public static ArtResult LoadImage(string imagePath, out byte[] data)
+    {
+        data = [];
+
         if (!IsSupportedImage(imagePath))
         {
             return ArtResult.Fail("Choose a JPEG or PNG image.");
         }
 
-        byte[] data;
         try
         {
             data = File.ReadAllBytes(imagePath);
@@ -95,12 +112,7 @@ public static class AlbumArtWriter
             return ArtResult.Fail($"Couldn't read that image: {ex.Message}");
         }
 
-        if (ValidateImage(data) is { } invalid)
-        {
-            return ArtResult.Fail(invalid);
-        }
-
-        return SetArtwork(audioPath, data, MimeTypeFor(data)!);
+        return ValidateImage(data) is { } invalid ? ArtResult.Fail(invalid) : ArtResult.Success;
     }
 
     /// <summary>Embeds raw image bytes. Exposed for callers that already hold the image.</summary>

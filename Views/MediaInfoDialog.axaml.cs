@@ -48,6 +48,7 @@ public partial class MediaInfoDialog : Window
     {
         _item = item;
         _originalTags = TakeSnapshot(item);
+        _pendingArt = null;
 
         Title = item.Title ?? item.FileName ?? "Media Info";
 
@@ -553,7 +554,30 @@ public partial class MediaInfoDialog : Window
             return;
         }
 
-        ApplyArtResult(Services.AlbumArtWriter.SetArtwork(_item.FilePath, path), "Artwork updated.");
+        ChooseArtwork(path);
+    }
+
+    // An artwork change waits for OK (or Previous/Next) like every other edit in this dialog,
+    // so Cancel leaves the file as it was. Null: no change. Data null: remove the artwork.
+    private (byte[]? Data, string? MimeType)? _pendingArt;
+
+    /// <summary>
+    /// What Add does once an image file is chosen: check the image, show it, and keep it for
+    /// the save. A bad image is refused here, not at OK.
+    /// </summary>
+    internal void ChooseArtwork(string imagePath)
+    {
+        var loaded = Services.AlbumArtWriter.LoadImage(imagePath, out var data);
+        if (!loaded.Ok)
+        {
+            ArtworkStatusText.Text = loaded.Error;
+            return;
+        }
+
+        _pendingArt = (data, Services.AlbumArtWriter.MimeTypeFor(data));
+        ArtworkImage.Source = Helpers.ImageDecoder.Decode(data, 400);
+        ArtworkDeleteButton.IsEnabled = true;
+        ArtworkStatusText.Text = string.Empty;
     }
 
     private void ArtworkDelete_Click(object? sender, RoutedEventArgs e)
@@ -563,36 +587,56 @@ public partial class MediaInfoDialog : Window
             return;
         }
 
-        ApplyArtResult(Services.AlbumArtWriter.RemoveArtwork(_item.FilePath), "Artwork removed.");
+        _pendingArt = (null, null);
+        ArtworkImage.Source = null;
+        ArtworkDeleteButton.IsEnabled = false;
+        ArtworkStatusText.Text = string.Empty;
     }
 
     /// <summary>
-    /// Reflects an artwork edit: reload from the file (so what's shown is what's stored,
-    /// never an optimistic guess), drop the cached art, and report the outcome.
+    /// Stores the pending artwork change in the file. False when the write failed: the reason
+    /// is shown on the Artwork tab and the caller keeps the dialog on this item.
     /// </summary>
-    private void ApplyArtResult(Services.AlbumArtWriter.ArtResult result, string successMessage)
+    private bool ApplyPendingArtwork()
     {
+        if (_pendingArt is not { } art || string.IsNullOrEmpty(_item.FilePath))
+        {
+            return true;
+        }
+
+        var result = art.Data is null
+            ? Services.AlbumArtWriter.RemoveArtwork(_item.FilePath)
+            : Services.AlbumArtWriter.SetArtwork(_item.FilePath, art.Data, art.MimeType!);
+
         if (!result.Ok)
         {
             ArtworkStatusText.Text = result.Error;
-            return;
+            ArtworkTab.IsSelected = true;
+            return false;
         }
 
-        // The file's art just changed under the per-file cache - drop it, or the
-        // reload below would serve the pre-edit bitmap straight back.
+        // The file's art just changed under the per-file cache.
+        _pendingArt = null;
         _artCachePath = null;
         _artCacheBitmap = null;
-        LoadArtwork(_item);
-        ArtworkStatusText.Text = successMessage;
         ItemChanged = true;
+        return true;
     }
 
     #endregion
 
     #region Save Logic
 
-    private void SaveCurrentItem()
+    /// <summary>False when the artwork could not be stored; nothing else is written then.</summary>
+    private bool SaveCurrentItem()
     {
+        // Artwork first: it is the one write that reports a failure, and the tag write
+        // below reads the file again, art included.
+        if (!ApplyPendingArtwork())
+        {
+            return false;
+        }
+
         if (_item.Kind is MediaKind.Music or MediaKind.Audiobook)
         {
             SaveMusicItem();
@@ -630,6 +674,7 @@ public partial class MediaInfoDialog : Window
         }
 
         ItemChanged = true;
+        return true;
     }
 
     private void SaveMusicItem()
@@ -752,7 +797,10 @@ public partial class MediaInfoDialog : Window
         }
 
         // Auto-save current item before navigating (iTunes behavior)
-        SaveCurrentItem();
+        if (!SaveCurrentItem())
+        {
+            return;
+        }
 
         _currentIndex = index;
         LoadItem(_items[_currentIndex]);
@@ -775,13 +823,18 @@ public partial class MediaInfoDialog : Window
 
     private void OkButton_Click(object? sender, RoutedEventArgs e)
     {
-        SaveCurrentItem();
+        if (!SaveCurrentItem())
+        {
+            return;
+        }
+
         Close(true);
     }
 
     private void CancelButton_Click(object? sender, RoutedEventArgs e)
     {
         RevertCurrentItem();
+        _pendingArt = null;
         Close(false);
     }
 
@@ -817,6 +870,12 @@ public partial class MediaInfoDialog : Window
         // Previous/Next can land while the read is in flight; the newest item wins.
         if (string.Equals(_item.FilePath, filePath, StringComparison.Ordinal))
         {
+            // An artwork change made while the read was in flight is what the tab shows.
+            if (ReferenceEquals(target, ArtworkImage) && _pendingArt is not null)
+            {
+                return;
+            }
+
             target.Source = bitmap;
             ArtworkDeleteButton.IsEnabled = ArtworkAddButton.IsEnabled && bitmap is not null;
         }

@@ -1,6 +1,12 @@
 # Changelog
 
-## v0.17.59 (Current)
+## v0.17.60 (Current)
+
+### Library
+
+- Fixed **Get Info** writing an artwork change to the file before **OK**; **Cancel** now leaves the artwork as it was
+
+## v0.17.59
 
 ### Sharing
 
