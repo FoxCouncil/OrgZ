@@ -164,75 +164,88 @@ public static class RemoteImage
 
     private static Task<Bitmap?> FetchAsync(string url)
     {
-        return _inFlight.GetOrAdd(url, async key =>
-        {
-            try
-            {
-                // Disk cache: persistent across launches. Filename is a SHA-1
-                // hex of the URL so URL characters don't pollute filenames.
-                var dir = DiskCacheDir;
-                Directory.CreateDirectory(dir);
-                var diskPath = Path.Combine(dir, UrlHash(key) + ".png");
-                // Disk cache stores the ALREADY-DOWNSCALED PNG. Original 3000x3000
-                // podcast artwork is decoded to 240px once, then re-encoded as
-                // PNG (~20-40KB) and persisted; every subsequent launch decodes
-                // a tiny file instead of re-rescaling the source.
-                if (File.Exists(diskPath))
-                {
-                    try
-                    {
-                        await using var fs = new FileStream(diskPath, FileMode.Open, FileAccess.Read, FileShare.Read);
-                        var diskBmp = new Bitmap(fs);
-                        CacheBitmap(key, diskBmp);
-                        return diskBmp;
-                    }
-                    catch
-                    {
-                        try { File.Delete(diskPath); } catch { }
-                    }
-                }
+        var load = _inFlight.GetOrAdd(url, LoadAsync);
 
-                await _gate.WaitAsync();
+        // Taken out of the in-flight map from here, after the map holds it. A load removing
+        // itself in its own finally ran BEFORE the map stored it whenever it finished without
+        // a real wait (a picture already on disk), so the finished task stayed in the map for
+        // good and kept its bitmap alive past the cache limit.
+        _ = load.ContinueWith(
+            static (finished, key) => _inFlight.TryRemove(new KeyValuePair<string, Task<Bitmap?>>((string)key!, finished)),
+            url,
+            CancellationToken.None,
+            TaskContinuationOptions.ExecuteSynchronously,
+            TaskScheduler.Default);
+
+        return load;
+    }
+
+    private static async Task<Bitmap?> LoadAsync(string key)
+    {
+        try
+        {
+            // Disk cache: persistent across launches. Filename is a SHA-1
+            // hex of the URL so URL characters don't pollute filenames.
+            var diskPath = DiskCachePath(key);
+            Directory.CreateDirectory(Path.GetDirectoryName(diskPath)!);
+            // Disk cache stores the ALREADY-DOWNSCALED PNG. Original 3000x3000
+            // podcast artwork is decoded to 240px once, then re-encoded as
+            // PNG (~20-40KB) and persisted; every subsequent launch decodes
+            // a tiny file instead of re-rescaling the source.
+            if (File.Exists(diskPath))
+            {
                 try
                 {
-                    using var resp = await _http.GetAsync(key);
-                    resp.EnsureSuccessStatusCode();
-                    var bytes = await resp.Content.ReadAsByteArrayAsync();
-                    // ImageDecoder resamples rasters at decode time (a 3000x3000 JPEG never
-                    // materializes at full size) and rasterizes SVG logos, which Avalonia's
-                    // own decoder can't touch.
-                    var bmp = Helpers.ImageDecoder.Decode(bytes, DecodeTargetWidth);
-                    if (bmp == null)
-                    {
-                        CacheBitmap(key, null);
-                        return null;
-                    }
-                    // Persist the downscaled bitmap (PNG) so the next launch
-                    // skips both the HTTP fetch AND the heavyweight re-decode.
-                    try { bmp.Save(diskPath); } catch { }
-                    CacheBitmap(key, bmp);
-                    return bmp;
+                    await using var fs = new FileStream(diskPath, FileMode.Open, FileAccess.Read, FileShare.Read);
+                    var diskBmp = new Bitmap(fs);
+                    CacheBitmap(key, diskBmp);
+                    return diskBmp;
                 }
-                finally
+                catch
                 {
-                    _gate.Release();
+                    try { File.Delete(diskPath); } catch { }
                 }
             }
-            catch
+
+            await _gate.WaitAsync();
+            try
             {
-                // Transient by assumption - the host, the DNS or the link failed, not the
-                // image. Record the time instead of poisoning the cache so the tile refetches
-                // once the cooldown lapses. (A DECODE failure above is a property of the bytes
-                // themselves and stays cached.)
-                _failedAtTicks[key] = Environment.TickCount64;
-                return null;
+                using var resp = await _http.GetAsync(key);
+                resp.EnsureSuccessStatusCode();
+                var bytes = await resp.Content.ReadAsByteArrayAsync();
+                // ImageDecoder resamples rasters at decode time (a 3000x3000 JPEG never
+                // materializes at full size) and rasterizes SVG logos, which Avalonia's
+                // own decoder can't touch.
+                var bmp = Helpers.ImageDecoder.Decode(bytes, DecodeTargetWidth);
+                if (bmp == null)
+                {
+                    CacheBitmap(key, null);
+                    return null;
+                }
+                // Persist the downscaled bitmap (PNG) so the next launch
+                // skips both the HTTP fetch AND the heavyweight re-decode.
+                try { bmp.Save(diskPath); } catch { }
+                CacheBitmap(key, bmp);
+                return bmp;
             }
             finally
             {
-                _inFlight.TryRemove(key, out _);
+                _gate.Release();
             }
-        });
+        }
+        catch
+        {
+            // Transient by assumption - the host, the DNS or the link failed, not the
+            // image. Record the time instead of poisoning the cache so the tile refetches
+            // once the cooldown lapses. (A DECODE failure above is a property of the bytes
+            // themselves and stays cached.)
+            _failedAtTicks[key] = Environment.TickCount64;
+            return null;
+        }
     }
+
+    /// <summary>Where the downscaled copy of a remote picture is kept on disk.</summary>
+    internal static string DiskCachePath(string url) => Path.Combine(DiskCacheDir, UrlHash(url) + ".png");
 
     private static string UrlHash(string url)
     {

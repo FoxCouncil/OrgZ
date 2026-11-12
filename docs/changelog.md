@@ -1,6 +1,12 @@
 # Changelog
 
-## v0.17.65 (Current)
+## v0.17.66 (Current)
+
+### Podcasts
+
+- Fixed cover pictures loaded from disk staying in memory past the cache limit
+
+## v0.17.65
 
 ### Audio output
 
