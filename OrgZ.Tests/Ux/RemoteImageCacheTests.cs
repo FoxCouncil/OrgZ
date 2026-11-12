@@ -1,9 +1,6 @@
 // Copyright (c) 2026 FoxCouncil (https://github.com/FoxCouncil/OrgZ)
 
-using System.Net;
-using System.Net.Sockets;
 using System.Runtime.CompilerServices;
-using System.Text;
 using Avalonia.Controls;
 using Avalonia.Threading;
 using OrgZ.Converters;
@@ -22,88 +19,12 @@ public sealed class RemoteImageCacheTests : IDisposable
     private const int MoreThanTheCacheKeeps = 340;
 
     private readonly UxSession _session = new();
-    private readonly PictureServer _server = new();
+    private readonly LoopbackHttpServer _server = new();
 
     public void Dispose()
     {
         _server.Dispose();
         _session.Dispose();
-    }
-
-    /// <summary>Answers every request with one small PNG.</summary>
-    private sealed class PictureServer : IDisposable
-    {
-        private readonly TcpListener _listener = new(IPAddress.Loopback, 0);
-        private readonly CancellationTokenSource _stop = new();
-        private int _requests;
-
-        public PictureServer()
-        {
-            _listener.Start(backlog: 64);
-            _ = Task.Run(AcceptAsync);
-        }
-
-        public byte[] Picture { get; set; } = [];
-
-        public int Requests => _requests;
-
-        public string Url(string name) => $"http://127.0.0.1:{((IPEndPoint)_listener.LocalEndpoint).Port}/{name}.png";
-
-        private async Task AcceptAsync()
-        {
-            while (!_stop.IsCancellationRequested)
-            {
-                TcpClient client;
-                try
-                {
-                    client = await _listener.AcceptTcpClientAsync(_stop.Token);
-                }
-                catch (Exception ex) when (ex is OperationCanceledException or SocketException or ObjectDisposedException)
-                {
-                    return;
-                }
-
-                _ = Task.Run(() => ServeAsync(client));
-            }
-        }
-
-        private async Task ServeAsync(TcpClient client)
-        {
-            using (client)
-            {
-                try
-                {
-                    var stream = client.GetStream();
-                    var request = new StringBuilder();
-                    var buffer = new byte[2048];
-                    while (!request.ToString().Contains("\r\n\r\n", StringComparison.Ordinal))
-                    {
-                        var read = await stream.ReadAsync(buffer);
-                        if (read == 0)
-                        {
-                            return;
-                        }
-
-                        request.Append(Encoding.ASCII.GetString(buffer, 0, read));
-                    }
-
-                    Interlocked.Increment(ref _requests);
-                    var head = Encoding.ASCII.GetBytes($"HTTP/1.1 200 OK\r\nContent-Type: image/png\r\nContent-Length: {Picture.Length}\r\nConnection: close\r\n\r\n");
-                    await stream.WriteAsync(head);
-                    await stream.WriteAsync(Picture);
-                }
-                catch (Exception ex) when (ex is IOException or SocketException)
-                {
-                    // The client went away.
-                }
-            }
-        }
-
-        public void Dispose()
-        {
-            _stop.Cancel();
-            _listener.Stop();
-        }
     }
 
     /// <summary>
@@ -172,8 +93,8 @@ public sealed class RemoteImageCacheTests : IDisposable
     public async Task A_picture_from_disk_that_is_pushed_out_of_the_cache_is_let_go()
     {
         var run = Guid.NewGuid().ToString("N")[..8];
-        var first = Enumerable.Range(0, MoreThanTheCacheKeeps).Select(i => _server.Url($"{run}-a{i}")).ToList();
-        var later = Enumerable.Range(0, MoreThanTheCacheKeeps).Select(i => _server.Url($"{run}-b{i}")).ToList();
+        var first = Enumerable.Range(0, MoreThanTheCacheKeeps).Select(i => _server.Url($"{run}-a{i}.png")).ToList();
+        var later = Enumerable.Range(0, MoreThanTheCacheKeeps).Select(i => _server.Url($"{run}-b{i}.png")).ToList();
 
         var early = await HeadlessUi.RunAsync(() =>
         {
@@ -192,12 +113,12 @@ public sealed class RemoteImageCacheTests : IDisposable
     public async Task A_picture_from_the_server_that_is_pushed_out_of_the_cache_is_let_go()
     {
         var run = Guid.NewGuid().ToString("N")[..8];
-        var first = Enumerable.Range(0, MoreThanTheCacheKeeps).Select(i => _server.Url($"{run}-c{i}")).ToList();
-        var later = Enumerable.Range(0, MoreThanTheCacheKeeps).Select(i => _server.Url($"{run}-d{i}")).ToList();
+        var first = Enumerable.Range(0, MoreThanTheCacheKeeps).Select(i => _server.Url($"{run}-c{i}.png")).ToList();
+        var later = Enumerable.Range(0, MoreThanTheCacheKeeps).Select(i => _server.Url($"{run}-d{i}.png")).ToList();
 
         var early = await HeadlessUi.RunAsync(() =>
         {
-            _server.Picture = [0x89, 0x50, 0x4E, 0x47];
+            _server.Body = [0x89, 0x50, 0x4E, 0x47];
 
             var shown = ShowAndLetGo(first);
             ShowAndLetGo(later);

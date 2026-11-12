@@ -1,6 +1,12 @@
 # Changelog
 
-## v0.17.67 (Current)
+## v0.17.68 (Current)
+
+### Podcasts
+
+- Fixed a podcast sync leaving one temp cover file per show behind
+
+## v0.17.67
 
 ### Library
 

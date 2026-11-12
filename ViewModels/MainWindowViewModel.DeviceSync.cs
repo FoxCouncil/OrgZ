@@ -983,6 +983,9 @@ internal partial class MainWindowViewModel
     private async Task SyncPodcastsToDeviceAsync(ConnectedDevice dev, IPodDevice ipod)
     {
         using var volumeHold = DeviceVolumeHold.During(dev.MountPath);
+
+        // Show covers, fetched once per feed into temp files and deleted when this sync is over.
+        using var showArt = new ShowArtFiles();
         var root = App.FolderPath;
         if (string.IsNullOrWhiteSpace(root))
         {
@@ -1013,7 +1016,6 @@ internal partial class MainWindowViewModel
             {
                 var pushes = new List<PodcastPush>();
                 var allKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-                var artByFeed = new Dictionary<long, string?>();   // show cover, fetched once per feed
 
                 foreach (var feedDir in Directory.EnumerateDirectories(podcastsDir))
                 {
@@ -1073,11 +1075,7 @@ internal partial class MainWindowViewModel
 
                         allKeys.Add($"{show}\n{title}");
 
-                        if (!artByFeed.TryGetValue(feedId, out var coverPath))
-                        {
-                            coverPath = ArtworkSource.DownloadShowArtToTempFile(sub?.ImageUrl);
-                            artByFeed[feedId] = coverPath;
-                        }
+                        var coverPath = showArt.For(feedId, sub?.ImageUrl);
 
                         var mtime = File.GetLastWriteTimeUtc(file);
                         var pubDate = haveEpId && pubMap.TryGetValue(epId, out var pd) ? pd : mtime;
