@@ -81,5 +81,5 @@ Window "OrgZ"
     Item "Uncheck"
     ---
     Item "Show in Explorer"
-    Item "Burn to CD…"
+    Item "Burn Disc…"
     Item "Remove from Library"

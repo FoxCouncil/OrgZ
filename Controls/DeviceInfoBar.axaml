@@ -148,7 +148,7 @@
                         IsEnabled="{Binding !((vm:MainWindowViewModel)DataContext).IsBusy, RelativeSource={RelativeSource AncestorType=Window}}">
                     <StackPanel Orientation="Horizontal" Spacing="6">
                         <i:Icon Value="fa-solid fa-sliders" FontSize="13" VerticalAlignment="Center" />
-                        <TextBlock Text="Sync Settings" VerticalAlignment="Center" />
+                        <TextBlock Text="Sync Settings…" VerticalAlignment="Center" />
                     </StackPanel>
                 </Button>
                 <Button Padding="10,6" Cursor="Hand"

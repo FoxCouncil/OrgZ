@@ -1,6 +1,13 @@
 # Changelog
 
-## v0.17.71 (Current)
+## v0.17.72 (Current)
+
+### Interface
+
+- One name per command: **Rip CD…** and **Burn Disc…** everywhere, **Sync Settings…** on the device bar
+- Removed helper text from Settings and the Add Station dialog; the mini-player options have a **Mini-Player** label
+
+## v0.17.71
 
 ### Library
 

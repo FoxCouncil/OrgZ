@@ -117,7 +117,7 @@ public static class ListViewConfigs
         };
     }
 
-    /// <summary>The library-track menu minus "Burn to CD..." - a multi-hour book has no audio-CD story.
+    /// <summary>The library-track menu minus "Burn Disc..." - a multi-hour book has no audio-CD story.
     /// (Removing from the library IS deleting from disk; the store can re-download a book.)</summary>
     private static List<ContextMenuItemDef> BuildAudiobookContextMenu() => Menu(
         Header(),
@@ -600,7 +600,7 @@ public static class ListViewConfigs
     private static List<ContextMenuItemDef> BuildCdAudioContextMenu() => Menu(
         Header(withArtist: false),
         Playback(),
-        Items(Cmd("Rip Track…", "RipTrack"), Cmd("Rip Whole CD…", "RipCd")));
+        Items(Cmd("Rip Track…", "RipTrack"), Cmd("Rip CD…", "RipCd")));
 
     private static ListViewConfig BuildFavoritesConfig()
     {
@@ -629,7 +629,7 @@ public static class ListViewConfigs
         Info(ratable: true),
         Organize(),
         Items(Cmd("Check", "Check"), Cmd("Uncheck", "Uncheck")),
-        Items(Cmd(Helpers.FileManager.ShowLabel, "ShowInExplorer"), Cmd("Burn to CD…", "BurnToCd"), Cmd("Remove from Library", "RemoveFromLibrary")));
+        Items(Cmd(Helpers.FileManager.ShowLabel, "ShowInExplorer"), Cmd("Burn Disc…", "BurnToCd"), Cmd("Remove from Library", "RemoveFromLibrary")));
 
     private static List<ContextMenuItemDef> BuildRadioContextMenu() => Menu(
         Header(withArtist: false),

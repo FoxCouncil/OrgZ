@@ -62,7 +62,6 @@ public partial class RadioFilterPanel : UserControl
                 Margin = new Avalonia.Thickness(16),
                 Children =
                 {
-                    new TextBlock { Text = "Add a custom radio station:", Margin = new Avalonia.Thickness(0, 0, 0, 12) },
                     nameBox,
                     urlBox,
                     genreBox,

@@ -10,7 +10,7 @@ Two ways in, both landing on the same **Burn Disc** dialog:
 - Open a playlist (or **Favorites**) and click **Burn Disc…** in the header. The
   button appears only when an optical drive is present. The playlist's name
   becomes the disc title.
-- Select tracks anywhere in your library, right-click, and choose **Burn to CD…**.
+- Select tracks anywhere in your library, right-click, and choose **Burn Disc…**.
 
 Tracks with no local audio file - radio stations sitting in Favorites, for
 instance - are skipped.

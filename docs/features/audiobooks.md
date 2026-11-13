@@ -78,5 +78,5 @@ they are simply files). They arrive under the device's own **Audiobooks** node
 rather than mixing into its music. See
 [Playlists & syncing](../devices/syncing.md).
 
-There is no **Burn to CD** on a book's right-click menu; a multi-hour book has
+There is no **Burn Disc** on a book's right-click menu; a multi-hour book has
 no audio-CD story.

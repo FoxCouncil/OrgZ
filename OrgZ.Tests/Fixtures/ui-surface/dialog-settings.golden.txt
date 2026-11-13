@@ -9,7 +9,6 @@ Window "OrgZ Settings"
     Tick box "Minimize to system tray on close"
     Tick box "Remember last played track"
     Text "Bad Format Detection"
-    Text "Flag music tracks that match any of these criteria:"
     Tick box "Show Bad Format section in sidebar"
     Tick box "Missing title metadata"  (ticked)
     Tick box "Missing artist metadata"  (ticked)
@@ -25,7 +24,7 @@ Window "OrgZ Settings"
     Choice "Album"
     Tick box "Auto-advance to next track"  (ticked)
     Tick box "Normalize volume (Sound Check)"
-    Text "Mini-player switches from the Window menu (Alt+Shift+M):"
+    Text "Mini-Player:"
     Choice "Replace main window (iTunes-style)"  (chosen)
     Choice "Show alongside main window"
     Text "Playback"
@@ -63,7 +62,6 @@ Window "OrgZ Settings"
     Text "Services"
   Tab "Podcasts"
     Text "Subscription Rules"
-    Text "Defaults applied to every subscription. Override these per podcast from its page."
     Text "Check for new episodes"
     List "Every day" of [Every hour, Every day, Every week, Manually]
     Text "When new episodes are available"
