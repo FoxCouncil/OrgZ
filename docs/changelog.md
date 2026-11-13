@@ -1,6 +1,12 @@
 # Changelog
 
-## v0.17.72 (Current)
+## v0.17.73 (Current)
+
+### Interface
+
+- Tooltips on the main window's transport, volume and clear-search buttons
+
+## v0.17.72
 
 ### Interface
 
