@@ -1,6 +1,13 @@
 # Changelog
 
-## v0.17.73 (Current)
+## v0.17.74 (Current)
+
+### Devices
+
+- Erase names the player: **Erase iPod…** for an iPod, **Erase Sansa Clip+…** for a Sansa
+- A Rockbox player that isn't an iPod shows its model (Sansa, iriver, iAudio, Gigabeat and others)
+
+## v0.17.73
 
 ### Interface
 

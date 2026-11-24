@@ -1678,7 +1678,7 @@ internal partial class MainWindowViewModel
     /// Erases a connected iPod: deletes all music/artwork and empties its library (via
     /// <see cref="IPodDevice.EraseAsync"/>), then ejects so the wipe flushes to the removable drive
     /// - reconnecting shows a clean, empty iPod ready to load. For second-hand iPods. Invoked from
-    /// the device right-click menu (Settings > Erase iPod).
+    /// the device right-click menu (Settings > Erase, which names the player).
     /// </summary>
     internal async Task EraseDeviceAsync(SidebarItem? item)
     {
@@ -1692,7 +1692,7 @@ internal partial class MainWindowViewModel
         bool restore = ipod is ShuffleIPod && ShuffleRestore.IsSupported;
 
         var confirm = new Views.ConfirmDialog(
-            "Erase iPod",
+            $"Erase {dev.ProductName}",
             restore
                 ? $"Erase EVERYTHING on “{dev.Name}”?\n\nThis reformats the drive the way a restore does and sets it up empty. It cannot be undone."
                 : $"Erase EVERYTHING on “{dev.Name}”?\n\nThis permanently deletes all music, playlists, and artwork on the device, leaving it empty. It cannot be undone.",

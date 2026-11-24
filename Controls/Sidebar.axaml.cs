@@ -199,7 +199,7 @@ public partial class Sidebar : UserControl
 
             settings.Items.Add(new Avalonia.Controls.Separator());
 
-            var erase = new Avalonia.Controls.MenuItem { Header = "Erase iPod…" };
+            var erase = new Avalonia.Controls.MenuItem { Header = $"Erase {vm.DeviceForSidebarItem(sb)?.ProductName ?? "Device"}…" };
             erase.Click += (_, _) => Helpers.TaskObserver.Run(() => vm.EraseDeviceAsync(sb), "EraseDeviceAsync");
             settings.Items.Add(erase);
 

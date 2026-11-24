@@ -84,7 +84,7 @@ public partial class ConnectedDevice : ObservableObject
     }
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(ModelDisplay), nameof(ModelLabelDisplay), nameof(DisplayName))]
+    [NotifyPropertyChangedFor(nameof(ModelDisplay), nameof(ModelLabelDisplay), nameof(DisplayName), nameof(ProductName))]
     private string? _model;
 
     /// <summary>
@@ -577,6 +577,17 @@ public partial class ConnectedDevice : ObservableObject
     public string DisplayName => !string.IsNullOrWhiteSpace(Model) && Model != Name
         ? $"{Name} ({Model})"
         : Name;
+
+    /// <summary>
+    /// What this player is called in a command that names it ("Erase iPod…", "Erase Sansa Clip+…").
+    /// An iPod is "iPod" whatever its generation and firmware. Another player is its model, and
+    /// "Device" when the model is not known.
+    /// </summary>
+    public string ProductName => DeviceType switch
+    {
+        DeviceType.StockIPod or DeviceType.RockboxIPod => "iPod",
+        _ => string.IsNullOrWhiteSpace(Model) ? "Device" : Model,
+    };
 
     /// <summary>
     /// Refreshes live free/used space from the mounted drive.

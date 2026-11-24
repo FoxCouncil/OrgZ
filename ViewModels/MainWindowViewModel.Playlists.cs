@@ -851,7 +851,7 @@ internal partial class MainWindowViewModel
     /// <summary>
     /// Resolves the connected device a "Device:{mount}" sidebar node points at.
     /// </summary>
-    private ConnectedDevice? DeviceForSidebarItem(SidebarItem? item)
+    internal ConnectedDevice? DeviceForSidebarItem(SidebarItem? item)
     {
         var mount = ResolveDeviceMountPath(item?.ViewConfigKey, _connectedDevices.Keys);
         return mount is not null && _connectedDevices.TryGetValue(mount, out var dev) ? dev : null;

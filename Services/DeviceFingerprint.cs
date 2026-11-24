@@ -1142,7 +1142,7 @@ public static class DeviceFingerprint
     /// PL2506 bridge chip, not the SoC Rockbox runs on - so serial still has to come
     /// from the FW-GUID cache or live SCSI on stock firmware.
     /// </summary>
-    private static void PopulateRockboxVersion(string root, ConnectedDevice device)
+    internal static void PopulateRockboxVersion(string root, ConnectedDevice device)
     {
         var infoPath = Path.Combine(root, ".rockbox", "rockbox-info.txt");
         if (!File.Exists(infoPath))
@@ -1190,6 +1190,13 @@ public static class DeviceFingerprint
                 }
                 _log.Debug("Rockbox target mapped: Target={Target} -> Generation={Generation}", target, generation);
             }
+        }
+
+        // A player that is not an iPod gets its model from the same line.
+        if (device.DeviceType == DeviceType.RockboxOther && string.IsNullOrWhiteSpace(device.Model) && RockboxTargets.PlayerName(target) is { } player)
+        {
+            device.Model = player;
+            _log.Debug("Rockbox target mapped: Target={Target} -> Model={Model}", target, player);
         }
     }
 

@@ -29,7 +29,9 @@ This works on Windows.
 
 ## Erasing
 
-**Erase** in a device's right-click menu empties it. On most iPods that deletes the
+**Settings > Erase** in a device's right-click menu empties it. The command names the
+player: **Erase iPod…** for an iPod, **Erase Sansa Clip+…** for a Sansa Clip+, and
+**Erase Device…** when OrgZ doesn't know the model. On most iPods that deletes the
 music, playlists and artwork and clears the library.
 
 On an iPod Shuffle it works like a restore instead: the drive is reformatted exactly the
@@ -82,6 +84,7 @@ Selecting the device shows its **info bar** with everything OrgZ could identify:
 - **Model**: the decoded iPod identity (e.g. *iPod Classic 6G 80 GB*). Click the
   Model label to toggle to the raw **hardware** model instead - handy on modded
   iPods, where this reveals the storage adapter (e.g. *iFlash*) behind the Apple shell.
+  Another Rockbox player shows the model its Rockbox build names (e.g. *Sansa Clip+*).
 - **Apple model number** (e.g. `MA446LL/A`), **serial**, and **FireWire GUID**.
 - **Firmware**: shows both where applicable, e.g. *iPod OS 1.3 / Rockbox 3.15*.
 - **Format**: normalized to *Windows (FAT32)*, *Mac (HFS+)*, or *Linux (ext4)*.
