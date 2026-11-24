@@ -780,6 +780,9 @@ public sealed class AudioSinkBus : IDisposable
         }
     }
 
+    /// <summary>How far behind real time the stand-in clock may be before it starts again.</summary>
+    private const double MaxPaceLagSeconds = 0.5;
+
     // Wall-clock state for PaceIfUnclocked. Only touched from the audio thread.
     private long _paceStart;
     private long _pacedBytes;
@@ -809,7 +812,8 @@ public sealed class AudioSinkBus : IDisposable
     /// Sleeping here is correct rather than wasteful: this IS the decoder thread, and
     /// holding it to real time is exactly what an output would have done. The wait is
     /// capped so a format glitch can't park playback indefinitely, and the accumulator
-    /// resets whenever a real sink takes over so the two clocks never fight.
+    /// resets whenever a real sink takes over so the two clocks never fight. It also resets
+    /// when the buffers stopped for a while, so a pause is not played back as a burst.
     /// </summary>
     private void PaceIfUnclocked(int byteCount, AudioFormat? format, IAudioSink[] sinks)
     {
@@ -833,6 +837,19 @@ public sealed class AudioSinkBus : IDisposable
             return;
         }
 
+        // A pause, a seek or the end of a track stops the buffers for a while. That time is not
+        // time the audio is behind: counted as lag, it lets the track run unpaced after the
+        // pause until it has "caught up". More than half a second late means the flow stopped,
+        // and the clock starts again from this buffer.
+        if (_pacedBytes != 0)
+        {
+            var late = System.Diagnostics.Stopwatch.GetElapsedTime(_paceStart).TotalSeconds - (double)(_pacedBytes / frameBytes) / clock.SampleRate;
+            if (late > MaxPaceLagSeconds)
+            {
+                _pacedBytes = 0;
+            }
+        }
+
         if (_pacedBytes == 0)
         {
             _paceStart = System.Diagnostics.Stopwatch.GetTimestamp();
@@ -849,9 +866,6 @@ public sealed class AudioSinkBus : IDisposable
             Thread.Sleep(TimeSpan.FromSeconds(Math.Min(wait, 1.0)));
         }
     }
-
-    /// <summary>Drops the fallback clock's accumulator - call on seek/stop so it restarts clean.</summary>
-    internal void ResetPacing() => _pacedBytes = 0;
 
     // A sink that just refused to open must not be retried on every buffer. The bus calls
     // TryOpen ~20x/second, which turned one locked-out AirPlay receiver into a flood of

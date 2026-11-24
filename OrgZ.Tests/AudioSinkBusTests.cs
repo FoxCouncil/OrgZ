@@ -97,6 +97,41 @@ public class AudioSinkBusTests
             $"expected ~{expected:0.00}s of pacing, took {started.Elapsed.TotalSeconds:0.00}s");
     }
 
+    /// <summary>
+    /// A pause is not lag. With no open sink, the time during which nothing was written must
+    /// not count as time the audio is behind, or the track runs unpaced after the pause until
+    /// it has "caught up".
+    /// </summary>
+    [Fact]
+    public void Write_Paces_In_Real_Time_Again_After_A_Pause_With_No_Sink_Open()
+    {
+        using var bus = new AudioSinkBus();
+        bus.SetFormat(AudioFormat.CdDaStereo16);
+
+        var chunk = PatternedPcm(TargetBytes);
+        var perHalfSecond = Math.Max(1, AudioFormat.CdDaStereo16.BytesPerSecond / 2 / TargetBytes);
+
+        // A little audio, so the bus's own clock is running.
+        for (var i = 0; i < perHalfSecond / 2; i++)
+        {
+            bus.Write(chunk);
+        }
+
+        // The person pauses: nothing reaches the bus for a second and a half.
+        Thread.Sleep(1500);
+
+        var resumed = System.Diagnostics.Stopwatch.StartNew();
+        for (var i = 0; i < perHalfSecond; i++)
+        {
+            bus.Write(chunk);
+        }
+        resumed.Stop();
+
+        var expected = (double)(perHalfSecond * TargetBytes) / AudioFormat.CdDaStereo16.BytesPerSecond;
+        Assert.True(resumed.Elapsed.TotalSeconds > expected * 0.7,
+            $"expected ~{expected:0.00}s of pacing after the pause, took {resumed.Elapsed.TotalSeconds:0.00}s");
+    }
+
     /// <summary>An open sink owns the clock - the bus must not add a second one on top.</summary>
     [Fact]
     public void Write_Does_Not_Pace_When_A_Sink_Is_Open()

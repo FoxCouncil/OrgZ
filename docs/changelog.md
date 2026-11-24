@@ -1,6 +1,12 @@
 # Changelog
 
-## v0.17.80 (Current)
+## v0.17.81 (Current)
+
+### Fixes
+
+- Fixed a track running ahead after a pause or seek while no audio output is working
+
+## v0.17.80
 
 ### Fixes
 
