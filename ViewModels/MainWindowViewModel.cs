@@ -298,6 +298,7 @@ internal partial class MainWindowViewModel : ObservableObject, IDisposable
 
     // Handlers on process-wide singletons, kept so Dispose can detach them (see the ctor).
     private Action? _onSubscriptionsRefreshed;
+    private Action<string>? _onMessageLogged;
     private Action<Models.PodcastFeed, Models.PodcastEpisode>? _onDownloadStarted;
     private Action<Services.Podcast.DownloadProgress>? _onDownloadProgress;
     private Action<Models.PodcastFeed, Models.PodcastEpisode>? _onDownloadCompleted;
@@ -1786,6 +1787,16 @@ internal partial class MainWindowViewModel : ObservableObject, IDisposable
         // from theory into a real pile of live objects driving a dead window.
         _onSubscriptionsRefreshed = () => UI(() => Podcasts.ReloadSubscriptions());
         Services.Podcast.PodcastSubscriptionService.Instance.RefreshCompleted += _onSubscriptionsRefreshed;
+
+        // Warnings and errors of this run, for the badge in the status bar and the window behind it.
+        // The lines come in on the thread that logged them.
+        _onMessageLogged = line => UI(() => AddMessage(line));
+        foreach (var line in Services.MessageLogSink.Instance.Attach(_onMessageLogged))
+        {
+            Messages.Add(line);
+        }
+
+        StatusBar.ErrorCount = Messages.Count;
         if (Services.Podcast.PodcastSettings.IsDueForCheck)
         {
             FireAndForget(Services.Podcast.PodcastSubscriptionService.Instance.RefreshNowAsync(App.FolderPath), "podcast subscription refresh");
@@ -2875,6 +2886,17 @@ internal partial class MainWindowViewModel : ObservableObject, IDisposable
             }
         }
 
+    }
+
+    private void AddMessage(string line)
+    {
+        Messages.Add(line);
+        while (Messages.Count > Services.MessageLogSink.Limit)
+        {
+            Messages.RemoveAt(0);
+        }
+
+        StatusBar.ErrorCount = Messages.Count;
     }
 
     internal async Task ShowMessageLog()
@@ -5062,6 +5084,11 @@ internal partial class MainWindowViewModel : ObservableObject, IDisposable
 
         // Detach from the process-wide singletons first: they outlive this ViewModel, and a
         // handler left attached keeps the whole VM (and its window) alive and reachable.
+        if (_onMessageLogged is not null)
+        {
+            Services.MessageLogSink.Instance.Detach(_onMessageLogged);
+        }
+
         if (_onSubscriptionsRefreshed is not null)
         {
             Services.Podcast.PodcastSubscriptionService.Instance.RefreshCompleted -= _onSubscriptionsRefreshed;

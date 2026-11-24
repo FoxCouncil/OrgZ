@@ -1,6 +1,16 @@
 # Changelog
 
-## v0.17.78 (Current)
+## v0.17.79 (Current)
+
+### Interface
+
+- Warnings and errors show as a count in the status bar; click it for the list
+
+### Fixes
+
+- A closed message log window is released from memory
+
+## v0.17.78
 
 ### Interface
 

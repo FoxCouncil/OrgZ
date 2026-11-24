@@ -28,7 +28,14 @@ public partial class MessageLogDialog : Window
         MessageList.ItemsSource = _messages;
         UpdateCount();
 
-        _messages.CollectionChanged += (s, e) => UpdateCount();
+        // The list belongs to the main window and outlives this one: stop listening on close,
+        // or every log window ever opened stays in memory.
+        _messages.CollectionChanged += OnMessagesChanged;
+        Closed += (_, _) =>
+        {
+            _messages.CollectionChanged -= OnMessagesChanged;
+            MessageList.ItemsSource = null;
+        };
 
         if (title.Contains("Error", StringComparison.OrdinalIgnoreCase))
         {
@@ -36,6 +43,8 @@ public partial class MessageLogDialog : Window
             HeaderIcon.Foreground = Avalonia.Media.Brushes.OrangeRed;
         }
     }
+
+    private void OnMessagesChanged(object? sender, System.Collections.Specialized.NotifyCollectionChangedEventArgs e) => UpdateCount();
 
     private void UpdateCount()
     {

@@ -76,6 +76,8 @@ public static class Logging
             .WriteTo.Debug(
                 outputTemplate: "[{Level:u3}] {SourceContext}: {Message:lj}{NewLine}{Exception}");
 
+        config = AddMessageLog(config);
+
 #if DEBUG
         config = config.WriteTo.Console(
             standardErrorFromLevel: LogEventLevel.Error,
@@ -101,6 +103,13 @@ public static class Logging
 
         Log.Information("OrgZ logging initialized. Level={Level} Dir={Dir}", LevelSwitch.MinimumLevel, LogDirectory);
     }
+
+    /// <summary>
+    /// Sends each event of Warning or higher to the message log window (<see cref="MessageLogSink"/>),
+    /// whatever the minimum level of the other outputs is.
+    /// </summary>
+    internal static LoggerConfiguration AddMessageLog(LoggerConfiguration config)
+        => config.WriteTo.Sink(MessageLogSink.Instance, restrictedToMinimumLevel: LogEventLevel.Warning);
 
     /// <summary>
     /// Convenience: per-class contextual logger. Equivalent to Log.ForContext&lt;T&gt;()
