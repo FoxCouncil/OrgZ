@@ -60,7 +60,9 @@ implementation.
 Any player running [Rockbox](https://www.rockbox.org/) - iPods included - needs
 no database writing and no transcoding at all: Rockbox plays FLAC and friends
 natively, so OrgZ copies your files as-is and the player indexes them itself.
-This also applies to generic USB players that mount as a removable drive.
+
+A player on its own firmware that only mounts as a removable drive is not
+recognized: OrgZ looks for an iPod or a Rockbox install on the drive.
 
 ## USB CD-ROM drives
 

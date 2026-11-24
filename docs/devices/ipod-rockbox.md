@@ -52,7 +52,6 @@ in the iPod as well, so iTunes shows it too.
 | **iPod running Apple firmware** ("stock") | Parses the on-device **iTunesDB** (or **iTunesSD** on Shuffles, SQLite on the Nano 5G) | Read / write - see [Supported Hardware](supported-hardware.md) |
 | **iPod running [Rockbox](https://www.rockbox.org/)** | Walks the filesystem and reads tags with TagLib | Read / write |
 | **Other Rockbox players** (Sansa, iRiver, Cowon, FiiO, ...) | Same filesystem walk | Read / write |
-| **Generic USB players** | Removable drive with audio files | Read / write |
 
 !!! note "Writing to stock iPods"
     OrgZ writes each generation's native database directly - the plain iTunesDB,
