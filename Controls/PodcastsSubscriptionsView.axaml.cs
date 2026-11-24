@@ -46,8 +46,8 @@ public partial class PodcastsSubscriptionsView : UserControl
             CanResize = false,
             Classes = { "orgzDialog" },
         };
-        var add = new Button { Content = "Add", Width = 80, IsDefault = true };
-        var cancel = new Button { Content = "Cancel", Width = 80, IsCancel = true };
+        var add = new Button { Content = "Add", MinWidth = 80, IsDefault = true };
+        var cancel = new Button { Content = "Cancel", MinWidth = 80, IsCancel = true };
         add.Click += (_, _) => { entered = urlBox.Text; dialog.Close(); };
         cancel.Click += (_, _) => dialog.Close();
         dialog.Content = new StackPanel

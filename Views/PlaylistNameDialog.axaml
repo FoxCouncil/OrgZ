@@ -12,8 +12,8 @@
 		<TextBlock x:Name="PromptText" Text="Playlist name:" />
 		<TextBox x:Name="NameInput" PlaceholderText="My Playlist" />
 		<StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
-			<Button Content="OK" Width="80" Click="OkButton_Click" IsDefault="True" />
-			<Button Content="Cancel" Width="80" Click="CancelButton_Click" IsCancel="True" />
+			<Button Content="OK" MinWidth="80" Click="OkButton_Click" IsDefault="True" />
+			<Button Content="Cancel" MinWidth="80" Click="CancelButton_Click" IsCancel="True" />
 		</StackPanel>
 	</StackPanel>
 </Window>

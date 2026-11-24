@@ -15,10 +15,10 @@
 	<DockPanel Margin="16">
 		<!-- Bottom buttons: Previous / Next (left) and OK / Cancel (right) -->
 		<Grid DockPanel.Dock="Bottom" Margin="0,12,0,0" ColumnDefinitions="Auto,Auto,*,Auto,Auto">
-			<Button Grid.Column="0" x:Name="PreviousButton" Content="Previous" Width="80" Click="PreviousButton_Click" Margin="0,0,8,0" />
-			<Button Grid.Column="1" x:Name="NextButton" Content="Next" Width="80" Click="NextButton_Click" />
-			<Button Grid.Column="3" Content="OK" Width="80" Click="OkButton_Click" Margin="0,0,8,0" IsDefault="True" />
-			<Button Grid.Column="4" Content="Cancel" Width="80" Click="CancelButton_Click" IsCancel="True" />
+			<Button Grid.Column="0" x:Name="PreviousButton" Content="Previous" MinWidth="80" Click="PreviousButton_Click" Margin="0,0,8,0" />
+			<Button Grid.Column="1" x:Name="NextButton" Content="Next" MinWidth="80" Click="NextButton_Click" />
+			<Button Grid.Column="3" Content="OK" MinWidth="80" Click="OkButton_Click" Margin="0,0,8,0" IsDefault="True" />
+			<Button Grid.Column="4" Content="Cancel" MinWidth="80" Click="CancelButton_Click" IsCancel="True" />
 		</Grid>
 
 		<!-- Tabbed area -->
@@ -297,8 +297,8 @@
 			<TabItem x:Name="ArtworkTab" Header="Artwork">
 				<DockPanel Margin="8,12">
 					<StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" Spacing="8" Margin="0,8,0,0">
-						<Button x:Name="ArtworkAddButton" Content="Add..." Width="80" Click="ArtworkAdd_Click" />
-						<Button x:Name="ArtworkDeleteButton" Content="Delete" Width="80" Click="ArtworkDelete_Click" />
+						<Button x:Name="ArtworkAddButton" Content="Add..." MinWidth="80" Click="ArtworkAdd_Click" />
+						<Button x:Name="ArtworkDeleteButton" Content="Delete" MinWidth="80" Click="ArtworkDelete_Click" />
 						<TextBlock x:Name="ArtworkStatusText" VerticalAlignment="Center" FontSize="11" Opacity="0.7" TextWrapping="Wrap" />
 					</StackPanel>
 					<Border Background="{StaticResource OrgZInputBackgroundBrush}" BorderBrush="{StaticResource OrgZButtonBackgroundBrush}" BorderThickness="1" CornerRadius="4">

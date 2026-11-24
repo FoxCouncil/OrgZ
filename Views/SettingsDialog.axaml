@@ -7,7 +7,7 @@
 		x:Class="OrgZ.Views.SettingsDialog"
 		x:CompileBindings="False"
 		Title="OrgZ Settings"
-		Width="720" Height="620"
+		Width="720" Height="700"
 		MinWidth="560" MinHeight="500"
 		CanResize="True"
 		WindowStartupLocation="CenterOwner"
@@ -16,8 +16,8 @@
 	<DockPanel Margin="16">
 		<!-- OK / Cancel buttons at the bottom (iTunes style) -->
 		<StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,12,0,0" Spacing="8">
-			<Button Content="OK" Width="80" Click="OkButton_Click" IsDefault="True" />
-			<Button Content="Cancel" Width="80" Click="CancelButton_Click" IsCancel="True" />
+			<Button Content="OK" MinWidth="80" Click="OkButton_Click" IsDefault="True" />
+			<Button Content="Cancel" MinWidth="80" Click="CancelButton_Click" IsCancel="True" />
 		</StackPanel>
 
 		<!-- Tabbed settings area -->
@@ -35,8 +35,8 @@
 									<TextBlock x:Name="FolderPathText" Text="" FontSize="11" TextWrapping="Wrap" MaxHeight="36" />
 								</Border>
 								<StackPanel Grid.Row="0" Grid.Column="1" Spacing="4">
-									<Button Content="Change ..." Width="90" Click="ChangeFolderButton_Click" />
-									<Button Content="Reset" Width="90" Click="ResetFolderButton_Click" />
+									<Button Content="Change ..." MinWidth="90" HorizontalAlignment="Stretch" Click="ChangeFolderButton_Click" />
+									<Button Content="Reset" MinWidth="90" HorizontalAlignment="Stretch" Click="ResetFolderButton_Click" />
 								</StackPanel>
 							</Grid>
 						</StackPanel>
@@ -227,7 +227,7 @@
 							<StackPanel Spacing="10">
 								<TextBlock Text="Subscription Rules" FontWeight="Bold" FontSize="13" />
 
-								<Grid ColumnDefinitions="200,240" RowDefinitions="Auto,Auto,Auto" RowSpacing="10">
+								<Grid ColumnDefinitions="200,290" RowDefinitions="Auto,Auto,Auto" RowSpacing="10">
 									<TextBlock Grid.Row="0" Grid.Column="0" Text="Check for new episodes"
 											   VerticalAlignment="Center" TextWrapping="Wrap" />
 									<ComboBox Grid.Row="0" Grid.Column="1" x:Name="PodcastCheckIntervalCombo"
@@ -274,7 +274,7 @@
 											CornerRadius="2" Padding="8,6" Margin="0,0,8,0" VerticalAlignment="Center">
 										<TextBlock x:Name="PodcastDownloadPathText" Text="" FontSize="11" TextWrapping="Wrap" MaxHeight="36" />
 									</Border>
-									<Button Grid.Column="1" Content="Open" Width="90" VerticalAlignment="Center"
+									<Button Grid.Column="1" Content="Open" MinWidth="90" VerticalAlignment="Center"
 											Click="OpenPodcastFolderButton_Click" />
 								</Grid>
 								<Grid ColumnDefinitions="*,Auto">

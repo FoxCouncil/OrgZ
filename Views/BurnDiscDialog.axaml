@@ -75,8 +75,8 @@
         </Grid>
 
         <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8" Margin="0,4,0,0">
-            <Button x:Name="BurnButton" Content="Burn" Width="80" IsDefault="True" Click="BurnButton_Click" />
-            <Button Content="Cancel" Width="80" IsCancel="True" Click="CancelButton_Click" />
+            <Button x:Name="BurnButton" Content="Burn" MinWidth="80" IsDefault="True" Click="BurnButton_Click" />
+            <Button Content="Cancel" MinWidth="80" IsCancel="True" Click="CancelButton_Click" />
         </StackPanel>
     </StackPanel>
 </Window>

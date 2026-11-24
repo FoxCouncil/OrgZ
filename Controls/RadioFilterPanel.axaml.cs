@@ -75,8 +75,8 @@ public partial class RadioFilterPanel : UserControl
                         Spacing = 8,
                         Children =
                         {
-                            new Button { Content = "Add", Tag = "add", Width = 80, IsDefault = true },
-                            new Button { Content = "Cancel", Tag = "cancel", Width = 80, IsCancel = true },
+                            new Button { Content = "Add", Tag = "add", MinWidth = 80, IsDefault = true },
+                            new Button { Content = "Cancel", Tag = "cancel", MinWidth = 80, IsCancel = true },
                         }
                     }
                 }

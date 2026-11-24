@@ -3,6 +3,7 @@
         x:Class="OrgZ.Views.RipOptionsDialog"
         x:CompileBindings="False"
         Title="Rip Options"
+        MinWidth="360" MinHeight="150"
         SizeToContent="WidthAndHeight"
         CanResize="True"
         WindowStartupLocation="CenterOwner"
@@ -65,8 +66,8 @@
         </StackPanel>
 
         <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8" Margin="0,4,0,0">
-            <Button Content="Rip" Width="80" IsDefault="True" Click="OkButton_Click" />
-            <Button Content="Cancel" Width="80" IsCancel="True" Click="CancelButton_Click" />
+            <Button Content="Rip" MinWidth="80" IsDefault="True" Click="OkButton_Click" />
+            <Button Content="Cancel" MinWidth="80" IsCancel="True" Click="CancelButton_Click" />
         </StackPanel>
     </StackPanel>
 </Window>

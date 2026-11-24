@@ -26,9 +26,19 @@ internal static class Program
     [STAThread]
     private static int Main(string[] args)
     {
-        var outDir = args.Length > 0
-            ? args[0]
-            : Path.Combine(FindRepoRoot(), "docs", "assets", "screenshots");
+        // "--sizes <folder>" checks the size each dialog opens at instead of making the manual's pictures.
+        var sizes = args.Length > 0 && args[0] == "--sizes";
+        if (sizes && args.Length < 2)
+        {
+            Console.Error.WriteLine("--sizes needs an output folder.");
+            return 2;
+        }
+
+        var outDir = sizes
+            ? args[1]
+            : args.Length > 0
+                ? args[0]
+                : Path.Combine(FindRepoRoot(), "docs", "assets", "screenshots");
         Directory.CreateDirectory(outDir);
         Console.WriteLine($"Output: {outDir}");
 
@@ -72,6 +82,26 @@ internal static class Program
         BuildAvaloniaApp().SetupWithoutStarting();
 
         SeedRemoteImageCache(scratch);
+
+        if (sizes)
+        {
+            return SizeCheck.Run(outDir,
+            [
+                ("Confirm", () => new ConfirmDialog("Remove From Library", "Delete 3 tracks from disk?" + Environment.NewLine + Environment.NewLine + "This cannot be undone and nothing goes to the recycle bin.", "Delete")),
+                ("Confirm, long text", () => new ConfirmDialog("Sync to Library", string.Join(Environment.NewLine + Environment.NewLine, Enumerable.Range(1, 6).Select(n => $"Track {n} of the selection is already in your library at a higher quality than the copy on the device, and the copy would replace it.")) + Environment.NewLine + Environment.NewLine + "Sync anyway?", "Sync")),
+                ("Notice", () => new ConfirmDialog("Updates", "OrgZ is up to date.", "OK", showCancel: false)),
+                ("Playlist name", () => new PlaylistNameDialog("Night Drive")),
+                ("Playlist info", () => new PlaylistInfoDialog()),
+                ("AirPlay password", () => new AirPlayPasswordDialog("Living Room")),
+                ("Device picker", () => new DevicePickerDialog(["OrgZ iPod (Classic 6G)", "NIGHTDRIVE (Rockbox)", "Shuffle 2G"], "Send to Device", "Choose where these tracks should go.")),
+                ("Rip options", () => new RipOptionsDialog(CdRipOptions.Default)),
+                ("Burn disc", SeededBurnDialog),
+                ("Sync settings", SeededSyncSettings),
+                ("Message log", () => new MessageLogDialog([.. Enumerable.Range(1, 30).Select(n => $"Message {n}: the device answered late and the copy was tried again.")], "Errors")),
+                ("Get Info", SeededMediaInfo),
+                ("Settings", () => new SettingsDialog()),
+            ]);
+        }
 
         // Width pins the window so wrapping help text wraps as designed; Height > 0
         // forces a fixed-size window (the full MainWindow), otherwise height is

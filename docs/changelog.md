@@ -1,6 +1,14 @@
 # Changelog
 
-## v0.17.77 (Current)
+## v0.17.78 (Current)
+
+### Interface
+
+- Fixed cut-off text in dialogs: **Previous** in Get Info, **Change ...** in Settings, the AAC bit rate in Sync Settings, the podcast download choice
+- Long lines in the message log wrap
+- Settings opens tall enough to show every tab without scrolling
+
+## v0.17.77
 
 ### Interface
 

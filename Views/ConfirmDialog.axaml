@@ -12,7 +12,7 @@
 		<TextBlock x:Name="MessageText" Text="" TextWrapping="Wrap" MinHeight="48" />
 		<StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
 			<Button x:Name="ConfirmButton" Content="OK" MinWidth="80" Click="ConfirmButton_Click" IsDefault="True" />
-			<Button x:Name="CancelButton" Content="Cancel" Width="80" Click="CancelButton_Click" IsCancel="True" />
+			<Button x:Name="CancelButton" Content="Cancel" MinWidth="80" Click="CancelButton_Click" IsCancel="True" />
 		</StackPanel>
 	</StackPanel>
 </Window>
