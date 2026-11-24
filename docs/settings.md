@@ -27,7 +27,7 @@ Access settings via **File > Settings** or the native menu bar.
 
 Defaults for the **Burn Disc** dialog; see [Burning Discs](features/burning-cds.md).
 
-- **Audio CD → Gap between songs**: None (gapless) or 2 seconds
+- **Audio CD → Gap between songs**: 0 to 5 seconds in half-second steps; 0 is gapless. The Burn dialog opens with this value
 - **Audio CD → Write CD-TEXT**: Disc and per-track artist / title in the lead-in
 - **Data Disc → Convert files to**: Keep original format, MP3, AAC, Apple Lossless, FLAC, or WAV
 - **Data Disc → Lossy quality**: 128 / 192 / 256 / 320 kbps for the lossy targets

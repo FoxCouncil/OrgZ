@@ -65,7 +65,7 @@ pass through untouched.
 
 **Settings → Burning** holds the defaults the dialog opens with:
 
-- **Audio CD**: gap between songs (none/gapless or 2 seconds) and whether to
+- **Audio CD**: gap between songs (0 to 5 seconds in half-second steps; 0 is gapless) and whether to
   write CD-TEXT.
 - **Data Disc**: the conversion format and the lossy bitrate above.
 - **Disc Image**: where disc images live - `.disc-images` inside your music

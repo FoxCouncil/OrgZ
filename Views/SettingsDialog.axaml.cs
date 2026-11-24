@@ -81,7 +81,7 @@ public partial class SettingsDialog : Window
         MiniPlayerModeSideBySide.IsChecked = miniMode == MiniPlayerMode.SideBySide;
 
         // Burning
-        BurnAudioGapCombo.SelectedIndex = Settings.Get("OrgZ.Burn.AudioGapSeconds", 2) == 0 ? 0 : 1;
+        BurnAudioGapInput.Value = (decimal)Math.Clamp(Settings.Get("OrgZ.Burn.AudioGapSeconds", 2.0), 0.0, 5.0);
         BurnCdTextCheck.IsChecked = Settings.Get("OrgZ.Burn.CdText", true);
 
         // Services
@@ -590,7 +590,7 @@ public partial class SettingsDialog : Window
         Settings.Set("OrgZ.NormalizeVolume", NormalizeVolumeCheck.IsChecked == true);
 
         // Burning
-        Settings.Set("OrgZ.Burn.AudioGapSeconds", (BurnAudioGapCombo.SelectedItem as ComboBoxItem)?.Tag?.ToString() == "0" ? 0 : 2);
+        Settings.Set("OrgZ.Burn.AudioGapSeconds", (double)(BurnAudioGapInput.Value ?? 2));
         Settings.Set("OrgZ.Burn.CdText", BurnCdTextCheck.IsChecked == true);
         Settings.Set("OrgZ.Burn.DataFormat", (BurnDataFormatCombo.SelectedItem as ComboBoxItem)?.Tag?.ToString() ?? "original");
         Settings.Set("OrgZ.Burn.LossyQualityKbps", int.TryParse((BurnLossyQualityCombo.SelectedItem as ComboBoxItem)?.Tag?.ToString(), out var burnKbps) ? burnKbps : 256);

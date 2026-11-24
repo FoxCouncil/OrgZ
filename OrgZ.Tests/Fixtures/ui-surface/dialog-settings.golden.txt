@@ -31,7 +31,7 @@ Window "OrgZ Settings"
   Tab "Burning"
     Text "Audio CD"
     Text "Gap between songs"
-    List "2 seconds" of [None (gapless), 2 seconds]
+    Number 2
     Tick box "Write CD-TEXT (disc + track artist / title)"  (ticked)
     Text "Data Disc (CD / DVD)"
     Text "Convert files to"

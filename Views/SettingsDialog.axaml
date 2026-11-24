@@ -114,10 +114,9 @@
 								<TextBlock Text="Audio CD" FontWeight="Bold" FontSize="13" />
 								<Grid ColumnDefinitions="200,240" RowDefinitions="Auto">
 									<TextBlock Grid.Row="0" Grid.Column="0" Text="Gap between songs" VerticalAlignment="Center" />
-									<ComboBox Grid.Row="0" Grid.Column="1" x:Name="BurnAudioGapCombo" HorizontalAlignment="Stretch">
-										<ComboBoxItem Content="None (gapless)" Tag="0" />
-										<ComboBoxItem Content="2 seconds" Tag="2" />
-									</ComboBox>
+									<!-- The same range as the Gap box of the Burn dialog, which opens with this value. -->
+									<NumericUpDown Grid.Row="0" Grid.Column="1" x:Name="BurnAudioGapInput" HorizontalAlignment="Stretch"
+									               Minimum="0" Maximum="5" Increment="0.5" Value="2" FormatString="0.0 s" />
 								</Grid>
 								<CheckBox x:Name="BurnCdTextCheck" Content="Write CD-TEXT (disc + track artist / title)" />
 							</StackPanel>

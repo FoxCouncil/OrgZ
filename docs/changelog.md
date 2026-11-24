@@ -1,6 +1,12 @@
 # Changelog
 
-## v0.17.81 (Current)
+## v0.17.82 (Current)
+
+### Interface
+
+- The default gap between burned songs in Settings takes any value the Burn dialog does (0 to 5 seconds)
+
+## v0.17.81
 
 ### Fixes
 
