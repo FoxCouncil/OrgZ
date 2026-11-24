@@ -68,3 +68,17 @@ View detailed statistics about your library including track counts, file types, 
 - **Reset All Settings**: Restore all settings to defaults
 
 ![Advanced settings](assets/screenshots/settings-advanced.png)
+
+## Environment variables
+
+For a support case or for automation. None is needed in normal use.
+
+| Variable | What it does |
+|----------|--------------|
+| `ORGZ_LOG_LEVEL` | How much OrgZ writes to its log: `Verbose`, `Debug`, `Information` (the default), `Warning`, `Error` or `Fatal`. |
+| `ORGZ_OVERLAY_POPUPS` | Set to `1` to draw menus and tooltips inside the window instead of in their own windows, so a UI automation tool can see them. Windows only. |
+| `ORGZ_HELPER_OWNER_SID`, `ORGZ_HELPER_OWNER_UID` | Set by **Install Service** in the background service's own environment: the account whose files the service may use. Don't set these by hand. |
+
+The log files are kept for 7 days in `%LOCALAPPDATA%\OrgZ\logs` on Windows,
+`~/Library/Logs/OrgZ` on macOS and `~/.local/state/OrgZ/logs` on Linux
+(`$XDG_STATE_HOME/OrgZ/logs` when that is set).

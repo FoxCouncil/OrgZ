@@ -98,13 +98,12 @@ Library read/write:
       A `--disable-everything` build lands ~10-20 MB.
 - [ ] Device playlists master view. Needs a playlist row type; the shared grid it waited on
       shipped in 0.9.31.
-- [ ] Podcast store middle slot: design the feature behind the placeholder grid.
 - [ ] Group-header count wording ("2 Items" → "50 stations"). Needs a header template.
 - [ ] Audiobook chapter atoms (m4b) for in-app display. On-device chapters work natively.
-- [ ] Libro.fm token persistence off-Windows. Per-session sign-in until a cross-platform
-      keychain.
+- [ ] Libro.fm token persistence off-Windows. Per-session sign-in today. The keychain it
+      waited on exists (`SecretStore`: macOS Keychain, Linux secret-tool; AirPlay passwords
+      use it); the token is not stored through it yet.
 - [ ] Honour the row tick in the device sync gates. Playback skipping is done.
-- [ ] Artwork tab Add/Delete buttons need real embedded-art writing.
 - [ ] `AreRowGroupsInitiallyCollapsed` (Avalonia PR #242): adopt when shipped, delete the
       collapse-seeding machinery.
 - [ ] Startup: avalonia init ~3.2 s, MainWindow ~2.9 s, ~0.7 s before Main. Code signing is

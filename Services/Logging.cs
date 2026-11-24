@@ -13,7 +13,7 @@ namespace OrgZ.Services;
 ///
 /// Default minimum levels:
 ///   DEBUG build:    Verbose
-///   RELEASE build:  Warning
+///   RELEASE build:  Information
 ///
 /// Override at runtime with the <c>ORGZ_LOG_LEVEL</c> environment variable
 /// (Verbose|Debug|Information|Warning|Error|Fatal).
