@@ -494,7 +494,6 @@ internal partial class MainWindowViewModel
         PlaylistsChanged?.Invoke();
     }
 
-    [RelayCommand]
     internal async Task RenamePlaylist(SidebarItem? item)
     {
         if (item?.PlaylistId == null)
@@ -1903,7 +1902,6 @@ internal partial class MainWindowViewModel
         UpdateMainStatus($"Exported {tracks.Count} tracks to {Path.GetFileName(path)}.");
     }
 
-    [RelayCommand]
     internal async Task DeletePlaylist(SidebarItem? item)
     {
         if (item?.PlaylistId == null)

@@ -409,7 +409,6 @@ public partial class PodcastsViewModel : ObservableObject
         CurrentView = PodcastsView.Subscriptions;
     }
 
-    [RelayCommand]
     internal async Task OpenFeedAsync(PodcastFeed? feed)
     {
         if (feed == null) return;
@@ -609,7 +608,6 @@ public partial class PodcastsViewModel : ObservableObject
         }
     }
 
-    [RelayCommand]
     internal void StreamEpisode(PodcastEpisode? episode)
     {
         if (SelectedFeed is not { } feed || episode is null) return;
@@ -634,7 +632,6 @@ public partial class PodcastsViewModel : ObservableObject
         _main?.PlayPodcastEpisodeStream(feed, episode);
     }
 
-    [RelayCommand]
     internal void DownloadEpisode(PodcastEpisode? episode)
     {
         if (SelectedFeed is not { } feed || episode is null) return;

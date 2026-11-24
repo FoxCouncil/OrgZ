@@ -1182,7 +1182,6 @@ internal partial class MainWindowViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(PlaybackContextUpcoming));
     }
 
-    [RelayCommand]
     internal void AddToQueue(MediaItem? item)
     {
         if (item == null)
@@ -1200,7 +1199,6 @@ internal partial class MainWindowViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(PlaybackContextUpcoming));
     }
 
-    [RelayCommand]
     internal void RemoveFromQueue(int index)
     {
         _playbackContext?.RemoveFromUpcoming(index);
@@ -1225,7 +1223,6 @@ internal partial class MainWindowViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(PlaybackContextUpcoming));
     }
 
-    [RelayCommand]
     internal void NavigateToPlaying()
     {
         var item = CurrentPlayingItem;
@@ -2791,7 +2788,6 @@ internal partial class MainWindowViewModel : ObservableObject, IDisposable
         await dialog.ShowDialog(_window);
     }
 
-    [RelayCommand]
     internal async Task ShowMediaInfo()
     {
         if (SelectedItem == null)
