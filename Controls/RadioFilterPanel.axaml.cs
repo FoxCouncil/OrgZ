@@ -57,6 +57,7 @@ public partial class RadioFilterPanel : UserControl
             SizeToContent = Avalonia.Controls.SizeToContent.Height,
             WindowStartupLocation = WindowStartupLocation.CenterOwner,
             CanResize = true,
+            Classes = { "orgzDialog" },
             Content = new StackPanel
             {
                 Margin = new Avalonia.Thickness(16),
@@ -74,8 +75,8 @@ public partial class RadioFilterPanel : UserControl
                         Spacing = 8,
                         Children =
                         {
-                            new Button { Content = "Cancel", Tag = "cancel" },
-                            new Button { Content = "Add", Tag = "add" },
+                            new Button { Content = "Add", Tag = "add", Width = 80, IsDefault = true },
+                            new Button { Content = "Cancel", Tag = "cancel", Width = 80, IsCancel = true },
                         }
                     }
                 }

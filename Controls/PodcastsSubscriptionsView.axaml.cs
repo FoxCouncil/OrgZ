@@ -44,9 +44,10 @@ public partial class PodcastsSubscriptionsView : UserControl
             SizeToContent = SizeToContent.WidthAndHeight,
             WindowStartupLocation = WindowStartupLocation.CenterOwner,
             CanResize = false,
+            Classes = { "orgzDialog" },
         };
-        var add = new Button { Content = "Add" };
-        var cancel = new Button { Content = "Cancel" };
+        var add = new Button { Content = "Add", Width = 80, IsDefault = true };
+        var cancel = new Button { Content = "Cancel", Width = 80, IsCancel = true };
         add.Click += (_, _) => { entered = urlBox.Text; dialog.Close(); };
         cancel.Click += (_, _) => dialog.Close();
         dialog.Content = new StackPanel
@@ -61,7 +62,7 @@ public partial class PodcastsSubscriptionsView : UserControl
                     Orientation = Avalonia.Layout.Orientation.Horizontal,
                     HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Right,
                     Spacing = 8,
-                    Children = { cancel, add },
+                    Children = { add, cancel },
                 },
             },
         };

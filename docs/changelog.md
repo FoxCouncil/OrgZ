@@ -1,6 +1,12 @@
 # Changelog
 
-## v0.17.75 (Current)
+## v0.17.76 (Current)
+
+### Interface
+
+- Add Radio Station and Add RSS Feed match the other dialogs: Add first, Enter adds, Escape cancels
+
+## v0.17.75
 
 ### Interface
 
