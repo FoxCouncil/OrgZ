@@ -434,6 +434,11 @@ internal static class Program
     {
         var dialog = new SettingsDialog();
         dialog.SelectTabForScreenshots(header);
+
+        // The real locations are this computer's temp folders, with its user name in them.
+        dialog.ShowLocationsForScreenshots(
+            OperatingSystem.IsWindows() ? @"D:\Music" : "/home/you/Music",
+            OperatingSystem.IsWindows() ? @"C:\Users\you\AppData\Roaming\OrgZ" : "/home/you/.config/OrgZ");
         return dialog;
     }
 

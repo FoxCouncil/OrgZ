@@ -622,6 +622,19 @@ public partial class SettingsDialog : Window
     // ── Services tab: library sharing ────────────────────────
 
     /// <summary>Selects a tab by header. Used by the docs screenshot harness.</summary>
+    /// <summary>
+    /// Shows made-up locations in place of the real ones. A picture for the manual must not
+    /// carry the folders of the computer it was made on.
+    /// </summary>
+    internal void ShowLocationsForScreenshots(string musicFolder, string dataFolder)
+    {
+        FolderPathText.Text = musicFolder;
+        BurnImageFolderText.Text = Path.Combine(musicFolder, ".disc-images");
+        PodcastDownloadPathText.Text = Path.Combine(musicFolder, ".podcasts");
+        DatabasePathText.Text = Path.Combine(dataFolder, "library.db");
+        SettingsPathText.Text = Path.Combine(dataFolder, "settings.json");
+    }
+
     internal void SelectTabForScreenshots(string header)
     {
         for (var i = 0; i < SettingsTabs.Items.Count; i++)
