@@ -73,17 +73,88 @@ public class IPodDeviceConformanceTests
     // ── unsupported tier: gaps must be LOUD ───────────────────────────────────
 
     [Fact]
-    public async Task Unsupported_tier_throws_on_every_operation_instead_of_silently_no_opping()
+    public async Task Unsupported_tier_throws_on_every_operation_that_writes_instead_of_silently_no_opping()
     {
         var ipod = IPodDevice.For(new ConnectedDevice { MountPath = @"L:\", DeviceType = DeviceType.StockIPod, Name = "POD", IpodGeneration = "Touch 1G" });
         var item = new MediaItem { Id = "x", Kind = MediaKind.Music, Title = "T" };
 
-        await Assert.ThrowsAsync<NotImplementedException>(() => ipod.ReadLibraryAsync());
         await Assert.ThrowsAsync<NotImplementedException>(() => ipod.AddTrackAsync(item, "ffmpeg"));
         await Assert.ThrowsAsync<NotImplementedException>(() => ipod.RemoveTrackAsync(item));
         await Assert.ThrowsAsync<NotImplementedException>(() => ipod.CreatePlaylistAsync("PL", [item]));
         await Assert.ThrowsAsync<NotImplementedException>(() => ipod.AddPodcastsAsync([], "ffmpeg"));
         await Assert.ThrowsAsync<NotImplementedException>(() => ipod.EraseAsync());
+    }
+
+    // ── an iPod that cannot be written is still read ──────────────────────────
+    // Reading the database needs no checksum. An iPod whose generation OrgZ cannot write (Nano 7G)
+    // or could not work out (no generation at all) shows its library; it had none between the
+    // device-tier refactor and this test.
+
+    [Theory]
+    [InlineData("Nano 7G")]
+    [InlineData(null)]
+    public async Task An_iPod_that_cannot_be_written_is_still_read(string? generation)
+    {
+        var mount = Path.Combine(Path.GetTempPath(), "orgz-conf-" + Guid.NewGuid().ToString("N"));
+        var srcDir = Path.Combine(Path.GetTempPath(), "orgz-confsrc-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(srcDir);
+        try
+        {
+            // The database is written the way a writable iPod's is, then the same folder is
+            // opened as an iPod of the other generation.
+            var writable = NewBinaryIPod(mount, "Video 5.5G", null);
+            await writable.AddTrackAsync(LibraryTrack(srcDir, "Downhill"), ffmpegPath: "ffmpeg-not-installed");
+            await writable.AddTrackAsync(LibraryTrack(srcDir, "Guard Rail"), ffmpegPath: "ffmpeg-not-installed");
+            await writable.CreatePlaylistAsync("Night Drive", (await writable.ReadLibraryAsync()).Tracks);
+
+            var readOnly = IPodDevice.For(new ConnectedDevice { MountPath = mount, DeviceType = DeviceType.StockIPod, Name = "POD", IpodGeneration = generation });
+            Assert.IsType<UnsupportedIPod>(readOnly);
+
+            var library = await readOnly.ReadLibraryAsync();
+
+            Assert.Equal(["Downhill", "Guard Rail"], library.Tracks.Select(t => t.Title).Order(StringComparer.Ordinal));
+            Assert.All(library.Tracks, t => Assert.True(File.Exists(t.FilePath), $"{t.Title} points at no file"));
+            Assert.Contains(library.Playlists, pl => pl.Name == "Night Drive" && pl.TrackIds.Count == 2);
+
+            // And it is still not written.
+            await Assert.ThrowsAsync<NotImplementedException>(() => readOnly.RemoveTrackAsync(library.Tracks[0]));
+            await Assert.ThrowsAsync<NotImplementedException>(() => readOnly.EraseAsync());
+            Assert.Equal(2, (await readOnly.ReadLibraryAsync()).Tracks.Count);
+        }
+        finally
+        {
+            TryDelete(mount);
+            TryDelete(srcDir);
+        }
+    }
+
+    /// <summary>A command is offered only on a device where it works.</summary>
+    [Theory]
+    //          type                     generation      erase   remove
+    [InlineData(DeviceType.StockIPod,    "Video 5.5G",   true,   true)]
+    [InlineData(DeviceType.StockIPod,    "Nano 5G",      true,   true)]
+    [InlineData(DeviceType.StockIPod,    "Shuffle 2G",   true,   true)]
+    [InlineData(DeviceType.RockboxIPod,  null,           true,   true)]
+    [InlineData(DeviceType.RockboxOther, null,           true,   true)]
+    [InlineData(DeviceType.StockIPod,    "Nano 7G",      false,  false)]
+    [InlineData(DeviceType.StockIPod,    null,           false,  false)]
+    public async Task Erase_and_Remove_are_claimed_only_where_they_work(DeviceType type, string? generation, bool erase, bool remove)
+    {
+        var ipod = IPodDevice.For(new ConnectedDevice { MountPath = @"L:\", DeviceType = type, Name = "DEV", IpodGeneration = generation });
+
+        Assert.Equal(erase, ipod.SupportsErase);
+        Assert.Equal(remove, ipod.SupportsTrackRemove);
+
+        // The claim and the operation agree: what is not claimed says so loudly when called.
+        if (!erase)
+        {
+            await Assert.ThrowsAsync<NotImplementedException>(() => ipod.EraseAsync());
+        }
+
+        if (!remove)
+        {
+            await Assert.ThrowsAsync<NotImplementedException>(() => ipod.RemoveTrackAsync(new MediaItem { Id = "x", Kind = MediaKind.Music, Title = "T" }));
+        }
     }
 
     // ── binary tier: the full claimed lifecycle on a synthetic iPod ───────────
@@ -449,7 +520,7 @@ public class IPodDeviceConformanceTests
         }
     }
 
-    private static IPodDevice NewBinaryIPod(string mount, string generation, string? fireWireGuid)
+    internal static IPodDevice NewBinaryIPod(string mount, string generation, string? fireWireGuid)
     {
         var iTunesDir = Path.Combine(mount, "iPod_Control", "iTunes");
         Directory.CreateDirectory(iTunesDir);
@@ -472,7 +543,7 @@ public class IPodDeviceConformanceTests
     }
 
     /// <summary>A library-side track backed by a deliberately tagless audio file (TagLib fallback path).</summary>
-    private static MediaItem LibraryTrack(string srcDir, string title)
+    internal static MediaItem LibraryTrack(string srcDir, string title)
     {
         var path = Path.Combine(srcDir, title + ".mp3");
         WriteTaglessMp3(path);

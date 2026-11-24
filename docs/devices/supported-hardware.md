@@ -53,7 +53,8 @@ artist, album, track and disc numbers, genre, and embedded cover art.
 
 The **iPod Nano 6G/7G** and **iPod Touch / iPhone** are detected but not
 writable: their databases require a signing scheme with no open-source
-implementation.
+implementation. OrgZ lists the audio files it finds on a Nano 6G/7G; Sync, Erase
+and Remove are not offered for it.
 
 ## Rockbox players
 

@@ -66,6 +66,12 @@ public abstract class IPodDevice
     /// list IS its play order). Menu-navigated iPods order by their own indexes, so they stay false.</summary>
     public virtual bool SupportsReorder => false;
 
+    /// <summary>Whether <see cref="EraseAsync"/> works on this tier. The Erase command is offered only when it does.</summary>
+    public virtual bool SupportsErase => false;
+
+    /// <summary>Whether <see cref="RemoveTrackAsync"/> works on this tier. "Remove from ..." is offered only when it does.</summary>
+    public virtual bool SupportsTrackRemove => false;
+
     /// <summary>Whether the sidebar shows Podcasts/Audiobooks sub-views under the device. A screenless
     /// one-list player (Shuffle) has no such menus - pushed episodes fold into its single track list -
     /// so the sub-views would only ever be empty and are hidden entirely.</summary>
@@ -159,6 +165,38 @@ public abstract class IPodDevice
     /// </summary>
     public virtual Task<DeviceLibrary> ReadLibraryAsync(Action<IReadOnlyList<MediaItem>>? onBatch = null, Action<string>? onProgress = null, CancellationToken ct = default)
         => throw new NotImplementedException($"ReadLibrary is not implemented for {GetType().Name} ({Generation ?? "?"}).");
+
+    /// <summary>
+    /// Reads the binary iTunesDB, or the files themselves when the device has no such database.
+    /// Reading needs no checksum, so this is also how an iPod that cannot be written is read.
+    /// </summary>
+    protected Task<DeviceLibrary> ReadBinaryLibraryAsync(Action<IReadOnlyList<MediaItem>>? onBatch, Action<string>? onProgress, CancellationToken ct)
+        => Task.Run(() =>
+        {
+            var dbPath = IPodPaths.ITunesDb(MountPath);
+            // A 0-byte iTunesDB is the empty stub left beside a Nano 5G CDB - treat it as "no DB" and walk
+            // the filesystem, matching the pre-refactor fall-through.
+            if (!(File.Exists(dbPath) && new FileInfo(dbPath).Length > 0))
+            {
+                onProgress?.Invoke("No iTunesDB — walking filesystem");
+                return FilesystemLibraryScanner.Scan(Device, onBatch, onProgress, ct);
+            }
+
+            onProgress?.Invoke("Parsing iTunesDB...");
+            ITunesDbReader.ReadAll(dbPath, MountPath, out var tracks, out var itunesPlaylists);
+            var playlists = itunesPlaylists
+                .Where(pl => !string.IsNullOrWhiteSpace(pl.Name))
+                .Select(pl => new DevicePlaylist
+                {
+                    Name = pl.Name!,
+                    Key = $"MHYP:{pl.PlaylistId}",
+                    TrackIds = pl.TrackIds.Select(tid => $"device:{MountPath}:{tid}").ToList(),
+                })
+                .ToList();
+            var items = tracks.Select(t => DeviceItemFromTrack(t, MountPath)).ToList();
+            onBatch?.Invoke(items);
+            return new DeviceLibrary(items, playlists);
+        }, ct);
 
     /// <summary>
     /// Repairs database rows earlier OrgZ versions wrote wrong, so a device already carrying them
@@ -387,6 +425,8 @@ public sealed class Nano5gIPod : IPodDevice
     public override bool SupportsArtwork => true;
     public override bool SupportsAudiobooks => true;   // media_kind=8 via the SQLite writer
     public override bool SupportsTrackAdd => true;
+    public override bool SupportsErase => true;
+    public override bool SupportsTrackRemove => true;
 
     /// <summary>Mirrors ImportToNano5gAsync's pass-through set (.mp3/.m4a/.m4b/.aac): the 5G takes
     /// MP3 and MP4-container codecs as-is and transcodes everything else (FLAC/WAV/AIFF) to ALAC.</summary>
@@ -489,6 +529,8 @@ public sealed class BinaryIPod : IPodDevice
     public override bool SupportsArtwork => true;
     public override bool SupportsAudiobooks => true;   // media_type=8 in the binary iTunesDB MHIT
     public override bool SupportsTrackAdd => true;
+    public override bool SupportsErase => true;
+    public override bool SupportsTrackRemove => true;
 
     /// <summary>
     /// One parsed iTunesDB (and one ArtworkDB rebuild) for the whole scope - an M-track
@@ -660,32 +702,7 @@ public sealed class BinaryIPod : IPodDevice
         }, ct);
 
     public override Task<DeviceLibrary> ReadLibraryAsync(Action<IReadOnlyList<MediaItem>>? onBatch = null, Action<string>? onProgress = null, CancellationToken ct = default)
-        => Task.Run(() =>
-        {
-            var dbPath = IPodPaths.ITunesDb(MountPath);
-            // A 0-byte iTunesDB is the empty stub left beside a Nano 5G CDB - treat it as "no DB" and walk
-            // the filesystem, matching the pre-refactor fall-through.
-            if (!(File.Exists(dbPath) && new FileInfo(dbPath).Length > 0))
-            {
-                onProgress?.Invoke("No iTunesDB — walking filesystem");
-                return FilesystemLibraryScanner.Scan(Device, onBatch, onProgress, ct);
-            }
-
-            onProgress?.Invoke("Parsing iTunesDB...");
-            ITunesDbReader.ReadAll(dbPath, MountPath, out var tracks, out var itunesPlaylists);
-            var playlists = itunesPlaylists
-                .Where(pl => !string.IsNullOrWhiteSpace(pl.Name))
-                .Select(pl => new DevicePlaylist
-                {
-                    Name = pl.Name!,
-                    Key = $"MHYP:{pl.PlaylistId}",
-                    TrackIds = pl.TrackIds.Select(tid => $"device:{MountPath}:{tid}").ToList(),
-                })
-                .ToList();
-            var items = tracks.Select(t => DeviceItemFromTrack(t, MountPath)).ToList();
-            onBatch?.Invoke(items);
-            return new DeviceLibrary(items, playlists);
-        }, ct);
+        => ReadBinaryLibraryAsync(onBatch, onProgress, ct);
 }
 
 /// <summary>Rockbox (on an iPod or any other player): plain files on disk + a .m3u8, no iTunes DB.</summary>
@@ -699,6 +716,8 @@ public sealed class RockboxIPod : IPodDevice
     public override bool SupportsArtwork => true;          // sidecar/embedded art, the player handles it
     public override bool SupportsAudiobooks => true;       // plain files - .m4b by container, tagged MP3s by genre, both re-detected on read
     public override bool SupportsTrackAdd => true;         // filesystem copy - always available
+    public override bool SupportsErase => true;
+    public override bool SupportsTrackRemove => true;
 
     protected override Task<int> AddPodcastsCoreAsync(IReadOnlyList<PodcastPush> episodes, string ffmpegPath, Action<int, int>? onProgress = null, CancellationToken ct = default)
         => Task.Run(async () =>
@@ -896,6 +915,8 @@ public sealed class ShuffleIPod : IPodDevice
     public override bool SupportsReorder => true;      // the iTunesSD list IS the play order
     public override bool HasKindSubViews => false;     // one flat list, no Podcasts/Audiobooks menus
     public override bool SupportsTrackAdd => true;
+    public override bool SupportsErase => true;
+    public override bool SupportsTrackRemove => true;
 
     public override bool WillTranscode(MediaItem libraryTrack)
         => !string.IsNullOrEmpty(libraryTrack.FilePath) && !PlaysNatively(libraryTrack.FilePath);
@@ -1341,7 +1362,8 @@ public sealed class UnreadableIPod : IPodDevice
 }
 
 /// <summary>Detected but not safely writable yet (Nano 6G/7G HashAB - no open-source signer - plus
-/// Touch and undetected generations). Every operation throws the loud base-class gap.</summary>
+/// Touch and undetected generations). It is read like any stock iPod; every operation that would
+/// write throws the loud base-class gap.</summary>
 public sealed class UnsupportedIPod : IPodDevice
 {
     public UnsupportedIPod(ConnectedDevice device) : base(device) { }
@@ -1350,5 +1372,9 @@ public sealed class UnsupportedIPod : IPodDevice
     public override bool SupportsPlaylists => false;
     public override bool SupportsPodcasts => false;
     public override bool SupportsArtwork => false;
-    // every operation inherits the NotImplementedException default.
+
+    public override Task<DeviceLibrary> ReadLibraryAsync(Action<IReadOnlyList<MediaItem>>? onBatch = null, Action<string>? onProgress = null, CancellationToken ct = default)
+        => ReadBinaryLibraryAsync(onBatch, onProgress, ct);
+
+    // every operation that writes inherits the NotImplementedException default.
 }

@@ -173,9 +173,15 @@ public partial class Sidebar : UserControl
         {
             // Top level is the two everyday actions only - Sync and Eject. Everything else
             // (config + the destructive erase) lives under Settings.
-            var sync = new Avalonia.Controls.MenuItem { Header = "Sync" };
-            sync.Click += (_, _) => Helpers.TaskObserver.Run(() => vm.SyncDeviceAsync(sb), "SyncDeviceAsync");
-            menu.Items.Add(sync);
+            // Sync and its settings are offered only on a device that can take a sync: an iPod
+            // that OrgZ reads but cannot write takes none.
+            var canSync = vm.DeviceForSidebarItem(sb) is { } syncTarget && MainWindowViewModel.CanSyncTo(syncTarget);
+            if (canSync)
+            {
+                var sync = new Avalonia.Controls.MenuItem { Header = "Sync" };
+                sync.Click += (_, _) => Helpers.TaskObserver.Run(() => vm.SyncDeviceAsync(sb), "SyncDeviceAsync");
+                menu.Items.Add(sync);
+            }
 
             var eject = new Avalonia.Controls.MenuItem { Header = "Eject" };
             eject.Click += (_, _) => vm.EjectDevice(sb);
@@ -193,15 +199,22 @@ public partial class Sidebar : UserControl
             refresh.Click += (_, _) => vm.RefreshDeviceInfo(sb);
             settings.Items.Add(refresh);
 
-            var syncSettings = new Avalonia.Controls.MenuItem { Header = "Sync Settings…" };
-            syncSettings.Click += (_, _) => Helpers.TaskObserver.Run(() => vm.SyncDeviceAsync(sb, forceSettings: true), "SyncDeviceAsync");
-            settings.Items.Add(syncSettings);
+            if (canSync)
+            {
+                var syncSettings = new Avalonia.Controls.MenuItem { Header = "Sync Settings…" };
+                syncSettings.Click += (_, _) => Helpers.TaskObserver.Run(() => vm.SyncDeviceAsync(sb, forceSettings: true), "SyncDeviceAsync");
+                settings.Items.Add(syncSettings);
+            }
 
-            settings.Items.Add(new Avalonia.Controls.Separator());
+            // Erase is offered only where it works: an iPod that OrgZ can read but not write has none.
+            if (vm.DeviceForSidebarItem(sb) is { } device && Services.IPodDevice.For(device).SupportsErase)
+            {
+                settings.Items.Add(new Avalonia.Controls.Separator());
 
-            var erase = new Avalonia.Controls.MenuItem { Header = $"Erase {vm.DeviceForSidebarItem(sb)?.ProductName ?? "Device"}…" };
-            erase.Click += (_, _) => Helpers.TaskObserver.Run(() => vm.EraseDeviceAsync(sb), "EraseDeviceAsync");
-            settings.Items.Add(erase);
+                var erase = new Avalonia.Controls.MenuItem { Header = $"Erase {device.ProductName}…" };
+                erase.Click += (_, _) => Helpers.TaskObserver.Run(() => vm.EraseDeviceAsync(sb), "EraseDeviceAsync");
+                settings.Items.Add(erase);
+            }
 
             menu.Items.Add(settings);
         }

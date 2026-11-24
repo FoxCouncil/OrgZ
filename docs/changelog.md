@@ -1,6 +1,14 @@
 # Changelog
 
-## v0.17.82 (Current)
+## v0.17.83 (Current)
+
+### Devices
+
+- Fixed an iPod that OrgZ can't write (Nano 6G/7G, or one whose generation wasn't detected) showing an empty library
+- Sync, Erase and Remove are offered only on a device where they work
+- Remove names the player: **Remove from Sansa Clip+**
+
+## v0.17.82
 
 ### Interface
 

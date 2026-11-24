@@ -32,6 +32,9 @@ internal partial class MainWindowViewModel
     /// optional garnish (a tier without native playlists still gets the songs).</summary>
     private static bool IsSyncTarget(ConnectedDevice d) => IPodDevice.For(d).SupportsTrackAdd;
 
+    /// <summary>What the row menus of this device's views say about it.</summary>
+    private static DeviceMenuInfo MenuInfoFor(ConnectedDevice d) => new(d.ProductName, IPodDevice.For(d).SupportsTrackRemove);
+
     /// <summary>
     /// Syncs the active playlist (or Favorites) to a connected device: Rockbox → copy missing
     /// music + write the M3U; stock iPod → copy missing tracks + write a native playlist (binary
@@ -421,13 +424,19 @@ internal partial class MainWindowViewModel
             {
                 return false;
             }
-            var ipod = IPodDevice.For(dev);
-
-            // Taking tracks is what makes a device syncable. Asking only about podcasts,
-            // audiobooks and playlists hid Sync and Sync Settings on a Shuffle, which has none of
-            // those concepts and still happily takes songs.
-            return ipod.SupportsTrackAdd || ipod.SupportsPodcasts || ipod.SupportsAudiobooks || ipod.SupportsPlaylists;
+            return CanSyncTo(dev);
         }
+    }
+
+    /// <summary>Whether a device can take any sync. The header buttons and the sidebar menu both ask here.</summary>
+    internal static bool CanSyncTo(ConnectedDevice device)
+    {
+        var ipod = IPodDevice.For(device);
+
+        // Taking tracks is what makes a device syncable. Asking only about podcasts,
+        // audiobooks and playlists hid Sync and Sync Settings on a Shuffle, which has none of
+        // those concepts and still happily takes songs.
+        return ipod.SupportsTrackAdd || ipod.SupportsPodcasts || ipod.SupportsAudiobooks || ipod.SupportsPlaylists;
     }
 
     /// <summary>Header Sync button: the unified sync for the device shown in the info bar.</summary>
@@ -1259,7 +1268,7 @@ internal partial class MainWindowViewModel
         OnPropertyChanged(nameof(CanSyncToIPod));
 
         var viewKey = $"Device:{device.MountPath}";
-        ListViewConfigs.Register(viewKey, ListViewConfigs.BuildDeviceConfig(device.MountPath));
+        ListViewConfigs.Register(viewKey, ListViewConfigs.BuildDeviceConfig(device.MountPath, MenuInfoFor(device)));
 
         // The device row itself IS the music view (its ViewConfigKey = "Device:{mount}"). The
         // Podcasts / Audiobooks children are device-scoped sub-views, enabled per the model's
@@ -1299,8 +1308,8 @@ internal partial class MainWindowViewModel
 
         if (ipod.HasKindSubViews)
         {
-            ListViewConfigs.Register($"{viewKey}:{MediaKind.Podcast}", ListViewConfigs.BuildDeviceKindConfig(device.MountPath, MediaKind.Podcast));
-            ListViewConfigs.Register($"{viewKey}:{MediaKind.Audiobook}", ListViewConfigs.BuildDeviceKindConfig(device.MountPath, MediaKind.Audiobook));
+            ListViewConfigs.Register($"{viewKey}:{MediaKind.Podcast}", ListViewConfigs.BuildDeviceKindConfig(device.MountPath, MediaKind.Podcast, MenuInfoFor(device)));
+            ListViewConfigs.Register($"{viewKey}:{MediaKind.Audiobook}", ListViewConfigs.BuildDeviceKindConfig(device.MountPath, MediaKind.Audiobook, MenuInfoFor(device)));
 
             sidebarItem.Children.Add(new SidebarItem
             {
@@ -1988,7 +1997,7 @@ internal partial class MainWindowViewModel
         foreach (var pl in playlists)
         {
             var viewKey = playlistPrefix + pl.Key;
-            ListViewConfigs.Register(viewKey, ListViewConfigs.BuildDevicePlaylistConfig(viewKey, pl.TrackIds));
+            ListViewConfigs.Register(viewKey, ListViewConfigs.BuildDevicePlaylistConfig(viewKey, pl.TrackIds, MenuInfoFor(device)));
         }
 
         // The rows only change when the list of playlists does. Rebuilding identical rows is what made

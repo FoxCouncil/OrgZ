@@ -61,6 +61,15 @@ public record ListViewConfig
     public ViewHost Host { get; init; } = ViewHost.Grid;
 }
 
+/// <summary>
+/// What the row menu of a device view needs to know about the device: the name a command gives it
+/// ("Remove from iPod", "Remove from Sansa Clip+") and whether a track can be taken off it.
+/// </summary>
+public sealed record DeviceMenuInfo(string ProductName, bool CanRemoveTracks)
+{
+    public static DeviceMenuInfo IPod { get; } = new("iPod", true);
+}
+
 public static class ListViewConfigs
 {
     // Concurrent, not a plain Dictionary. Device connect/disconnect registers and removes
@@ -178,7 +187,7 @@ public static class ListViewConfigs
         }
     }
 
-    public static ListViewConfig BuildDeviceConfig(string mountPath)
+    public static ListViewConfig BuildDeviceConfig(string mountPath, DeviceMenuInfo? device = null)
     {
         var source = $"device:{mountPath}";
         var key = $"Device:{mountPath}";
@@ -197,7 +206,7 @@ public static class ListViewConfigs
                 (item.Artist?.Contains(search, StringComparison.OrdinalIgnoreCase) ?? false) ||
                 (item.Album?.Contains(search, StringComparison.OrdinalIgnoreCase) ?? false) ||
                 (item.FileName?.Contains(search, StringComparison.OrdinalIgnoreCase) ?? false),
-            ContextMenuItems = BuildDeviceContextMenu(),
+            ContextMenuItems = BuildDeviceContextMenu(device),
         };
     }
 
@@ -264,7 +273,7 @@ public static class ListViewConfigs
     /// (Album carries the show name, matching the iPod's own Podcasts submenu) on the dedicated
     /// PodcastGroupedDataGrid; Audiobooks reuses the flat device-music grid.
     /// </summary>
-    public static ListViewConfig BuildDeviceKindConfig(string mountPath, MediaKind kind)
+    public static ListViewConfig BuildDeviceKindConfig(string mountPath, MediaKind kind, DeviceMenuInfo? device = null)
     {
         var source = $"device:{mountPath}";
         var key = $"Device:{mountPath}:{kind}";
@@ -290,7 +299,7 @@ public static class ListViewConfigs
                 (item.Title?.Contains(search, StringComparison.OrdinalIgnoreCase) ?? false) ||
                 (item.Artist?.Contains(search, StringComparison.OrdinalIgnoreCase) ?? false) ||
                 (item.Album?.Contains(search, StringComparison.OrdinalIgnoreCase) ?? false),
-            ContextMenuItems = BuildDeviceContextMenu(),
+            ContextMenuItems = BuildDeviceContextMenu(device),
             // Group podcast episodes by show (Album), one collapsible header per show. Audiobooks stay flat.
             GroupByPath = isPodcast ? "Album" : null,
         };
@@ -302,7 +311,7 @@ public static class ListViewConfigs
     /// order from the source playlist so "Track 1, Track 2..." matches the device's own
     /// display order rather than the library's sort.
     /// </summary>
-    public static ListViewConfig BuildDevicePlaylistConfig(string viewKey, IReadOnlyList<string> orderedTrackIds)
+    public static ListViewConfig BuildDevicePlaylistConfig(string viewKey, IReadOnlyList<string> orderedTrackIds, DeviceMenuInfo? device = null)
     {
         var idSet = new HashSet<string>(orderedTrackIds);
         var orderMap = new Dictionary<string, int>(orderedTrackIds.Count);
@@ -328,7 +337,7 @@ public static class ListViewConfigs
                 (item.Title?.Contains(search, StringComparison.OrdinalIgnoreCase) ?? false) ||
                 (item.Artist?.Contains(search, StringComparison.OrdinalIgnoreCase) ?? false) ||
                 (item.Album?.Contains(search, StringComparison.OrdinalIgnoreCase) ?? false),
-            ContextMenuItems = BuildDeviceContextMenu(),
+            ContextMenuItems = BuildDeviceContextMenu(device),
             OwnOrder = InPlaylistOrder(orderMap),
             Sorter = ByOwnNumber,
         };
@@ -365,12 +374,17 @@ public static class ListViewConfigs
         };
     }
 
-    private static List<ContextMenuItemDef> BuildDeviceContextMenu() => Menu(
-        Header(),
-        Playback(),
-        Info(),
-        Items(new ContextMenuItemDef { Header = "Sync to Library", IsSyncToLibraryMarker = true },
-              Cmd("Remove from iPod", "RemoveFromDevice")));
+    private static List<ContextMenuItemDef> BuildDeviceContextMenu(DeviceMenuInfo? device)
+    {
+        device ??= DeviceMenuInfo.IPod;
+        var syncToLibrary = new ContextMenuItemDef { Header = "Sync to Library", IsSyncToLibraryMarker = true };
+
+        return Menu(
+            Header(),
+            Playback(),
+            Info(),
+            device.CanRemoveTracks ? Items(syncToLibrary, Cmd($"Remove from {device.ProductName}", "RemoveFromDevice")) : Items(syncToLibrary));
+    }
 
     public static ListViewConfig BuildPlaylistConfig(int playlistId, List<string> orderedTrackIds)
     {

@@ -6,6 +6,7 @@ using Avalonia.Headless;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.VisualTree;
+using OrgZ.ViewModels;
 using OrgZ.Views;
 
 namespace OrgZ.Tests.Ux;
@@ -126,6 +127,130 @@ public sealed class DeviceMenuTests : IDisposable
 
         Assert.Equal(["Rename…", "Refresh Device Info", "Sync Settings…", "Erase Device…"], shown.SettingsMenu);
         Assert.Equal("Erase Device", shown.DialogTitle);
+    }
+
+    // ── What a command is offered on ──────────────────────────
+
+    private static DataGrid MainGrid(Window window) => window.GetVisualDescendants().OfType<DataGrid>().First(g => g.IsEffectivelyVisible && g.Name == "MediaDataGrid");
+
+    /// <summary>Shows the device's view, waits for its rows and right-clicks the first. Returns the menu's entries.</summary>
+    private static List<string> RowMenu(Window window, MainWindowViewModel vm, int rows)
+    {
+        vm.SelectedSidebarItem = vm.DeviceItems.First();
+        vm.RefreshView();
+        vm.UpdateData();
+        WaitUntil(() => MainGrid(window).GetVisualDescendants().OfType<DataGridRow>().Count(r => r.IsEffectivelyVisible) >= rows, $"{rows} rows of the device");
+
+        var row = MainGrid(window).GetVisualDescendants().OfType<DataGridRow>().First(r => r.Index == 0);
+        var point = row.TranslatePoint(new Point(120, row.Bounds.Height / 2), window) ?? throw new InvalidOperationException("The row is not on screen");
+        window.MouseDown(point, MouseButton.Right);
+        window.MouseUp(point, MouseButton.Right);
+        UxSession.Settle();
+
+        var menu = MainGrid(window).ContextMenu ?? throw new InvalidOperationException("The grid has no right-click menu");
+        Assert.True(menu.IsOpen, "The right-click did not open a menu");
+        var entries = menu.Items.OfType<MenuItem>().Select(i => i.Header as string ?? "").ToList();
+        menu.Close();
+        UxSession.Settle();
+        return entries;
+    }
+
+    /// <summary>The entries of the device's sidebar menu, those under Settings included.</summary>
+    private static List<string> SettingsMenu(Window window, MainWindowViewModel vm, ConnectedDevice device)
+    {
+        var tree = window.GetVisualDescendants().OfType<TreeView>().First(t => t.Name == "DeviceTreeView");
+        var row = tree.GetVisualDescendants().OfType<TreeViewItem>().First(i => i.DataContext is SidebarItem item && vm.DeviceForSidebarItem(item) == device);
+        var point = row.TranslatePoint(new Point(40, 10), window) ?? throw new InvalidOperationException("The device row is not on screen");
+        window.MouseDown(point, MouseButton.Right);
+        window.MouseUp(point, MouseButton.Right);
+        UxSession.Settle();
+
+        var menu = row.ContextMenu ?? throw new InvalidOperationException("The device row has no right-click menu");
+        var settings = menu.Items.OfType<MenuItem>().First(i => i.Header as string == "Settings");
+        settings.Open();
+        UxSession.Settle();
+        var entries = menu.Items.OfType<MenuItem>().Select(i => i.Header as string ?? "").Where(header => header != "Settings").ToList();
+        entries.AddRange(settings.Items.OfType<MenuItem>().Select(i => "Settings > " + (i.Header as string ?? "")));
+        settings.Close();
+        menu.Close();
+        UxSession.Settle();
+        return entries;
+    }
+
+    /// <summary>
+    /// An iPod that OrgZ reads but cannot write: a real database, opened as a generation with no
+    /// writer. Its tracks show; Sync, Erase and Remove are not offered, because none can work.
+    /// </summary>
+    [Fact]
+    public async Task An_iPod_that_cannot_be_written_shows_its_tracks_and_offers_no_Erase_and_no_Remove()
+    {
+        var mount = Path.Combine(_session.Root, "ipod");
+        var sources = Path.Combine(_session.Root, "sources");
+        Directory.CreateDirectory(sources);
+
+        var writable = IPodDeviceConformanceTests.NewBinaryIPod(mount, "Video 5.5G", null);
+        await writable.AddTrackAsync(IPodDeviceConformanceTests.LibraryTrack(sources, "Downhill"), ffmpegPath: "ffmpeg-not-installed");
+        await writable.AddTrackAsync(IPodDeviceConformanceTests.LibraryTrack(sources, "Guard Rail"), ffmpegPath: "ffmpeg-not-installed");
+
+        var device = new ConnectedDevice { MountPath = mount, DeviceType = DeviceType.StockIPod, Name = "POD", IpodGeneration = "Nano 7G" };
+
+        var shown = await _session.WithWindowAsync(() => new MainWindow(screenshotMode: true), window =>
+        {
+            var vm = ((MainWindow)window).ViewModel;
+            var connect = vm.ConnectDeviceForTests(device);
+            WaitUntil(() => connect.IsCompleted, "the device to connect");
+
+            var rowMenu = RowMenu(window, vm, rows: 2);
+            var titles = MainGrid(window).GetVisualDescendants().OfType<DataGridRow>().Where(r => r.IsEffectivelyVisible).Select(r => ((MediaItem)r.DataContext!).Title).Order(StringComparer.Ordinal).ToList();
+            return (Titles: titles, RowMenu: rowMenu, Settings: SettingsMenu(window, vm, device));
+        });
+
+        Assert.Equal(["Downhill", "Guard Rail"], shown.Titles);
+        Assert.Contains("Sync to Library", shown.RowMenu);
+        Assert.DoesNotContain(shown.RowMenu, entry => entry.StartsWith("Remove from", StringComparison.Ordinal));
+        Assert.Equal(["Eject", "Settings > Rename…", "Settings > Refresh Device Info"], shown.Settings);
+    }
+
+    /// <summary>A track that is on the player, put in the view the way a finished scan puts it.</summary>
+    private static MediaItem OnPlayer(ConnectedDevice player, string title)
+    {
+        var path = Path.Combine(player.MountPath, "Music", title + ".mp3");
+        File.WriteAllText(path, "player " + title);
+        return new MediaItem
+        {
+            Id = path,
+            Kind = MediaKind.Music,
+            Source = $"device:{player.MountPath}",
+            Title = title,
+            Artist = "Night Drive",
+            Duration = TimeSpan.FromMinutes(4),
+            FilePath = path,
+            FileName = Path.GetFileName(path),
+            Extension = ".mp3",
+            FileSize = new FileInfo(path).Length,
+            IsAnalyzed = true,
+        };
+    }
+
+    [Theory]
+    [InlineData(DeviceType.RockboxOther, "sansaclipplus", "Remove from Sansa Clip+")]
+    [InlineData(DeviceType.RockboxIPod, "ipodvideo", "Remove from iPod")]
+    [InlineData(DeviceType.RockboxOther, "aplayernobodylisted", "Remove from Device")]
+    public async Task The_row_menu_names_the_player_a_track_is_removed_from(DeviceType type, string target, string expected)
+    {
+        var player = Player(type, target);
+
+        var rowMenu = await _session.WithWindowAsync(() => new MainWindow(screenshotMode: true), window =>
+        {
+            var vm = ((MainWindow)window).ViewModel;
+            var connect = vm.ConnectDeviceForTests(player);
+            WaitUntil(() => connect.IsCompleted, "the device to connect");
+
+            vm.SetItems([OnPlayer(player, "Downhill"), OnPlayer(player, "Guard Rail")]);
+            return RowMenu(window, vm, rows: 2);
+        });
+
+        Assert.Contains(expected, rowMenu);
     }
 
     /// <summary>The model reaches the device's header line the way an iPod's does.</summary>
