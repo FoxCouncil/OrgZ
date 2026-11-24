@@ -3228,24 +3228,6 @@ internal partial class MainWindowViewModel : ObservableObject, IDisposable
     }
 
     /// <summary>
-    /// Adds the LibVLC visualizer option to the media when the
-    /// <c>OrgZ.Visualizer.Enabled</c> setting is on.  Values match the libvlc
-    /// <c>--audio-visual</c> argument: <c>spectrum</c>, <c>scope</c>, <c>vumeter</c>,
-    /// <c>spectrometer</c>, <c>goom</c>.  LibVLC opens its own render window when
-    /// a visualizer is attached to audio-only media.
-    /// </summary>
-    private static void ApplyVisualizerOption(Media media)
-    {
-        if (!Settings.Get("OrgZ.Visualizer.Enabled", false))
-        {
-            return;
-        }
-
-        var name = Settings.Get("OrgZ.Visualizer.Name", "spectrum");
-        media.AddOption($":audio-visual={name}");
-    }
-
-    /// <summary>
     /// iTunes "Sound Check": level playback loudness across tracks by applying each track's
     /// ReplayGain as a runtime gain on OrgZ's own sink bus. Because it's a live multiplier on the
     /// PCM - not a VLC media option, which OrgZ's audio tap bypasses - it takes effect immediately,
@@ -3336,12 +3318,11 @@ internal partial class MainWindowViewModel : ObservableObject, IDisposable
 
         // Bit-perfect route: local FLAC decodes at native bit depth / sample
         // rate through the engine. VLC keeps the track when a per-track EQ
-        // preset or the VLC visualizer window is in play - both are VLC-side
-        // DSP that the bit-exact path by definition bypasses.
+        // preset is in play - that is VLC-side DSP, which the bit-exact path
+        // by definition bypasses.
         var useEngine = _flacEngine != null
             && FlacPlaybackEngine.CanPlay(file)
-            && string.IsNullOrEmpty(file.EqPreset)
-            && !Settings.Get("OrgZ.Visualizer.Enabled", false);
+            && string.IsNullOrEmpty(file.EqPreset);
 
         // The engine parses the decoder's raw output with the file's exact
         // bit depth / rate / channel count - guessing corrupts audio. Items
@@ -3410,7 +3391,6 @@ internal partial class MainWindowViewModel : ObservableObject, IDisposable
             {
                 _currentMedia = new Media(_vlc, file.FilePath!, FromType.FromPath);
             }
-            ApplyVisualizerOption(_currentMedia);
 
             // Local file - opens instantly, so skip the barber pole. A share has to
             // reach across the LAN first, so it earns one.

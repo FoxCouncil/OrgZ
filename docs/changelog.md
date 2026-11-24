@@ -1,6 +1,12 @@
 # Changelog
 
-## v0.17.79 (Current)
+## v0.17.80 (Current)
+
+### Fixes
+
+- Removed two hidden visualizer settings that no window could set; one of them took FLAC off the bit-perfect path
+
+## v0.17.79
 
 ### Interface
 
