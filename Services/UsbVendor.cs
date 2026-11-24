@@ -69,6 +69,7 @@ public static class UsbVendor
 
     // ── Windows: volume -> disk (WMI) -> parent USB device (CfgMgr32) ──
 
+    [System.Runtime.Versioning.SupportedOSPlatform("windows")]
     private static int? ForWindows(DriveInfo drive)
     {
 #if WINDOWS
@@ -129,6 +130,7 @@ public static class UsbVendor
     }
 
     /// <summary>The USB vendor of physical disk <paramref name="number"/>.</summary>
+    [System.Runtime.Versioning.SupportedOSPlatform("windows")]
     private static int? VendorOfDisk(int number)
     {
         using var disks = new ManagementObjectSearcher($"SELECT PNPDeviceID FROM Win32_DiskDrive WHERE Index = {number}");

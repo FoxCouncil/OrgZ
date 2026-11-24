@@ -41,7 +41,10 @@ restore() {
 # Restore on any exit path, including Ctrl-C.
 trap 'restore' EXIT INT TERM
 
-dotnet test OrgZ.Tests/OrgZ.Tests.csproj -c Release --nologo
+# CI=true as a build property: Directory.Build.props then makes the same warnings errors that CI
+# does (a platform call with no guard, a package with a known vulnerability). Without it this
+# hook passed commits that the CI Tests workflow would refuse.
+dotnet test OrgZ.Tests/OrgZ.Tests.csproj -c Release --nologo -p:CI=true
 status=$?
 
 if [ $status -ne 0 ]; then
