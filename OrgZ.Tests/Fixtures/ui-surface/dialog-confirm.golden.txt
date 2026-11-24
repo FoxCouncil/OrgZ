@@ -1,4 +1,4 @@
 Window "Remove From Library"
   Text "Delete 3 tracks from disk?"
-  Button "Delete"
-  Button "Cancel"
+  Button "Delete"  (Enter)
+  Button "Cancel"  (Escape)

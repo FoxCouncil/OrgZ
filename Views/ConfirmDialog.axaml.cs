@@ -17,6 +17,9 @@ public partial class ConfirmDialog : Window
         MessageText.Text = message;
         ConfirmButton.Content = confirmLabel;
         CancelButton.IsVisible = showCancel;
+
+        // A notice has one button. Escape closes it too.
+        ConfirmButton.IsCancel = !showCancel;
     }
 
     private void ConfirmButton_Click(object? sender, RoutedEventArgs e)

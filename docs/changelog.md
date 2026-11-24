@@ -1,6 +1,12 @@
 # Changelog
 
-## v0.17.74 (Current)
+## v0.17.75 (Current)
+
+### Interface
+
+- Enter and Escape work in Settings, Get Info, Sync Settings, the message log and every confirm dialog
+
+## v0.17.74
 
 ### Devices
 

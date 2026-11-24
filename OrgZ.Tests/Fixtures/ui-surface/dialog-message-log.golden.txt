@@ -3,6 +3,6 @@ Window "Messages"
   Text "(2)"
   Button "Copy"
   Button "Clear"
-  Button "Close"
+  Button "Close"  (Enter)  (Escape)
   Text "First message"
   Text "Second message"

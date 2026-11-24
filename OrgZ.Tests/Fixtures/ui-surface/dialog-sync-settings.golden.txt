@@ -1,7 +1,7 @@
 Window "Sync Settings"
   Text "Sync “OrgZ iPod”"
-  Button "Save & Sync"
-  Button "Cancel"
+  Button "Save & Sync"  (Enter)
+  Button "Cancel"  (Escape)
   Tick box "Music"
   Tick box "Favorites"
   Text "Playlists"

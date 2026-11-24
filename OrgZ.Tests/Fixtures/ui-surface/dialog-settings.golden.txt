@@ -1,6 +1,6 @@
 Window "OrgZ Settings"
-  Button "OK"
-  Button "Cancel"
+  Button "OK"  (Enter)
+  Button "Cancel"  (Escape)
   Tab "General"  (open)
     Text "Music Library Folder Location"
     Text "<session>/library"

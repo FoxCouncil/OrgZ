@@ -1,8 +1,8 @@
 Window "The Long Way Round"
   Button "Previous"
   Button "Next"
-  Button "OK"
-  Button "Cancel"
+  Button "OK"  (Enter)
+  Button "Cancel"  (Escape)
   Tab "Summary"  (open)
     Text "The Long Way Round (1:05:00)"
     Text "Fox Council"

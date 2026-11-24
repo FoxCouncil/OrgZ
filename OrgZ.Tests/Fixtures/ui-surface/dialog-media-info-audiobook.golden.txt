@@ -1,8 +1,8 @@
 Window "The Long Book"
   Button "Previous"  (disabled)
   Button "Next"  (disabled)
-  Button "OK"
-  Button "Cancel"
+  Button "OK"  (Enter)
+  Button "Cancel"  (Escape)
   Tab "Summary"  (open)
     Text "The Long Book (9:12:30)"
     Text "A. Author"

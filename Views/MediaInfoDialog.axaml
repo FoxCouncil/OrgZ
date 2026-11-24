@@ -17,8 +17,8 @@
 		<Grid DockPanel.Dock="Bottom" Margin="0,12,0,0" ColumnDefinitions="Auto,Auto,*,Auto,Auto">
 			<Button Grid.Column="0" x:Name="PreviousButton" Content="Previous" Width="80" Click="PreviousButton_Click" Margin="0,0,8,0" />
 			<Button Grid.Column="1" x:Name="NextButton" Content="Next" Width="80" Click="NextButton_Click" />
-			<Button Grid.Column="3" Content="OK" Width="80" Click="OkButton_Click" Margin="0,0,8,0" />
-			<Button Grid.Column="4" Content="Cancel" Width="80" Click="CancelButton_Click" />
+			<Button Grid.Column="3" Content="OK" Width="80" Click="OkButton_Click" Margin="0,0,8,0" IsDefault="True" />
+			<Button Grid.Column="4" Content="Cancel" Width="80" Click="CancelButton_Click" IsCancel="True" />
 		</Grid>
 
 		<!-- Tabbed area -->
