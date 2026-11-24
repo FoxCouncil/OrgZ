@@ -1,6 +1,12 @@
 # Changelog
 
-## v0.17.76 (Current)
+## v0.17.77 (Current)
+
+### Interface
+
+- Dialog buttons are one width
+
+## v0.17.76
 
 ### Interface
 

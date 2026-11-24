@@ -12,8 +12,8 @@
 		<TextBlock x:Name="PromptText" Text="Sync to:" />
 		<ListBox x:Name="DeviceList" MinHeight="70" DoubleTapped="DeviceList_DoubleTapped" />
 		<StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
-			<Button Content="Sync" Width="70" Click="OkButton_Click" IsDefault="True" />
-			<Button Content="Cancel" Width="70" Click="CancelButton_Click" IsCancel="True" />
+			<Button Content="Sync" Width="80" Click="OkButton_Click" IsDefault="True" />
+			<Button Content="Cancel" Width="80" Click="CancelButton_Click" IsCancel="True" />
 		</StackPanel>
 	</StackPanel>
 </Window>
