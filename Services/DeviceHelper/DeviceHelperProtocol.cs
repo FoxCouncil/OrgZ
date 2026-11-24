@@ -87,12 +87,4 @@ public static class DeviceHelperProtocol
             return default;   // a frame that isn't the JSON we expect is not a message either
         }
     }
-
-    /// <summary>Connects a client socket to the unix-domain endpoint (macOS/Linux).</summary>
-    public static Socket ConnectUnixSocket()
-    {
-        var socket = new Socket(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified);
-        socket.Connect(new UnixDomainSocketEndPoint(Endpoint));
-        return socket;
-    }
 }

@@ -167,14 +167,6 @@ public static class PodcastIndexClient
         }
     }
 
-    public static async Task<PodcastFeed?> GetPodcastByFeedIdAsync(long feedId, CancellationToken ct = default)
-    {
-        var url = $"{BaseUrl}/podcasts/byfeedid?id={feedId}";
-        var resp = await GetAsync<PodcastFeedsResponse>(url, ct);
-        // Note: byfeedid returns "feed" (singular) upstream; the proxy may wrap as feeds[0].
-        return resp?.Feeds?.FirstOrDefault();
-    }
-
     private static async Task<T?> GetAsync<T>(string url, CancellationToken ct) where T : class
     {
         try

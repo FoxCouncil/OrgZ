@@ -38,19 +38,6 @@ internal static class MediaRemoteProtobuf
         WriteVarint(output, value);
     }
 
-    public static void WriteBoolField(List<byte> output, int field, bool value)
-        => WriteVarintField(output, field, value ? 1UL : 0UL);
-
-    public static void WriteStringField(List<byte> output, int field, string? value)
-    {
-        if (value is null)
-        {
-            return;
-        }
-
-        WriteBytesField(output, field, Encoding.UTF8.GetBytes(value));
-    }
-
     public static void WriteBytesField(List<byte> output, int field, IReadOnlyCollection<byte> value)
     {
         WriteVarint(output, Tag(field, WireLengthDelimited));

@@ -861,14 +861,6 @@ public static class DeviceHelperInstaller
         return text is "active" or "activating" ? ServiceState.Running : ServiceState.Stopped;
     }
 
-    /// <summary>What the Services tab says, and which buttons that implies.</summary>
-    internal static string DescribeState(ServiceState state) => state switch
-    {
-        ServiceState.Running => "Installed and running",
-        ServiceState.Stopped => "Installed, stopped",
-        _ => "Not installed",
-    };
-
     private static async Task<(int ExitCode, string StdOut, string StdErr)> CaptureAsync(string fileName, string[] args)
     {
         var psi = new ProcessStartInfo { FileName = fileName, RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false, CreateNoWindow = true };

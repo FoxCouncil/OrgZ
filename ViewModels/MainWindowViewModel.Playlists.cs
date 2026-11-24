@@ -191,9 +191,6 @@ internal partial class MainWindowViewModel
         return Walk(PlaylistItems);
     }
 
-    internal IReadOnlyList<string> PlaylistFolderPaths() =>
-        FlattenedPlaylistItems().Where(i => i.IsPlaylistFolder).Select(i => i.FolderPath).ToList();
-
     private static List<string> SavedPlaylistFolders() =>
         Settings.Get<List<string>>(PlaylistFoldersKey, []) ?? [];
 
@@ -2237,12 +2234,6 @@ internal partial class MainWindowViewModel
         {
             _activeViewConfig = ListViewConfigs.Get(_activeViewConfig.Key);
         }
-    }
-
-    [RelayCommand]
-    internal void RemoveFromPlaylist()
-    {
-        RemoveTracksFromPlaylist(SelectedItem is { } selected ? [selected] : []);
     }
 
     /// <summary>Removes a whole selection from the active playlist with one rebuild + re-filter.</summary>

@@ -32,18 +32,6 @@ public static class MusicBrainzService
     }
 
     /// <summary>
-    /// Look up a CD by its MusicBrainz DiscID. Returns null on miss.
-    /// </summary>
-    public static async Task<DiscLookupResult?> LookupByDiscIdAsync(string discId)
-        => (await LookupReleasesByDiscIdAsync(discId)) is { Count: > 0 } all ? all[0] : null;
-
-    /// <summary>
-    /// Fuzzy lookup by TOC string when exact DiscID misses.
-    /// </summary>
-    public static async Task<DiscLookupResult?> LookupByTocAsync(string tocString)
-        => (await LookupReleasesByTocAsync(tocString)) is { Count: > 0 } all ? all[0] : null;
-
-    /// <summary>
     /// Every candidate release for a DiscID - the same album's pressings differ by
     /// year / country / track titles, and the caller can ask the user which one this
     /// physical disc actually is.
