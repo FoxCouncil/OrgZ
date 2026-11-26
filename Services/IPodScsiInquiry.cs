@@ -713,7 +713,9 @@ public static class IPodScsiInquiry
     /// Extracts an ASCII string from an ATA IDENTIFY response. ATA stores text fields
     /// as 16-bit words in big-endian-within-word order, so within each 2-byte pair the
     /// bytes are reversed relative to natural ASCII reading order. We swap every pair
-    /// before decoding. Length is always even. Trailing spaces are trimmed.
+    /// before decoding. Length is always even. Padding is trimmed: spaces by the ATA rules,
+    /// and the zero bytes of a device that has no such field (a flash iPod answers the whole
+    /// block with zeros, which read as text are not empty and not white space).
     /// </summary>
     private static string ExtractAtaString(byte[] identify, int offset, int length)
     {
@@ -728,7 +730,7 @@ public static class IPodScsiInquiry
             swapped[i] = identify[offset + i + 1];
             swapped[i + 1] = identify[offset + i];
         }
-        return Encoding.ASCII.GetString(swapped).Trim();
+        return Encoding.ASCII.GetString(swapped).Trim(' ', '\0');
     }
 
     /// <summary>
@@ -739,7 +741,7 @@ public static class IPodScsiInquiry
     ///   Firmware: bytes 46-53  (8 chars) → "AtaFirmwareRev"
     ///   Model:    bytes 54-93 (40 chars) → "AtaModelNumber"
     /// </summary>
-    private static Dictionary<string, string> ParseAtaIdentify(byte[] identify)
+    internal static Dictionary<string, string> ParseAtaIdentify(byte[] identify)
     {
         var fields = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
 
@@ -769,7 +771,7 @@ public static class IPodScsiInquiry
     /// of NUL bytes, then splits the rest line-by-line and extracts "key: value" pairs.
     /// The blob is the same format as the legacy plain-text SysInfo file.
     /// </summary>
-    private static (Dictionary<string, string> fields, string text) ParseAppleSysInfoBlob(byte[] blob)
+    internal static (Dictionary<string, string> fields, string text) ParseAppleSysInfoBlob(byte[] blob)
     {
         // Cut off at the first run of 4+ zero bytes (firmware trailer/padding)
         int end = blob.Length;
@@ -895,7 +897,7 @@ public static class IPodScsiInquiry
     /// and arrays are ignored since we only care about the scalar metadata fields
     /// (SerialNumber, FireWireGUID, BuildID, VisibleBuildID, FamilyID, VolumeFormat).
     /// </summary>
-    private static Dictionary<string, string>? ParsePlist(string xml)
+    internal static Dictionary<string, string>? ParsePlist(string xml)
     {
         try
         {

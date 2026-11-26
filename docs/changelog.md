@@ -1,6 +1,12 @@
 # Changelog
 
-## v0.17.86 (Current)
+## v0.17.87 (Current)
+
+### Devices
+
+- Fixed an iPod whose disk gives no identity reporting three blank drive details
+
+## v0.17.86
 
 ### Fixes
 
