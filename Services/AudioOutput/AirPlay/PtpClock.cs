@@ -26,10 +26,16 @@ internal sealed class PtpClock : IDisposable
     private static readonly ILogger _log = Logging.For("Ptp");
 
     /// <summary>PTP event port - Sync and everything timestamp-critical.</summary>
-    private const int EventPort = 319;
+    private const int StandardEventPort = 319;
 
     /// <summary>PTP general port - Announce, Follow-Up, Delay-Resp, Signaling.</summary>
-    private const int GeneralPort = 320;
+    private const int StandardGeneralPort = 320;
+
+    // The ports a peer listens on. They are the standard two for every real receiver; a test
+    // runs the clock and a stand-in receiver on one computer, where two programs cannot both
+    // have port 319, so there the two sides get ports of their own.
+    private readonly int _peerEventPort;
+    private readonly int _peerGeneralPort;
 
     // Message types (IEEE-1588 numbering, the subset AirPlay uses).
     private const byte MsgSync = 0x00;
@@ -121,7 +127,7 @@ internal sealed class PtpClock : IDisposable
 
                         case SocketError.AddressAlreadyInUse:
                         {
-                            _log.Information(ex, "another PTP stack owns ports {Event}/{General} - AirPlay sessions will use NTP timing", EventPort, GeneralPort);
+                            _log.Information(ex, "another PTP stack owns ports {Event}/{General} - AirPlay sessions will use NTP timing", StandardEventPort, StandardGeneralPort);
                         }
                         break;
 
@@ -143,20 +149,30 @@ internal sealed class PtpClock : IDisposable
         }
     }
 
+    // The clock identity has to be stable across sessions AND launches - a receiver
+    // re-syncing to "a different clock" every play is a re-anchor it never needed.
     private PtpClock()
+        : this(BinaryPrimitives.ReadUInt64BigEndian(Convert.FromHexString(DacpControlServer.Instance.DacpId)), new IPEndPoint(IPAddress.Any, StandardEventPort), new IPEndPoint(IPAddress.Any, StandardGeneralPort), StandardEventPort, StandardGeneralPort)
     {
-        // The clock identity has to be stable across sessions AND launches - a receiver
-        // re-syncing to "a different clock" every play is a re-anchor it never needed.
-        var dacp = Convert.FromHexString(DacpControlServer.Instance.DacpId);
-        ClockId = BinaryPrimitives.ReadUInt64BigEndian(dacp);
+    }
+
+    /// <summary>
+    /// A clock on the given two local endpoints, for peers that listen on the given two
+    /// ports. The app has one clock, on the standard ports (see <see cref="Instance"/>).
+    /// </summary>
+    internal PtpClock(ulong clockId, IPEndPoint localEvent, IPEndPoint localGeneral, int peerEventPort, int peerGeneralPort)
+    {
+        ClockId = clockId;
+        _peerEventPort = peerEventPort;
+        _peerGeneralPort = peerGeneralPort;
 
         // Both ports or neither: a half-built clock that kept 319 bound would hold the port
         // for the life of the process while Instance reports PTP unavailable, locking every
         // other PTP tool on the box out of it too.
         try
         {
-            _event = new UdpClient(new IPEndPoint(IPAddress.Any, EventPort));
-            _general = new UdpClient(new IPEndPoint(IPAddress.Any, GeneralPort));
+            _event = new UdpClient(localEvent);
+            _general = new UdpClient(localGeneral);
         }
         catch
         {
@@ -171,8 +187,14 @@ internal sealed class PtpClock : IDisposable
         _ = Task.Run(() => ReceiveLoopAsync(_general, isEventPort: false, token), token);
         _ = Task.Run(() => SendLoopAsync(token), token);
 
-        _log.Information("PTP grandmaster up: clock {ClockId:X16} on {Event}/{General}", ClockId, EventPort, GeneralPort);
+        _log.Information("PTP grandmaster up: clock {ClockId:X16} on {Event}/{General}", ClockId, LocalEventPort, LocalGeneralPort);
     }
+
+    /// <summary>The local port Sync leaves from and timing requests arrive at.</summary>
+    internal int LocalEventPort => ((IPEndPoint)_event.Client.LocalEndPoint!).Port;
+
+    /// <summary>The local port Announce, Follow-Up and the grants leave from.</summary>
+    internal int LocalGeneralPort => ((IPEndPoint)_general.Client.LocalEndPoint!).Port;
 
     /// <summary>
     /// Registers a receiver's timing address (from its SETUP response) as a unicast peer.
@@ -199,7 +221,7 @@ internal sealed class PtpClock : IDisposable
             // Announce immediately so the peer sees a master at once. No signalling here -
             // signalling is only ever a GRANT, and we have nothing to grant until the peer
             // sends its request.
-            SendToPeers(BuildAnnounce(), GeneralPort, _general);
+            SendToPeers(BuildAnnounce(), _peerGeneralPort, _general);
         }
         catch (Exception ex)
         {
@@ -282,7 +304,7 @@ internal sealed class PtpClock : IDisposable
                 if (now - lastAnnounce >= AnnounceInterval)
                 {
                     lastAnnounce = now;
-                    SendToPeers(BuildAnnounce(), GeneralPort, _general);
+                    SendToPeers(BuildAnnounce(), _peerGeneralPort, _general);
                 }
 
                 if (now - lastSignaling >= SignalingInterval)
@@ -302,7 +324,7 @@ internal sealed class PtpClock : IDisposable
                         var grant = BuildGrant(portId);
                         try
                         {
-                            _general.Send(grant, grant.Length, new IPEndPoint(address, GeneralPort));
+                            _general.Send(grant, grant.Length, new IPEndPoint(address, _peerGeneralPort));
                         }
                         catch (SocketException ex)
                         {
@@ -316,8 +338,8 @@ internal sealed class PtpClock : IDisposable
                 // two-step PTP - the timestamp doesn't have to be known while the first
                 // packet is being built.
                 var sync = BuildSync(out var syncSeq);
-                SendToPeers(sync, EventPort, _event);
-                SendToPeers(BuildFollowUp(syncSeq, NowNanoseconds()), GeneralPort, _general);
+                SendToPeers(sync, _peerEventPort, _event);
+                SendToPeers(BuildFollowUp(syncSeq, NowNanoseconds()), _peerGeneralPort, _general);
 
                 await Task.Delay(SyncInterval, ct);
             }
@@ -429,6 +451,20 @@ internal sealed class PtpClock : IDisposable
 
         var type = (byte)(data[0] & 0x0F);
 
+        // Only a peer that a session registered is heard at all. A timing request is answered
+        // with a packet (two, for a peer-delay request) to the source address of the request,
+        // and nothing has verified that address: a clock that answers every sender is a
+        // reflector that any host on the network can aim at another. The same holds for the
+        // first-contact notes below, which would grow by one entry and one log line for each
+        // made-up source address. A receiver sends from the address its session gave us.
+        lock (_peersGate)
+        {
+            if (!_peerBases.Any(p => p.Address.Equals(from.Address)))
+            {
+                return;
+            }
+        }
+
         // First contact per peer AND type at INF: an Announce says the receiver talks to
         // us; a Delay-Req says it accepted our mastership and is measuring - those are
         // different milestones and the log has to distinguish them.
@@ -466,17 +502,17 @@ internal sealed class PtpClock : IDisposable
                 System.Threading.Interlocked.Increment(ref _delayReqCount);
                 var response = BuildDelayResp(data);
                 DumpOnce(response);
-                _general.Send(response, response.Length, new IPEndPoint(from.Address, GeneralPort));
+                _general.Send(response, response.Length, new IPEndPoint(from.Address, _peerGeneralPort));
             }
             break;
 
             case MsgPdelayReq:
             {
                 var resp = BuildPdelayResp(data, NowNanoseconds());
-                _event.Send(resp, resp.Length, new IPEndPoint(from.Address, EventPort));
+                _event.Send(resp, resp.Length, new IPEndPoint(from.Address, _peerEventPort));
 
                 var followUp = BuildPdelayRespFollowUp(data, NowNanoseconds());
-                _general.Send(followUp, followUp.Length, new IPEndPoint(from.Address, GeneralPort));
+                _general.Send(followUp, followUp.Length, new IPEndPoint(from.Address, _peerGeneralPort));
             }
             break;
 
@@ -517,7 +553,7 @@ internal sealed class PtpClock : IDisposable
 
                 var grant = BuildGrant(portId);
                 DumpOnce(grant);
-                _general.Send(grant, grant.Length, new IPEndPoint(from.Address, GeneralPort));
+                _general.Send(grant, grant.Length, new IPEndPoint(from.Address, _peerGeneralPort));
                 lock (_heardFrom)
                 {
                     if (_heardFrom.Add((from.Address, 0xEE)))

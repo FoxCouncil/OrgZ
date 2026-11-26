@@ -1,6 +1,12 @@
 # Changelog
 
-## v0.17.87 (Current)
+## v0.17.88 (Current)
+
+### AirPlay
+
+- The timing clock answers only the speakers OrgZ is playing to
+
+## v0.17.87
 
 ### Devices
 
