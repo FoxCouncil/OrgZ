@@ -22,7 +22,12 @@ namespace OrgZ.Services;
 /// </summary>
 public static class SingleInstanceGuard
 {
-    private const string SingletonBusName = "com.foxcouncil.orgz.Singleton";
+    /// <summary>
+    /// What the guard's names begin with. One OrgZ per user session claims this scope; a test
+    /// claims a scope of its own, so it neither meets nor signals an OrgZ that is running.
+    /// </summary>
+    private const string DefaultScope = "com.foxcouncil.orgz";
+
     private const string MprisBusName = "org.mpris.MediaPlayer2.orgz";
     private const string MprisPath = "/org/mpris/MediaPlayer2";
     private const string MprisRootInterface = "org.mpris.MediaPlayer2";
@@ -32,11 +37,14 @@ public static class SingleInstanceGuard
     private const string DBusInterface = "org.freedesktop.DBus";
     private const string StatusNotifierWatcherBusName = "org.kde.StatusNotifierWatcher";
 
+    private static string SingletonBusName(string scope) => scope + ".Singleton";
+
     // Local\, not Global\: the guard is per-session, so a second Windows user still gets
     // their own OrgZ (they have their own settings.json and library.db), and creating the
     // objects needs no privilege.
-    private const string WindowsMutexName = @"Local\com.foxcouncil.orgz.Singleton";
-    private const string WindowsRestoreEventName = @"Local\com.foxcouncil.orgz.Restore";
+    private static string WindowsMutexName(string scope) => $@"Local\{scope}.Singleton";
+
+    private static string WindowsRestoreEventName(string scope) => $@"Local\{scope}.Restore";
 
     private static readonly ILogger _log = Logging.For("SingleInstance");
     private static readonly object _connectionLock = new();
@@ -63,11 +71,17 @@ public static class SingleInstanceGuard
     /// bus, mutex creation refused) also returns <c>true</c> so the app still launches -
     /// you just lose the guarantee.
     /// </summary>
-    public static bool TryAcquirePrimary()
+    public static bool TryAcquirePrimary() => TryAcquirePrimary(DefaultScope, busAddress: null);
+
+    /// <summary>
+    /// The same, for names that begin with <paramref name="scope"/> and, on Linux, on the bus
+    /// at <paramref name="busAddress"/> (null: the session bus).
+    /// </summary>
+    internal static bool TryAcquirePrimary(string scope, string? busAddress)
     {
         if (OperatingSystem.IsWindows())
         {
-            return TryAcquirePrimaryWindows();
+            return TryAcquirePrimaryWindows(scope);
         }
 
         if (!OperatingSystem.IsLinux())
@@ -77,7 +91,7 @@ public static class SingleInstanceGuard
 
         try
         {
-            return TryAcquirePrimaryLinuxAsync().GetAwaiter().GetResult();
+            return TryAcquirePrimaryLinuxAsync(scope, busAddress).GetAwaiter().GetResult();
         }
         catch (Exception ex)
         {
@@ -95,26 +109,26 @@ public static class SingleInstanceGuard
     /// gesture and it used to start a second copy.
     /// </summary>
     [SupportedOSPlatform("windows")]
-    private static bool TryAcquirePrimaryWindows()
+    private static bool TryAcquirePrimaryWindows(string scope)
     {
         try
         {
             // initiallyOwned: false - the kernel object lives as long as any handle is open, so
             // ownership buys nothing here and would tie the release to this exact thread.
-            var mutex = new Mutex(initiallyOwned: false, WindowsMutexName, out var createdNew);
+            var mutex = new Mutex(initiallyOwned: false, WindowsMutexName(scope), out var createdNew);
 
             if (!createdNew)
             {
                 mutex.Dispose();
-                _log.Information("Another OrgZ already holds {Mutex} — asking it to come forward and exiting", WindowsMutexName);
-                SignalWindowsRestore();
+                _log.Information("Another OrgZ already holds {Mutex} — asking it to come forward and exiting", WindowsMutexName(scope));
+                SignalWindowsRestore(scope);
                 return false;
             }
 
             _windowsSingleton = mutex;
-            _windowsRestoreEvent = new EventWaitHandle(initialState: false, EventResetMode.AutoReset, WindowsRestoreEventName);
+            _windowsRestoreEvent = new EventWaitHandle(initialState: false, EventResetMode.AutoReset, WindowsRestoreEventName(scope));
             StartWindowsRestoreListener(_windowsRestoreEvent);
-            _log.Information("Windows singleton claimed: {Mutex}", WindowsMutexName);
+            _log.Information("Windows singleton claimed: {Mutex}", WindowsMutexName(scope));
             return true;
         }
         catch (Exception ex)
@@ -126,11 +140,11 @@ public static class SingleInstanceGuard
 
     /// <summary>Rings the primary instance's doorbell. Silent when nobody is listening.</summary>
     [SupportedOSPlatform("windows")]
-    private static void SignalWindowsRestore()
+    private static void SignalWindowsRestore(string scope)
     {
         try
         {
-            if (EventWaitHandle.TryOpenExisting(WindowsRestoreEventName, out var doorbell))
+            if (EventWaitHandle.TryOpenExisting(WindowsRestoreEventName(scope), out var doorbell))
             {
                 using (doorbell)
                 {
@@ -255,14 +269,14 @@ public static class SingleInstanceGuard
         return writer.CreateMessage();
     }
 
-    private static async Task<bool> TryAcquirePrimaryLinuxAsync()
+    private static async Task<bool> TryAcquirePrimaryLinuxAsync(string scope, string? busAddress)
     {
-        var conn = new Connection(new ClientConnectionOptions(Address.Session!));
+        var conn = new Connection(new ClientConnectionOptions(busAddress ?? Address.Session!));
         await conn.ConnectAsync();
 
         // TryRequestNameAsync returns Task<bool>: true if we became the primary owner,
         // false otherwise (name already held, in queue, etc).
-        var becamePrimary = await conn.TryRequestNameAsync(SingletonBusName, RequestNameOptions.None);
+        var becamePrimary = await conn.TryRequestNameAsync(SingletonBusName(scope), RequestNameOptions.None);
 
         if (becamePrimary)
         {
@@ -270,7 +284,7 @@ public static class SingleInstanceGuard
             {
                 _connection = conn;
             }
-            _log.Information("Singleton bus name claimed: {BusName}", SingletonBusName);
+            _log.Information("Singleton bus name claimed: {BusName}", SingletonBusName(scope));
             return true;
         }
 

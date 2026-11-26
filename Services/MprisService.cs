@@ -30,8 +30,19 @@ public sealed class MprisService : INowPlayingIntegration
 
     private static readonly ILogger _log = Logging.For<MprisService>();
 
+    private readonly string? _busAddress;
     private Connection? _connection;
     private bool _initialized;
+
+    public MprisService()
+    {
+    }
+
+    /// <summary>For a bus that is not the session bus: a test runs one of its own.</summary>
+    internal MprisService(string busAddress)
+    {
+        _busAddress = busAddress;
+    }
 
     // Exposed state - read/written from the UI thread, read by the D-Bus handler on
     // whatever thread Tmds.DBus dispatches from. Lock for publication only; the fields
@@ -69,7 +80,7 @@ public sealed class MprisService : INowPlayingIntegration
 
         try
         {
-            _connection = new Connection(new ClientConnectionOptions(Address.Session!));
+            _connection = new Connection(new ClientConnectionOptions(_busAddress ?? Address.Session!));
             await _connection.ConnectAsync();
 
             _connection.AddMethodHandler(new MprisHandler(this));
