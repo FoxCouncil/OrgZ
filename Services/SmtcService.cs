@@ -697,7 +697,8 @@ internal sealed class SmtcService : IDisposable
         }
     }
 
-    private void OnButtonPressed(SmtcButton button)
+    /// <summary>What a press of a media key asks for. Windows calls this through the handler that Initialize registers.</summary>
+    internal void OnButtonPressed(SmtcButton button)
     {
         switch (button)
         {

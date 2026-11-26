@@ -11,6 +11,14 @@
 		     task op or a Where-before-Single can't creep back in and ride green. -->
 		<AnalysisLevel>latest</AnalysisLevel>
 		<WarningsAsErrors>$(WarningsAsErrors);xUnit1031;xUnit2029;xUnit2031</WarningsAsErrors>
+		<!-- A test that stands in for Windows calls OrgZ's COM objects through their function tables. -->
+		<AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+	</PropertyGroup>
+
+	<!-- Some parts of OrgZ exist only in its Windows build (the media-keys service). The
+	     tests of those parts are compiled only where the parts are: same rule as OrgZ.csproj. -->
+	<PropertyGroup Condition="$([MSBuild]::IsOSPlatform('Windows'))">
+		<DefineConstants>$(DefineConstants);WINDOWS</DefineConstants>
 	</PropertyGroup>
 
 	<ItemGroup>
