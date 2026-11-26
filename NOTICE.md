@@ -45,6 +45,20 @@ end user. The exact vendored versions and their SHA-256 hashes are pinned in
   libdvdread / libdvdnav / libdvdcss), and the Linux bundle takes only
   `vlc-plugin-base`, which carries none of them.
 
+### libICE, libSM, libbsd, libmd - MIT (X11) and BSD-style licences
+- Upstream: <https://gitlab.freedesktop.org/xorg/lib/libice>,
+  <https://gitlab.freedesktop.org/xorg/lib/libsm>, <https://libbsd.freedesktop.org/>,
+  <https://www.hadrons.org/software/libmd/>
+- Bundled in: **Linux** only, in `x11/` inside the AppImage, staged from Debian
+  bookworm's `libice6` 1.0.10-1, `libsm6` 1.2.3-1, `libbsd0` 0.11.7-2 and `libmd0`
+  1.0.4-2 by `scripts/fetch-x11-session-linux.sh` (source
+  <https://deb.debian.org/debian/pool/main/>).
+- License text: each library has Debian's statement of its copyright and licence
+  next to it (`x11/<library>.copyright`).
+- Use: the X11 layer of the UI framework loads libICE and libSM when the app
+  starts. OrgZ loads the copies in the package only on a system that has none
+  of its own; a system's own libraries are used where they are present.
+
 ### ffmpeg - LGPL-2.1-or-later
 - Upstream: <https://ffmpeg.org/>
 - Source: <https://ffmpeg.org/download.html>; the prebuilt LGPL binaries come

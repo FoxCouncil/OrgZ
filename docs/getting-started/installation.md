@@ -71,8 +71,10 @@ the [Download](../download.md) page and follow the tab below.
 
     OrgZ is distributed as a single self-contained `OrgZ.AppImage`. `libvlc` for
     playback and static `ffmpeg`, `flac`, and `lame` binaries for ripping and
-    transcoding all travel inside it, so there is nothing to install first. Audio
-    plays through PulseAudio / PipeWire.
+    transcoding all travel inside it, so there is nothing to install first. It also
+    carries the two X11 session libraries (`libICE`, `libSM`) for a system that has
+    none; where the system has its own, those are used. Audio plays through
+    PulseAudio / PipeWire.
 
     1. Download `OrgZ.AppImage`, make it executable, and run it:
 

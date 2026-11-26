@@ -1,6 +1,12 @@
 # Changelog
 
-## v0.17.89 (Current)
+## v0.17.90 (Current)
+
+### Fixes
+
+- Linux: fixed OrgZ ending at start with no window on a system without the X11 libraries libICE and libSM. The AppImage carries them now
+
+## v0.17.89
 
 ### Discs
 

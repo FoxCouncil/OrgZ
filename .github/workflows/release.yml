@@ -118,6 +118,12 @@ jobs:
         if: matrix.rid == 'linux-x64'
         run: bash scripts/fetch-vlc-linux.sh publish
 
+      # Avalonia's X11 layer loads libICE at start and cannot be told not to. The app uses the
+      # system's copy where there is one and this one where there is none.
+      - name: Bundle the X session libraries (Linux)
+        if: matrix.rid == 'linux-x64'
+        run: bash scripts/fetch-x11-session-linux.sh publish
+
       # vpk builds the AppImage by shelling out to mksquashfs, which the GitHub-hosted
       # Ubuntu image does NOT carry - its own error message is literally "sudo apt install
       # squashfs-tools". Without this the Linux leg fails at pack time, and because the

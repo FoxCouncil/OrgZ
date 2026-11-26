@@ -191,6 +191,18 @@ internal class Program
                 Console.Error.WriteLine(message);
                 Environment.Exit(1);
             }
+
+            // Avalonia's X11 layer loads libICE when it starts and has no option that stops it.
+            // Without the library the app ended with an unhandled DllNotFoundException and no
+            // window; here it is loaded from the system or from the package, or the user is told.
+            if (OperatingSystem.IsLinux() && LoadLinuxSessionLibraries(AppContext.BaseDirectory) is { } missing)
+            {
+                var message = $"OrgZ needs the X11 library {missing}, and this system does not have it. Debian/Ubuntu: sudo apt install libice6 libsm6 | Fedora: sudo dnf install libICE libSM | Arch: sudo pacman -S libice libsm";
+                Log.Fatal(message);
+                Console.Error.WriteLine(message);
+                ShowLinuxFatalDialog(message);
+                Environment.Exit(1);
+            }
 #endif
 
             // App-data stores must exist before the UI constructs - the MainWindow
@@ -518,6 +530,52 @@ internal class Program
         }
 
         return builder;
+    }
+
+    /// <summary>
+    /// Loads the X session-management libraries that Avalonia's X11 layer asks for by name,
+    /// before Avalonia starts: each one from the system where the system has it, else from the
+    /// <c>x11</c> folder the Linux package carries (scripts/fetch-x11-session-linux.sh). A
+    /// library that is loaded stays loaded, so Avalonia's own request for <c>libICE.so.6</c>
+    /// then finds it whichever place it came from.
+    ///
+    /// The system's copy is first on purpose: it belongs to that system's X setup. libmd and
+    /// libbsd are only what the packaged libICE itself needs; a system that has its own libICE
+    /// does not need them from here.
+    /// </summary>
+    /// <returns>Null when libICE and libSM are loaded; else the file name of the one that is missing.</returns>
+    internal static string? LoadLinuxSessionLibraries(string baseDirectory)
+        // In dependency order: a library is loaded after the ones it needs.
+        => LoadFromSystemOrPackage(Path.Combine(baseDirectory, "x11"), [("libmd.so.0", false), ("libbsd.so.0", false), ("libICE.so.6", true), ("libSM.so.6", true)]);
+
+    /// <summary>
+    /// Loads each library by its name from the system, or failing that from a file of that
+    /// name in <paramref name="packageFolder"/>. Returns the first required one that neither
+    /// place gives, or null.
+    /// </summary>
+    internal static string? LoadFromSystemOrPackage(string packageFolder, IReadOnlyList<(string Library, bool Required)> libraries)
+    {
+        foreach (var (library, required) in libraries)
+        {
+            if (System.Runtime.InteropServices.NativeLibrary.TryLoad(library, out _))
+            {
+                continue;
+            }
+
+            var bundled = Path.Combine(packageFolder, library);
+            if (File.Exists(bundled) && System.Runtime.InteropServices.NativeLibrary.TryLoad(bundled, out _))
+            {
+                Log.Information("{Library} is not on this system - using the copy in the package", library);
+                continue;
+            }
+
+            if (required)
+            {
+                return library;
+            }
+        }
+
+        return null;
     }
 }
 
