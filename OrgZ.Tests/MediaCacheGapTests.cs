@@ -24,7 +24,7 @@ public class MediaCacheGapTests : IDisposable
     public void Dispose()
     {
         MediaCache.OverrideCachePath(null);
-        try { if (File.Exists(_tempDbPath)) File.Delete(_tempDbPath); } catch { }
+        TestTemp.Delete(_tempDbPath);
     }
 
     // ===== SetFavorite =====

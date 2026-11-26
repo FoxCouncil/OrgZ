@@ -18,7 +18,7 @@ public class DeviceLibraryCacheTests : IDisposable
 
     public void Dispose()
     {
-        try { if (Directory.Exists(_mountPath)) Directory.Delete(_mountPath, recursive: true); } catch { }
+        TestTemp.Delete(_mountPath);
     }
 
     private static MediaItem MakeItem(string id, string filePath, string? title = null, string? artist = null, long? size = null, DateTime? lastModified = null)

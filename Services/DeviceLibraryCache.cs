@@ -284,41 +284,51 @@ public static class DeviceLibraryCache
         Directory.CreateDirectory(Path.Combine(mountPath, Subfolder));
 
         var connection = new SqliteConnection(ConnectionString(mountPath));
-        connection.Open();
-
-        // WAL gives us concurrent reader + writer on the same DB. For a library of a
-        // few thousand tracks the overhead is negligible but the unblocked playback
-        // path is worth it - otherwise a track playing from the iPod could stall
-        // mid-play while a bg rescan is upserting.
-        using (var pragma = connection.CreateCommand())
+        try
         {
-            pragma.CommandText = "PRAGMA journal_mode = WAL";
-            pragma.ExecuteNonQuery();
-        }
+            connection.Open();
 
-        // Read the current schema version. 0 = brand new DB; bump past 0 as we create
-        // tables so the next open sees the right version.
-        int currentVersion;
-        using (var vcmd = connection.CreateCommand())
-        {
-            vcmd.CommandText = "PRAGMA user_version";
-            currentVersion = Convert.ToInt32(vcmd.ExecuteScalar() ?? 0);
-        }
+            // WAL gives us concurrent reader + writer on the same DB. For a library of a
+            // few thousand tracks the overhead is negligible but the unblocked playback
+            // path is worth it - otherwise a track playing from the iPod could stall
+            // mid-play while a bg rescan is upserting.
+            using (var pragma = connection.CreateCommand())
+            {
+                pragma.CommandText = "PRAGMA journal_mode = WAL";
+                pragma.ExecuteNonQuery();
+            }
 
-        if (currentVersion < CurrentSchemaVersion)
-        {
-            ApplyMigrations(connection, currentVersion);
-        }
-        else if (currentVersion > CurrentSchemaVersion)
-        {
-            // DB was written by a newer OrgZ. Reads may still work if new columns are
-            // only additive, but we log a warning so the user knows why something might
-            // be missing after a downgrade.
-            _log.Warning("Device library cache schema version {Current} is newer than supported {Supported} at {Path}",
-                currentVersion, CurrentSchemaVersion, GetDbPath(mountPath));
-        }
+            // Read the current schema version. 0 = brand new DB; bump past 0 as we create
+            // tables so the next open sees the right version.
+            int currentVersion;
+            using (var vcmd = connection.CreateCommand())
+            {
+                vcmd.CommandText = "PRAGMA user_version";
+                currentVersion = Convert.ToInt32(vcmd.ExecuteScalar() ?? 0);
+            }
 
-        return connection;
+            if (currentVersion < CurrentSchemaVersion)
+            {
+                ApplyMigrations(connection, currentVersion);
+            }
+            else if (currentVersion > CurrentSchemaVersion)
+            {
+                // DB was written by a newer OrgZ. Reads may still work if new columns are
+                // only additive, but we log a warning so the user knows why something might
+                // be missing after a downgrade.
+                _log.Warning("Device library cache schema version {Current} is newer than supported {Supported} at {Path}",
+                    currentVersion, CurrentSchemaVersion, GetDbPath(mountPath));
+            }
+
+            return connection;
+        }
+        catch
+        {
+            // A database that will not open or read (a damaged file) must not stay open: the
+            // file is on the device, and an open file there blocks Eject.
+            connection.Dispose();
+            throw;
+        }
     }
 
     /// <summary>

@@ -1,6 +1,12 @@
 # Changelog
 
-## v0.17.83 (Current)
+## v0.17.84 (Current)
+
+### Devices
+
+- Fixed a damaged cache file on a device staying open, which could block Eject
+
+## v0.17.83
 
 ### Devices
 

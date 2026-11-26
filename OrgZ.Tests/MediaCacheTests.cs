@@ -25,17 +25,7 @@ public class MediaCacheTests : IDisposable
         // Restore default before deleting so subsequent tests don't accidentally hit a missing path
         MediaCache.OverrideCachePath(null);
 
-        try
-        {
-            if (File.Exists(_tempDbPath))
-            {
-                File.Delete(_tempDbPath);
-            }
-        }
-        catch
-        {
-            // best effort - Windows may still hold a handle for a moment
-        }
+        TestTemp.Delete(_tempDbPath);
     }
 
     /// <summary>

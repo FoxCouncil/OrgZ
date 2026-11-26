@@ -76,13 +76,7 @@ internal sealed class UxSession : IDisposable
         Settings.OverrideSettingsDirectory(null);
         WindowSizeTracker.ReloadForTesting();
 
-        try
-        {
-            Directory.Delete(Root, recursive: true);
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-        }
+        TestTemp.Delete(Root);
     }
 
     /// <summary>

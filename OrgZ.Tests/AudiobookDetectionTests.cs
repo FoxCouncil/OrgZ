@@ -259,7 +259,7 @@ public class AudiobookDetectionTests
 
     private static void TryDelete(string dir)
     {
-        try { if (Directory.Exists(dir)) { Directory.Delete(dir, recursive: true); } } catch { /* temp cleanup */ }
+        TestTemp.Delete(dir);
     }
 }
 
@@ -282,7 +282,7 @@ public class AudiobookMediaCacheTests : IDisposable
     public void Dispose()
     {
         MediaCache.OverrideCachePath(null);
-        try { if (File.Exists(_tempDbPath)) File.Delete(_tempDbPath); } catch { }
+        TestTemp.Delete(_tempDbPath);
     }
 
     private static MediaItem Audiobook(string id) => new()

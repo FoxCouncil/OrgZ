@@ -31,8 +31,8 @@ public class AudiobookLibraryTests : IDisposable
     public void Dispose()
     {
         AcquisitionStore.OverrideCacheDirectory(null);
-        try { Directory.Delete(_dbDir, recursive: true); } catch { }
-        try { Directory.Delete(_root, recursive: true); } catch { }
+        TestTemp.Delete(_dbDir);
+        TestTemp.Delete(_root);
     }
 
     private static AudiobookListing Archive(string id = "mobydick_librivox", string title = "Moby Dick", string author = "Herman Melville")

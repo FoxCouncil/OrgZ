@@ -241,7 +241,7 @@ public class LocalToolSmokeTests
 
     private static void TryDelete(string dir)
     {
-        try { if (Directory.Exists(dir)) { Directory.Delete(dir, recursive: true); } } catch { /* temp cleanup */ }
+        TestTemp.Delete(dir);
     }
 
     private static void TryDeleteFile(string path)

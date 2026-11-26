@@ -26,7 +26,7 @@ public class PodcastCacheTests : IDisposable
     public void Dispose()
     {
         PodcastCache.OverrideCacheDirectory(null);
-        try { if (Directory.Exists(_tempDir)) { Directory.Delete(_tempDir, recursive: true); } } catch { }
+        TestTemp.Delete(_tempDir);
     }
 
     private static PodcastFeed Feed(long id, string? title = null) => new()

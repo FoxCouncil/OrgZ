@@ -27,7 +27,7 @@ public class AcquisitionStoreTests : IDisposable
     public void Dispose()
     {
         AcquisitionStore.OverrideCacheDirectory(null);
-        try { if (Directory.Exists(_tempDir)) { Directory.Delete(_tempDir, recursive: true); } } catch { }
+        TestTemp.Delete(_tempDir);
     }
 
     private static AcquiredMedia Book(string key, string? title = null, bool userProvided = false, DateTime acquiredAt = default) => new()

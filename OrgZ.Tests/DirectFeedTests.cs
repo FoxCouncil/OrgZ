@@ -30,7 +30,7 @@ public class DirectFeedTests : IDisposable
     {
         PodcastIndexClient.CacheDir = _previousCacheDir;
         PodcastCache.OverrideCacheDirectory(null);
-        try { Directory.Delete(_tempDir, recursive: true); } catch { }
+        TestTemp.Delete(_tempDir);
     }
 
     private const string FeedUrl = "https://private.example/feed?token=s3cret";
