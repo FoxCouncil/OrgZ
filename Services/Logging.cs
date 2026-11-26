@@ -58,21 +58,13 @@ public static class Logging
             // and Console sinks still work.
         }
 
-        var logFile = Path.Combine(LogDirectory, "orgz-.log");
-
         var config = new LoggerConfiguration()
             .MinimumLevel.ControlledBy(LevelSwitch)
             .Enrich.WithProperty("App", "OrgZ")
             .Enrich.WithProperty("Version", typeof(Logging).Assembly.GetName().Version?.ToString(3) ?? "0.0.0")
-            .Enrich.FromLogContext()
-            .WriteTo.File(
-                path: logFile,
-                rollingInterval: RollingInterval.Day,
-                retainedFileCountLimit: 7,
-                fileSizeLimitBytes: 10 * 1024 * 1024,
-                rollOnFileSizeLimit: true,
-                shared: false,
-                outputTemplate: "{Timestamp:yyyy-MM-dd HH:mm:ss.fff zzz} [{Level:u3}] {SourceContext}: {Message:lj}{NewLine}{Exception}")
+            .Enrich.FromLogContext();
+
+        config = AddFileLog(config, LogDirectory)
             .WriteTo.Debug(
                 outputTemplate: "[{Level:u3}] {SourceContext}: {Message:lj}{NewLine}{Exception}");
 
@@ -103,6 +95,24 @@ public static class Logging
 
         Log.Information("OrgZ logging initialized. Level={Level} Dir={Dir}", LevelSwitch.MinimumLevel, LogDirectory);
     }
+
+    /// <summary>How large one log file gets before the next one of the same day is started.</summary>
+    internal const long LogFileSizeLimit = 10 * 1024 * 1024;
+
+    /// <summary>
+    /// The log files: one per day in <paramref name="directory"/>, named <c>orgz-YYYYMMDD.log</c>,
+    /// a further file of the same day when one reaches <paramref name="sizeLimit"/>, the newest
+    /// seven kept.
+    /// </summary>
+    internal static LoggerConfiguration AddFileLog(LoggerConfiguration config, string directory, long sizeLimit = LogFileSizeLimit)
+        => config.WriteTo.File(
+            path: Path.Combine(directory, "orgz-.log"),
+            rollingInterval: RollingInterval.Day,
+            retainedFileCountLimit: 7,
+            fileSizeLimitBytes: sizeLimit,
+            rollOnFileSizeLimit: true,
+            shared: false,
+            outputTemplate: "{Timestamp:yyyy-MM-dd HH:mm:ss.fff zzz} [{Level:u3}] {SourceContext}: {Message:lj}{NewLine}{Exception}");
 
     /// <summary>
     /// Sends each event of Warning or higher to the message log window (<see cref="MessageLogSink"/>),
