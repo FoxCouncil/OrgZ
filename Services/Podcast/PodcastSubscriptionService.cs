@@ -40,7 +40,10 @@ public sealed class PodcastSubscriptionService
     {
         if (string.IsNullOrWhiteSpace(libraryRoot))
         {
-            _log.Warning("Refresh skipped: library root unset");
+            // A state, not a fault: a new install has no music folder until the user picks one,
+            // and the timer asks again every five minutes. As a warning this line was counted
+            // in the status bar's message count, once per ask.
+            _log.Information("Refresh skipped: no music folder is set");
             return;
         }
         if (Interlocked.Exchange(ref _running, 1) != 0)

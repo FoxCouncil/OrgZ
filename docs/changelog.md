@@ -1,6 +1,12 @@
 # Changelog
 
-## v0.17.90 (Current)
+## v0.17.91 (Current)
+
+### Podcasts
+
+- Fixed a warning being counted in the status bar every five minutes while no music folder is set
+
+## v0.17.90
 
 ### Fixes
 
