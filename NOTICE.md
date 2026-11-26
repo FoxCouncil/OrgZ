@@ -28,7 +28,7 @@ end user. The exact vendored versions and their SHA-256 hashes are pinned in
   <https://get.videolan.org/vlc/3.0.21/>)
 - License text: `licenses/LGPL-2.1.txt`, <https://www.gnu.org/licenses/lgpl-2.1.html>
 - Bundled in: **Windows** (via the `VideoLAN.LibVLC.Windows` NuGet, version
-  3.0.21), **macOS** (staged from the official VLC.app by
+  3.0.24, source <https://get.videolan.org/vlc/3.0.24/>), **macOS** (staged from the official VLC.app by
   `scripts/fetch-vlc-mac.sh`, version 3.0.21), and **Linux** (staged from
   Debian bookworm's `libvlc5` / `libvlccore9` / `vlc-plugin-base` packages by
   `scripts/fetch-vlc-linux.sh`, version 3.0.23-0+deb12u1, source
@@ -115,9 +115,9 @@ Restored at build time, redistributed inside the OrgZ binary or alongside it.
 
 | Package | Version | License | Source |
 |---|---|---|---|
-| LibVLCSharp | 3.9.4 | LGPL-2.1-or-later | <https://code.videolan.org/videolan/LibVLCSharp> |
+| LibVLCSharp | 3.10.2 | LGPL-2.1-or-later | <https://code.videolan.org/videolan/LibVLCSharp> |
 | TagLibSharp | 2.3.0 | LGPL-2.1-only | <https://github.com/mono/taglib-sharp> |
-| VideoLAN.LibVLC.Windows | 3.0.21 | LGPL-2.1-or-later | <https://code.videolan.org/videolan/vlc> |
+| VideoLAN.LibVLC.Windows | 3.0.24 | LGPL-2.1-or-later | <https://code.videolan.org/videolan/vlc> |
 
 OrgZ uses these libraries dynamically (managed reference / native DLL load).
 Users can substitute compatible replacements at runtime by replacing the
@@ -127,31 +127,31 @@ shipped assemblies.
 
 | Package | Version | License |
 |---|---|---|
-| Avalonia | 12.0.3 | MIT |
-| Avalonia.Controls.DataGrid | 12.0.0 | MIT |
-| Avalonia.Desktop | 12.0.3 | MIT |
-| Avalonia.Themes.Fluent | 12.0.3 | MIT |
-| Avalonia.Fonts.Inter | 12.0.3 | MIT (package); embedded font under SIL OFL 1.1 |
-| CommunityToolkit.Mvvm | 8.4.0 | MIT |
-| Microsoft.Data.Sqlite | 9.0.7 | MIT (bundles SQLite, public domain) |
-| Optris.Icons.Avalonia | 12.0.4 | MIT |
-| Optris.Icons.Avalonia.FontAwesome | 12.0.4 | MIT (icon glyphs under CC BY 4.0, see Assets section) |
-| Serilog | 4.2.0 | Apache-2.0 |
-| Serilog.Sinks.Console | 6.0.0 | Apache-2.0 |
+| Avalonia | 12.2.0 | MIT |
+| Avalonia.Controls.DataGrid | 12.1.2 | MIT |
+| Avalonia.Desktop | 12.2.0 | MIT |
+| Avalonia.Themes.Fluent | 12.2.0 | MIT |
+| Avalonia.Fonts.Inter | 12.2.0 | MIT (package); embedded font under SIL OFL 1.1 |
+| CommunityToolkit.Mvvm | 8.4.2 | MIT |
+| Microsoft.Data.Sqlite | 10.0.15 | MIT (bundles SQLite, public domain) |
+| Optris.Icons.Avalonia | 12.2.1 | MIT |
+| Optris.Icons.Avalonia.FontAwesome | 12.2.1 | MIT (icon glyphs under CC BY 4.0, see Assets section) |
+| Serilog | 4.4.0 | Apache-2.0 |
+| Serilog.Sinks.Console | 6.1.1 | Apache-2.0 |
 | Serilog.Sinks.Debug | 3.0.0 | Apache-2.0 |
-| Serilog.Sinks.File | 6.0.0 | Apache-2.0 |
-| SQLitePCLRaw.lib.e_sqlite3 | 3.50.3 | Apache-2.0 (native SQLite build; SQLite itself is public domain) |
-| Svg.Skia | 3.2.1 | MIT (pulls SkiaSharp and HarfBuzzSharp native binaries, both MIT) |
-| System.Management | 9.0.1 | MIT (Windows-only) |
-| System.Security.Cryptography.ProtectedData | 9.0.1 | MIT |
-| System.ServiceProcess.ServiceController | 9.0.1 | MIT (Windows-only) |
-| Velopack | 1.2.110-ge826545 | MIT |
+| Serilog.Sinks.File | 7.0.0 | Apache-2.0 |
+| SQLitePCLRaw.lib.e_sqlite3 | 3.53.3 | Apache-2.0 (native SQLite build; SQLite itself is public domain) |
+| Svg.Skia | 5.1.1 | MIT (pulls SkiaSharp and HarfBuzzSharp native binaries, both MIT) |
+| System.Management | 10.0.15 | MIT (Windows-only) |
+| System.Security.Cryptography.ProtectedData | 10.0.15 | MIT |
+| System.ServiceProcess.ServiceController | 10.0.15 | MIT (Windows-only) |
+| Velopack | 1.2.161 | MIT |
 
 ### Build-time-only (not redistributed)
 
 | Package | Version | Notes |
 |---|---|---|
-| AvaloniaUI.DiagnosticsSupport | 2.2.0 | © AvaloniaUI OÜ. Included in Debug builds only (devtools bridge); excluded from Release via `IncludeAssets="None"` / `PrivateAssets="All"`. |
+| AvaloniaUI.DiagnosticsSupport | 2.2.3 | © AvaloniaUI OÜ. Included in Debug builds only (devtools bridge); excluded from Release via `IncludeAssets="None"` / `PrivateAssets="All"`. |
 
 ---
 

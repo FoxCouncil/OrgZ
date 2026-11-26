@@ -86,7 +86,7 @@
 		     Update.exe and the release feed; this library reads them from inside the app, and a
 		     0.0.x client against a 1.2.x feed is a mismatched pair nobody tests. 1.2.110 also has
 		     a real net10.0 target, where 0.0.1298 topped out at net8.0. -->
-		<PackageReference Include="Velopack" Version="1.2.110-ge826545" />
+		<PackageReference Include="Velopack" Version="1.2.161" />
 		<PackageReference Include="VideoLAN.LibVLC.Windows" Version="3.0.24" Condition="'$(IsWindowsBuild)' == 'true'" />
 		<PackageReference Include="System.Management" Version="10.0.15" Condition="'$(IsWindowsBuild)' == 'true'" />
 		<!-- ServiceBase: lets the device-helper answer the Windows SCM control dispatcher so
