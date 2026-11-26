@@ -445,6 +445,20 @@ public sealed class MdnsAdvertiser : IDisposable
     /// its interfaces. An interface with no usable mask (a point-to-point link) has no
     /// neighbours.
     /// </summary>
+    private int _packetsHeard;
+    private int _queriesIgnoredOffLink;
+    private volatile IPAddress? _lastIgnoredSource;
+
+    /// <summary>
+    /// What this responder has seen, for a test or a log line that must say why a share was not
+    /// found: how many packets arrived, how many queries for its services it left unanswered as
+    /// not from a local network, and the networks it takes as local.
+    /// </summary>
+    internal string Diagnostics
+        => $"heard {Volatile.Read(ref _packetsHeard)} packets and ignored {Volatile.Read(ref _queriesIgnoredOffLink)} queries as not from a local network"
+            + (_lastIgnoredSource is { } last ? $" (the last from {last})" : "")
+            + $"; its networks: {string.Join(", ", _interfaces.Select(i => $"{i.Address}/{i.Mask}"))}";
+
     internal static bool IsOnLink(IPAddress source, IReadOnlyList<(IPAddress Address, IPAddress Mask)> interfaces)
     {
         if (source.IsIPv4MappedToIPv6)
@@ -730,6 +744,7 @@ public sealed class MdnsAdvertiser : IDisposable
             try
             {
                 packet = await _client!.ReceiveAsync(ct);
+                Interlocked.Increment(ref _packetsHeard);
             }
             catch (OperationCanceledException)
             {
@@ -783,7 +798,17 @@ public sealed class MdnsAdvertiser : IDisposable
                 packet.RemoteEndPoint,
                 published,
                 _interfaces,
-                source => IsOnLink(source, _interfaces) || IsOnLink(source, CurrentInterfaces()));
+                source =>
+                {
+                    var onLink = IsOnLink(source, _interfaces) || IsOnLink(source, CurrentInterfaces());
+                    if (!onLink)
+                    {
+                        Interlocked.Increment(ref _queriesIgnoredOffLink);
+                        _lastIgnoredSource = source;
+                    }
+
+                    return onLink;
+                });
 
             if (response == QueryResponse.Unicast)
             {

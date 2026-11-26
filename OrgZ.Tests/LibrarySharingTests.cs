@@ -379,7 +379,10 @@ public class LibrarySharingTests
                 .ToList();
         }
 
-        var share = Assert.Single(found);
+        // Says why when it finds nothing: no multicast on this machine reads "heard 0 packets";
+        // a query the responder would not answer reads "ignored N queries".
+        Assert.True(found.Count == 1, $"Found {found.Count} shares named \"{shareName}\". The advertiser {advertiser.Diagnostics}.");
+        var share = found[0];
         Assert.Equal(27391, share.Port);
         Assert.False(string.IsNullOrEmpty(share.Address));
     }
