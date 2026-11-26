@@ -427,6 +427,9 @@ public sealed class MacNowPlayingService : INowPlayingIntegration
     private const long MPRemoteCommandHandlerStatusSuccess = 0;
     private IntPtr _targetInstance;
 
+    /// <summary>The Objective-C object that macOS sends the remote commands to. A test sends them the same way.</summary>
+    internal IntPtr RemoteCommandTarget => _targetInstance;
+
     private unsafe void RegisterRemoteCommands()
     {
         // Build the target class: subclass NSObject with one method per command.
