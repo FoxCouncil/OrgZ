@@ -499,21 +499,13 @@ public static class CdAudioService
     {
         try
         {
-            using var p = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo
-            {
-                FileName = "/bin/df",
-                ArgumentList = { "-P", mountPath },
-                RedirectStandardOutput = true,
-                UseShellExecute = false,
-                CreateNoWindow = true,
-            });
-            if (p is null)
+            var df = Helpers.ToolProcess.Run("/bin/df", ["-P", mountPath], TimeSpan.FromSeconds(2));
+            if (!df.Started || df.TimedOut)
             {
                 return null;
             }
 
-            var output = p.StandardOutput.ReadToEnd();
-            p.WaitForExit(2000);
+            var output = df.Output;
 
             // POSIX df output: header line, then "<filesystem> <blocks> <used> ... <mount>".
             // First whitespace-separated token on line 2 is the device path.

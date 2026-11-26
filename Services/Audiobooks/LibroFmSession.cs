@@ -1,6 +1,5 @@
 // Copyright (c) 2026 FoxCouncil (https://github.com/FoxCouncil/OrgZ)
 
-using System.Diagnostics;
 using System.Security.Cryptography;
 using Serilog;
 
@@ -111,7 +110,10 @@ public static class LibroFmSession
         return null;
     }
 
-    public static string? Username => Settings.Get(UsernameKey, string.Empty) is { Length: > 0 } u ? u : null;
+    /// <summary>Drops the copy held in memory, as the end of the process does. The stored token stays.</summary>
+    internal static void ForgetMemoryCopyForTests() => _memoryToken = null;
+
+    public static string? Username =>Settings.Get(UsernameKey, string.Empty) is { Length: > 0 } u ? u : null;
 
     public static void Clear()
     {
@@ -133,48 +135,18 @@ public static class LibroFmSession
     /// <summary>Runs a keychain CLI with a bounded wait. False when the tool is absent or errored.</summary>
     private static bool RunTool(string fileName, string[] args, string? stdin, out string stdout)
     {
-        stdout = "";
-        try
+        var result = Helpers.ToolProcess.Run(fileName, args, TimeSpan.FromSeconds(10), stdin);
+        stdout = result.Output.TrimEnd('\r', '\n');
+
+        if (!result.Started)
         {
-            var psi = new ProcessStartInfo(fileName)
-            {
-                RedirectStandardInput = stdin is not null,
-                RedirectStandardOutput = true,
-                RedirectStandardError = true,
-                UseShellExecute = false,
-                CreateNoWindow = true,
-            };
-            foreach (var a in args)
-            {
-                psi.ArgumentList.Add(a);
-            }
-
-            using var proc = Process.Start(psi);
-            if (proc is null)
-            {
-                return false;
-            }
-
-            if (stdin is not null)
-            {
-                proc.StandardInput.Write(stdin);
-                proc.StandardInput.Close();
-            }
-
-            stdout = proc.StandardOutput.ReadToEnd().TrimEnd('\r', '\n');
-            _ = proc.StandardError.ReadToEnd();
-            if (!proc.WaitForExit(10_000))
-            {
-                try { proc.Kill(entireProcessTree: true); } catch { }
-                return false;
-            }
-
-            return proc.ExitCode == 0;
+            _log.Debug("{Tool} unavailable: {Reason}", fileName, result.Error);
         }
-        catch (Exception ex)
+        else if (result.TimedOut)
         {
-            _log.Debug(ex, "{Tool} unavailable", fileName);
-            return false;
+            _log.Warning("{Tool} did not answer in 10 seconds and was stopped", fileName);
         }
+
+        return result.Ok;
     }
 }

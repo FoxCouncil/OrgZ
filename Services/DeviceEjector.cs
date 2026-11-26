@@ -79,39 +79,25 @@ public static class DeviceEjector
         {
             try
             {
-                var psi = new System.Diagnostics.ProcessStartInfo
-                {
-                    FileName = "/usr/sbin/diskutil",
-                    RedirectStandardOutput = true,
-                    RedirectStandardError = true,
-                    UseShellExecute = false,
-                    CreateNoWindow = true,
-                };
-                psi.ArgumentList.Add("eject");
-                psi.ArgumentList.Add(mountPath.TrimEnd('/'));
-
-                using var process = System.Diagnostics.Process.Start(psi);
-                if (process == null)
+                var eject = Helpers.ToolProcess.Run("/usr/sbin/diskutil", ["eject", mountPath.TrimEnd('/')], TimeSpan.FromSeconds(30));
+                if (!eject.Started)
                 {
                     error = "failed to start diskutil";
                     return false;
                 }
 
-                var stdout = process.StandardOutput.ReadToEnd();
-                var stderr = process.StandardError.ReadToEnd();
-                if (!process.WaitForExit(30_000))
+                if (eject.TimedOut)
                 {
-                    process.Kill(entireProcessTree: true);
                     error = "diskutil eject timed out";
                     return false;
                 }
 
-                if (process.ExitCode == 0)
+                if (eject.ExitCode == 0)
                 {
                     return true;
                 }
 
-                error = string.IsNullOrWhiteSpace(stderr) ? stdout.Trim() : stderr.Trim();
+                error = string.IsNullOrWhiteSpace(eject.Error) ? eject.Output.Trim() : eject.Error.Trim();
                 return false;
             }
             catch (Exception ex)

@@ -1,6 +1,5 @@
 // Copyright (c) 2026 FoxCouncil (https://github.com/FoxCouncil/OrgZ)
 
-using System.Diagnostics;
 using System.Runtime.InteropServices;
 using Serilog;
 
@@ -247,43 +246,16 @@ internal static class SecretStore
 
     private static bool Run(string file, string[] arguments, out string output, string? stdin = null)
     {
-        output = string.Empty;
+        // A store that hangs (a locked keyring waiting on a prompt that never comes) must not
+        // wedge playback behind it: the runner's limit holds while the tool keeps its output open.
+        var result = Helpers.ToolProcess.Run(file, arguments, TimeSpan.FromSeconds(5), stdin);
+        output = result.Output;
 
-        var info = new ProcessStartInfo(file)
+        if (result.TimedOut)
         {
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-            RedirectStandardInput = stdin is not null,
-            UseShellExecute = false,
-            CreateNoWindow = true,
-        };
-
-        foreach (var argument in arguments)
-        {
-            info.ArgumentList.Add(argument);
+            _log.Warning("{Tool} did not answer in 5 seconds and was stopped", file);
         }
 
-        using var process = Process.Start(info);
-        if (process is null)
-        {
-            return false;
-        }
-
-        if (stdin is not null)
-        {
-            process.StandardInput.Write(stdin);
-            process.StandardInput.Close();
-        }
-
-        output = process.StandardOutput.ReadToEnd();
-        if (!process.WaitForExit(5000))
-        {
-            // A store that hangs (a locked keyring waiting on a prompt that never comes)
-            // must not wedge playback behind it.
-            try { process.Kill(entireProcessTree: true); } catch (Exception ex) { _log.Debug(ex, "Killing {Tool} failed", file); }
-            return false;
-        }
-
-        return process.ExitCode == 0;
+        return result.Ok;
     }
 }

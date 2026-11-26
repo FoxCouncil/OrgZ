@@ -115,17 +115,13 @@ public static class DeviceHelperAgent
         var result = new List<string>();
         try
         {
-            var psi = new ProcessStartInfo { FileName = "/usr/sbin/diskutil", RedirectStandardOutput = true, UseShellExecute = false };
-            psi.ArgumentList.Add("list");
-            psi.ArgumentList.Add("external");
-            psi.ArgumentList.Add("physical");
-            using var process = Process.Start(psi);
-            if (process == null)
+            var list = Helpers.ToolProcess.Run("/usr/sbin/diskutil", ["list", "external", "physical"], TimeSpan.FromSeconds(10));
+            if (!list.Started || list.TimedOut)
             {
                 return result;
             }
-            var output = process.StandardOutput.ReadToEnd();
-            process.WaitForExit(10_000);
+
+            var output = list.Output;
 
             foreach (var line in output.Split('\n'))
             {

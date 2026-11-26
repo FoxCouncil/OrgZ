@@ -690,26 +690,9 @@ public static class DeviceFingerprint
     {
         try
         {
-            using var process = Process.Start(new ProcessStartInfo
-            {
-                FileName = fileName,
-                Arguments = arguments,
-                RedirectStandardOutput = true,
-                UseShellExecute = false,
-                CreateNoWindow = true,
-            });
-            if (process == null)
-            {
-                return null;
-            }
-
-            var output = process.StandardOutput.ReadToEnd();
-            if (!process.WaitForExit(10_000))
-            {
-                process.Kill(entireProcessTree: true);
-                return null;
-            }
-            return output;
+            // The output of a tool that failed is returned too, as before: a caller that parses it finds nothing.
+            var result = Helpers.ToolProcess.Run(new ProcessStartInfo { FileName = fileName, Arguments = arguments }, TimeSpan.FromSeconds(10));
+            return result.Started && !result.TimedOut ? result.Output : null;
         }
         catch (Exception ex)
         {

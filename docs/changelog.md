@@ -1,6 +1,12 @@
 # Changelog
 
-## v0.17.85 (Current)
+## v0.17.86 (Current)
+
+### Fixes
+
+- Fixed a freeze on macOS and Linux when the keychain or a disk tool does not answer
+
+## v0.17.85
 
 ### Interface
 

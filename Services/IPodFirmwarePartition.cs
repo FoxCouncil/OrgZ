@@ -915,22 +915,13 @@ public static class IPodFirmwarePartition
     {
         try
         {
-            var psi = new System.Diagnostics.ProcessStartInfo
-            {
-                FileName = "/usr/sbin/diskutil",
-                RedirectStandardOutput = true,
-                UseShellExecute = false,
-            };
-            psi.ArgumentList.Add("list");
-            psi.ArgumentList.Add(wholeDisk);
-
-            using var process = System.Diagnostics.Process.Start(psi);
-            if (process == null)
+            var list = Helpers.ToolProcess.Run("/usr/sbin/diskutil", ["list", wholeDisk], TimeSpan.FromSeconds(10));
+            if (!list.Started || list.TimedOut)
             {
                 return null;
             }
-            var output = process.StandardOutput.ReadToEnd();
-            process.WaitForExit(10_000);
+
+            var output = list.Output;
 
             foreach (var line in output.Split('\n'))
             {
