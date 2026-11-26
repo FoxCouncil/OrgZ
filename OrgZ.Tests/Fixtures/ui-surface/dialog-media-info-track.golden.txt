@@ -73,6 +73,7 @@ Window "The Long Way Round"
     Text "Equalizer Preset:"
     List "None" of [None, Flat, Classical, Club, Dance, Full bass, Full bass and treble, Full treble, Headphones, Large Hall, Live, Party, Pop, Reggae, Rock, Ska, Soft, Soft rock, Techno]
     Text "My Rating:"
+    Stars "0 of 5 stars"  (click to set)
     Tick box "Start Time:"
     Input "0:00"
     Tick box "Stop Time:"

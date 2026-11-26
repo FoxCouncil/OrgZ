@@ -7,6 +7,7 @@ using Avalonia.Controls.Documents;
 using Avalonia.Controls.Primitives;
 using Avalonia.LogicalTree;
 using Avalonia.VisualTree;
+using OrgZ.Controls;
 
 namespace OrgZ.Tests.Ux;
 
@@ -268,6 +269,13 @@ internal static class UiSurface
             }
             break;
 
+            case RatingStars stars:
+            {
+                Line(sb, depth, $"Stars {Quote(TextOf(stars))}{(stars.IsEditable ? "  (click to set)" : "")}");
+                descend = false;
+            }
+            break;
+
             case TextBlock block:
             {
                 if (TextOf(block) is { Length: > 0 } text)
@@ -345,9 +353,9 @@ internal static class UiSurface
             {
                 parts.Add(text);
             }
-            else if (visual.GetType().Name == "RatingStars" && visual.GetType().GetProperty("Rating")?.GetValue(visual) is int stars)
+            else if (visual is RatingStars { Rating: > 0 } stars)
             {
-                parts.Add($"{stars} of 5 stars");
+                parts.Add(TextOf(stars));
             }
             else if (visual is AvaloniaObject picture && visual.IsVisible && IconOf(picture) is { Length: > 0 } icon)
             {
@@ -404,13 +412,19 @@ internal static class UiSurface
         return attached is not null && control.IsSet(attached) ? control.GetValue(attached) as string : null;
     }
 
-    private static string TextOf(object? content)
+    /// <summary>What a piece of content says: its text, or its stars in words when it draws a rating.</summary>
+    internal static string TextOf(object? content)
     {
         switch (content)
         {
             case null:
             {
                 return string.Empty;
+            }
+
+            case RatingStars stars:
+            {
+                return $"{stars.Rating ?? 0} of 5 stars";
             }
 
             case string text:

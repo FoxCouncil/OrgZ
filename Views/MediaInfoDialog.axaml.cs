@@ -1,7 +1,6 @@
 // Copyright (c) 2026 FoxCouncil (https://github.com/FoxCouncil/OrgZ)
 
 using Avalonia.Controls;
-using Avalonia.Controls.Shapes;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Media;
@@ -39,7 +38,6 @@ public partial class MediaInfoDialog : Window
         _item = item;
 
         PopulateEqPresets();
-        BuildRatingStars();
         LoadItem(item);
         UpdateNavigationButtons();
     }
@@ -432,57 +430,6 @@ public partial class MediaInfoDialog : Window
         EqPresetCombo.SelectedIndex = 0;
     }
 
-    private void BuildRatingStars()
-    {
-        RatingPanel.Children.Clear();
-
-        for (int i = 1; i <= 5; i++)
-        {
-            var star = i;
-            var ellipse = new Ellipse
-            {
-                Width = 14,
-                Height = 14,
-                Fill = new SolidColorBrush(Color.Parse("#444")),
-                Stroke = new SolidColorBrush(Color.Parse("#666")),
-                StrokeThickness = 1,
-                Cursor = new Cursor(StandardCursorType.Hand),
-            };
-
-            ellipse.PointerPressed += (_, _) =>
-            {
-                // Toggle: if clicking the current rating, clear it
-                var currentRating = GetCurrentRating();
-                SetRatingDisplay(currentRating == star ? 0 : star);
-            };
-
-            RatingPanel.Children.Add(ellipse);
-        }
-    }
-
-    // The rating is DATA, held here; the ellipses only draw it. It used to be stored in
-    // their fill colours and recovered by parsing "#FFD700" back out of every star on each
-    // read - so restyling the gold would have silently broken rating persistence, and each
-    // read re-parsed five colour strings.
-    private int _rating;
-
-    private static readonly SolidColorBrush RatedBrush = new(Color.Parse("#FFD700"));
-    private static readonly SolidColorBrush UnratedBrush = new(Color.Parse("#444"));
-
-    private int GetCurrentRating() => _rating;
-
-    private void SetRatingDisplay(int rating)
-    {
-        _rating = rating;
-        for (int i = 0; i < RatingPanel.Children.Count; i++)
-        {
-            if (RatingPanel.Children[i] is Ellipse e)
-            {
-                e.Fill = i < rating ? RatedBrush : UnratedBrush;
-            }
-        }
-    }
-
     private void LoadOptions(MediaItem item)
     {
         VolumeAdjustmentSlider.Value = item.VolumeAdjustment;
@@ -501,7 +448,7 @@ public partial class MediaInfoDialog : Window
             }
         }
 
-        SetRatingDisplay(item.Rating ?? 0);
+        RatingBox.Rating = item.Rating is > 0 ? item.Rating : null;
 
         UseStartTimeCheck.IsChecked = item.UseStartTime;
         UseStopTimeCheck.IsChecked = item.UseStopTime;
@@ -744,7 +691,7 @@ public partial class MediaInfoDialog : Window
         var eqName = selectedEq?.Content as string;
         _item.EqPreset = eqName == "None" ? null : eqName;
 
-        _item.Rating = GetCurrentRating() > 0 ? GetCurrentRating() : null;
+        _item.Rating = RatingBox.Rating is > 0 ? RatingBox.Rating : null;
 
         _item.UseStartTime = UseStartTimeCheck.IsChecked == true;
         _item.UseStopTime = UseStopTimeCheck.IsChecked == true;

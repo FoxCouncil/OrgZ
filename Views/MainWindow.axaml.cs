@@ -1385,8 +1385,14 @@ public partial class MainWindow : Window
         for (int i = 1; i <= 5; i++)
         {
             var stars = i;
-            var label = new string('★', stars) + new string('☆', 5 - stars);
-            var item = new Avalonia.Controls.MenuItem { Header = label };
+
+            // The stars of the Rating column, not text: a text star comes from whichever font
+            // the system has one in, and so differs from the column and between systems.
+            var item = new Avalonia.Controls.MenuItem
+            {
+                Header = new Controls.RatingStars { Rating = stars, HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Center },
+            };
+            Avalonia.Automation.AutomationProperties.SetName(item, Controls.RatingStars.Describe(stars));
             item.Click += (_, _) => _viewModel.SetRating(SelectedTracks(), stars);
             parent.Items.Add(item);
         }

@@ -69,11 +69,11 @@ Window "OrgZ"
     Item "Rating"
       Item "No Rating"
       ---
-      Item "★☆☆☆☆"
-      Item "★★☆☆☆"
-      Item "★★★☆☆"
-      Item "★★★★☆"
-      Item "★★★★★"
+      Item "1 of 5 stars"
+      Item "2 of 5 stars"
+      Item "3 of 5 stars"
+      Item "4 of 5 stars"
+      Item "5 of 5 stars"
     ---
     Item "Add to Playlist"
       Item "No playlists"  (disabled)

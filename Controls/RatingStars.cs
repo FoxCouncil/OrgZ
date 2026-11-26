@@ -3,6 +3,7 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Documents;
+using Avalonia.Input;
 using Avalonia.Media;
 using Optris.Icons.Avalonia;
 
@@ -51,15 +52,52 @@ public sealed class RatingStars : Control
     public static readonly StyledProperty<IBrush?> ForegroundProperty =
         TextElement.ForegroundProperty.AddOwner<RatingStars>();
 
+    /// <summary>When set, a click on a star sets the rating. A grid cell and a menu entry only show one.</summary>
+    public static readonly StyledProperty<bool> IsEditableProperty =
+        AvaloniaProperty.Register<RatingStars, bool>(nameof(IsEditable));
+
     static RatingStars()
     {
-        AffectsRender<RatingStars>(RatingProperty, ForegroundProperty);
+        AffectsRender<RatingStars>(RatingProperty, ForegroundProperty, IsEditableProperty);
+        IsEditableProperty.Changed.AddClassHandler<RatingStars>((stars, _) => stars.Cursor = stars.IsEditable ? new Cursor(StandardCursorType.Hand) : null);
     }
 
     public int? Rating
     {
         get => GetValue(RatingProperty);
         set => SetValue(RatingProperty, value);
+    }
+
+    public bool IsEditable
+    {
+        get => GetValue(IsEditableProperty);
+        set => SetValue(IsEditableProperty, value);
+    }
+
+    /// <summary>What the stars say in words, for a screen reader and for a menu entry that shows no text.</summary>
+    public static string Describe(int? rating) => rating switch
+    {
+        null or <= 0 => "No Rating",
+        1 => "1 star",
+        _ => $"{rating} stars",
+    };
+
+    /// <summary>The star under a point of this control, 1 to 5. The gap after a star belongs to that star.</summary>
+    internal static int StarAt(double x) => Math.Clamp((int)(x / (SlotWidth + SlotSpacing)) + 1, 1, 5);
+
+    protected override void OnPointerPressed(PointerPressedEventArgs e)
+    {
+        base.OnPointerPressed(e);
+
+        if (!IsEditable || !e.GetCurrentPoint(this).Properties.IsLeftButtonPressed)
+        {
+            return;
+        }
+
+        // A click on the rating the track has clears it: there is no sixth "none" target.
+        var star = StarAt(e.GetPosition(this).X);
+        Rating = Rating == star ? null : star;
+        e.Handled = true;
     }
 
     public IBrush? Foreground
@@ -93,6 +131,13 @@ public sealed class RatingStars : Control
         var insetY = ((SlotHeight - drawnHeight) / 2) + 0.5;
 
         var rating = Rating ?? 0;
+
+        if (IsEditable)
+        {
+            // A control takes the pointer only where it has drawn. Without this a click between
+            // two stars, or inside the outline of an empty one, goes to whatever is behind.
+            context.FillRectangle(Brushes.Transparent, new Rect(Bounds.Size));
+        }
 
         for (var slot = 0; slot < 5; slot++)
         {

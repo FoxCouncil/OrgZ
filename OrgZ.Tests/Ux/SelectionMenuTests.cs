@@ -75,7 +75,7 @@ public sealed class SelectionMenuTests : IDisposable
         parent.Open();
         UxSession.Settle();
 
-        var item = parent.Items.OfType<MenuItem>().First(i => i.Header as string == entry);
+        var item = parent.Items.OfType<MenuItem>().First(i => UiSurface.TextOf(i.Header) == entry);
         Assert.True(item.IsEffectivelyEnabled, $"'{entry}' is disabled");
         item.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
 
@@ -100,7 +100,7 @@ public sealed class SelectionMenuTests : IDisposable
         {
             var before = RatingColumn(window);
             var menu = SelectRowsAndOpenMenu(window, 1, 3);
-            Pick(menu, "Rating", "★★☆☆☆");
+            Pick(menu, "Rating", "2 of 5 stars");
             return (Before: before, After: RatingColumn(window));
         });
 

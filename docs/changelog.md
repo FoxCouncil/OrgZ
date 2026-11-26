@@ -1,6 +1,12 @@
 # Changelog
 
-## v0.17.84 (Current)
+## v0.17.85 (Current)
+
+### Interface
+
+- Get Info and the Rating menu show the same stars as the Rating column
+
+## v0.17.84
 
 ### Devices
 

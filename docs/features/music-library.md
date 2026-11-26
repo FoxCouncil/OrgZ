@@ -32,7 +32,7 @@ Press ++ctrl+f++ (or click the search box) and type to filter the current view; 
 
 ## Ratings
 
-Set a 0-5 star rating on any track from its right-click menu. Ratings show in the Rating column.
+Set a 0-5 star rating on any track from its right-click menu, or click a star under **Get Info > Options**. A click on the rating a track already has clears it. Ratings show in the Rating column.
 
 ## Right-click actions
 
