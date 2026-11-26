@@ -24,7 +24,7 @@ public sealed class MprisServiceTests
     {
         public required PrivateBus BusDaemon { get; init; }
         public required MprisService Service { get; init; }
-        public required Connection Shell { get; init; }
+        public required DBusConnection Shell { get; init; }
 
         public static async Task<Rig> StartAsync()
         {
@@ -32,7 +32,7 @@ public sealed class MprisServiceTests
             var service = new MprisService(bus.Address);
             await service.InitializeAsync();
 
-            var shell = new Connection(new ClientConnectionOptions(bus.Address));
+            var shell = new DBusConnection(new DBusConnectionOptions(bus.Address));
             await shell.ConnectAsync();
 
             return new Rig { BusDaemon = bus, Service = service, Shell = shell };
@@ -241,7 +241,7 @@ public sealed class MprisServiceTests
         Assert.Equal("Paused", (await rig.GetAsync(Player, "PlaybackStatus")).GetString());
         Assert.False((await rig.GetAsync(Player, "CanSeek")).GetBool());
 
-        var unknown = await Assert.ThrowsAsync<DBusException>(() => rig.GetAsync(Player, "NoSuchProperty"));
+        var unknown = await Assert.ThrowsAsync<DBusErrorReplyException>(() => rig.GetAsync(Player, "NoSuchProperty"));
         Assert.Equal("org.freedesktop.DBus.Error.UnknownProperty", unknown.ErrorName);
     }
 
@@ -250,7 +250,7 @@ public sealed class MprisServiceTests
     {
         await using var rig = await Rig.StartAsync();
 
-        var refused = await Assert.ThrowsAsync<DBusException>(() => rig.SetAsync(Player, "Volume"));
+        var refused = await Assert.ThrowsAsync<DBusErrorReplyException>(() => rig.SetAsync(Player, "Volume"));
 
         Assert.Equal("org.freedesktop.DBus.Error.PropertyReadOnly", refused.ErrorName);
         Assert.Equal(1.0, (await rig.GetAsync(Player, "Volume")).GetDouble());
@@ -262,7 +262,7 @@ public sealed class MprisServiceTests
         await using var rig = await Rig.StartAsync();
 
         var description = await rig.IntrospectAsync();
-        var unknown = await Assert.ThrowsAsync<DBusException>(() => rig.CallAsync(Player, "Rewind"));
+        var unknown = await Assert.ThrowsAsync<DBusErrorReplyException>(() => rig.CallAsync(Player, "Rewind"));
 
         Assert.Contains("<interface name=\"org.mpris.MediaPlayer2\">", description);
         Assert.Contains("<interface name=\"org.mpris.MediaPlayer2.Player\">", description);

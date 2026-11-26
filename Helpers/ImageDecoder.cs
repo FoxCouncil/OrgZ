@@ -111,6 +111,28 @@ public static class ImageDecoder
         canvas.Translate(-cull.Left, -cull.Top);
         canvas.DrawPicture(picture);
 
+        // A drawing with nothing in it has a size all the same (the library gives an empty
+        // <svg> a default one), and comes out as a picture of nothing. That is no picture:
+        // the caller shows its placeholder, not a blank tile.
+        using (var pixels = surface.PeekPixels())
+        {
+            var anythingDrawn = false;
+            var rgba = pixels.GetPixelSpan();
+            for (var i = 3; i < rgba.Length; i += 4)
+            {
+                if (rgba[i] != 0)
+                {
+                    anythingDrawn = true;
+                    break;
+                }
+            }
+
+            if (!anythingDrawn)
+            {
+                return null;
+            }
+        }
+
         using var image = surface.Snapshot();
         using var data = image.Encode(SKEncodedImageFormat.Png, 100);
         return data.ToArray();

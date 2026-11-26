@@ -49,7 +49,7 @@ public static class SingleInstanceGuard
     private static readonly ILogger _log = Logging.For("SingleInstance");
     private static readonly object _connectionLock = new();
 
-    private static Connection? _connection;
+    private static DBusConnection? _connection;
     private static Mutex? _windowsSingleton;
     private static EventWaitHandle? _windowsRestoreEvent;
     private static bool? _trayHostAvailable;
@@ -232,7 +232,7 @@ public static class SingleInstanceGuard
 
     private static async Task<bool> ProbeTrayHostLinuxAsync()
     {
-        Connection? conn;
+        DBusConnection? conn;
         lock (_connectionLock)
         {
             conn = _connection;
@@ -254,7 +254,7 @@ public static class SingleInstanceGuard
 
     // MessageWriter is a ref struct, so it can't be a local of the async method that awaits
     // the reply - build the call here and hand back the buffer.
-    private static MessageBuffer BuildNameHasOwnerCall(Connection conn, string busName)
+    private static MessageBuffer BuildNameHasOwnerCall(DBusConnection conn, string busName)
     {
         var writer = conn.GetMessageWriter();
         writer.WriteMethodCallHeader(
@@ -271,7 +271,7 @@ public static class SingleInstanceGuard
 
     private static async Task<bool> TryAcquirePrimaryLinuxAsync(string scope, string? busAddress)
     {
-        var conn = new Connection(new ClientConnectionOptions(busAddress ?? Address.Session!));
+        var conn = new DBusConnection(new DBusConnectionOptions(busAddress ?? DBusAddress.Session!));
         await conn.ConnectAsync();
 
         // TryRequestNameAsync returns Task<bool>: true if we became the primary owner,
@@ -304,7 +304,7 @@ public static class SingleInstanceGuard
     // Send a fire-and-forget method call to the existing MPRIS service asking it to raise.
     // We don't wait for a reply - the target may or may not have its MPRIS up yet; either
     // way we're about to exit, so there's no point blocking.
-    private static void SendRaise(Connection conn)
+    private static void SendRaise(DBusConnection conn)
     {
         var writer = conn.GetMessageWriter();
         writer.WriteMethodCallHeader(
@@ -324,7 +324,7 @@ public static class SingleInstanceGuard
     /// </summary>
     public static void Release()
     {
-        Connection? conn;
+        DBusConnection? conn;
         lock (_connectionLock)
         {
             conn = _connection;

@@ -31,7 +31,7 @@ public sealed class MprisService : INowPlayingIntegration
     private static readonly ILogger _log = Logging.For<MprisService>();
 
     private readonly string? _busAddress;
-    private Connection? _connection;
+    private DBusConnection? _connection;
     private bool _initialized;
 
     public MprisService()
@@ -80,7 +80,7 @@ public sealed class MprisService : INowPlayingIntegration
 
         try
         {
-            _connection = new Connection(new ClientConnectionOptions(_busAddress ?? Address.Session!));
+            _connection = new DBusConnection(new DBusConnectionOptions(_busAddress ?? DBusAddress.Session!));
             await _connection.ConnectAsync();
 
             _connection.AddMethodHandler(new MprisHandler(this));
