@@ -1,6 +1,12 @@
 # Changelog
 
-## v0.17.88 (Current)
+## v0.17.89 (Current)
+
+### Discs
+
+- Fixed a data disc in the drive being reported as a warning each time the drive was checked
+
+## v0.17.88
 
 ### AirPlay
 

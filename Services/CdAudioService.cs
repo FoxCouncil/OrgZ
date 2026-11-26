@@ -182,6 +182,24 @@ public static class CdAudioService
     /// </summary>
     public static Func<IReadOnlyList<DiscLookupResult>, Task<DiscLookupResult?>>? ChooseRelease { get; set; }
 
+    /// <summary>
+    /// The identity of the audio disc in a drive, or null when the disc has no audio track.
+    ///
+    /// The table of contents is read first. The library's full read computes the disc's
+    /// MusicBrainz id, and it throws for a disc with no audio track: a data disc left in the
+    /// drive was then reported as a failed read, with a warning each time the drive was looked at.
+    /// </summary>
+    internal static DiscInfo? ReadAudioDisc(IOpticalDrive optical)
+    {
+        var toc = optical.ReadTocAsync().GetAwaiter().GetResult();
+        if (!toc.Tracks.Any(t => t.Type == FoxRedbook.TrackType.Audio))
+        {
+            return null;
+        }
+
+        return optical.ReadDiscInfoAsync().GetAwaiter().GetResult();
+    }
+
     public static async Task<CdDiscInfo> ReadDiscAsync(LibVLC vlc, DriveInfo drive)
     {
         var drivePath = drive.Name.TrimEnd('\\', '/');
@@ -217,10 +235,14 @@ public static class CdAudioService
         ushort profile = 0;
         try
         {
-            (discInfo, profile) = await Task.Run(() =>
+            (discInfo, profile) = await Task.Run<(DiscInfo?, ushort)>(() =>
             {
                 using var optical = OpticalDrive.Open(openPath);
-                var d = optical.ReadDiscInfoAsync().GetAwaiter().GetResult();
+                var d = ReadAudioDisc(optical);
+                if (d is null)
+                {
+                    return (null, (ushort)0);
+                }
 
                 // Media profile distinguishes burned discs (CD-R 0x09 / CD-RW 0x0A)
                 // from pressed CD-ROMs. Read-class probe; failure just leaves 0.
@@ -250,6 +272,13 @@ public static class CdAudioService
         catch (Exception ex)
         {
             _log.Warning(ex, "FoxRedbook ReadDiscInfo failed for {DrivePath} (open={OpenPath})", drivePath, openPath);
+            return info;
+        }
+
+        if (discInfo is null)
+        {
+            // A data disc (a DVD, a software CD). Not a fault and not an audio CD.
+            _log.Debug("No audio tracks on disc in {DrivePath}", drivePath);
             return info;
         }
 
