@@ -13,7 +13,7 @@ namespace OrgZ.Services.DeviceHelper;
 /// path per track, streaming the usual progress events to a progress file the GUI
 /// tails. Because the work lives here, an in-flight sync survives the GUI closing.
 /// </summary>
-public static class SyncServiceOps
+public sealed class SyncServiceOps
 {
     private static readonly ILogger _log = Logging.For("SyncServiceOps");
 
@@ -23,18 +23,28 @@ public static class SyncServiceOps
     public sealed record SyncRunPayload(string MountPath, string ProgressPath, List<string> MediaIds, string? LibraryDb = null);
 
     // One sync at a time: concurrent writers on one iPod database corrupt it.
-    private static int _busy;
+    private int _busy;
 
     // The sync currently running, so a relaunched GUI can reattach to its progress.
-    private static SyncRunPayload? _current;
+    private SyncRunPayload? _current;
 
     /// <summary>The in-flight sync, or null when idle.</summary>
-    internal static SyncRunPayload? CurrentJob => Volatile.Read(ref _current);
+    internal SyncRunPayload? CurrentJob => Volatile.Read(ref _current);
 
-    /// <summary>Test seam: performs the sync (default: the real device import loop).</summary>
-    internal static Func<SyncRunPayload, Task> Runner = RunSyncAsync;
+    // Performs one sync to its end.
+    private readonly Func<SyncRunPayload, Task> _runner;
 
-    public static void RegisterAll()
+    public SyncServiceOps() : this(RunSyncAsync)
+    {
+    }
+
+    /// <summary>For a test: the same op with a stand-in for the device import loop.</summary>
+    internal SyncServiceOps(Func<SyncRunPayload, Task> runner)
+    {
+        _runner = runner;
+    }
+
+    public void Register()
     {
         DeviceHelperDaemon.RegisterOp(OpSyncRun, HandleSyncRun);
     }
@@ -66,7 +76,7 @@ public static class SyncServiceOps
         }
     }
 
-    internal static DeviceHelperProtocol.Response HandleSyncRun(DeviceHelperProtocol.Request request)
+    internal DeviceHelperProtocol.Response HandleSyncRun(DeviceHelperProtocol.Request request)
     {
         var payload = ParsePayload(request.PayloadJson);
         if (payload is null)
@@ -95,7 +105,7 @@ public static class SyncServiceOps
         {
             try
             {
-                await Runner(payload);
+                await _runner(payload);
             }
             catch (Exception ex)
             {

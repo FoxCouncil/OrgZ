@@ -47,6 +47,21 @@ public class ServiceHostTests
     }
 
     [Fact]
+    public void The_service_registers_the_ops_of_every_feature()
+    {
+        using var share = DeviceHelperDaemon.RegisterFeatureOps();
+
+        var resp = DeviceHelperDaemon.Handle(Req(DeviceHelperProtocol.OpStatus));
+        using var doc = JsonDocument.Parse(resp.ResultJson!);
+        var ops = doc.RootElement.GetProperty("ops").EnumerateArray().Select(e => e.GetString()).Order().ToList();
+
+        Assert.Equal(["cd-run", "jobs", "ping", "read-identity", "reload", "share-start", "share-status", "share-stop", "status", "sync-run"], ops.Where(o => !o!.StartsWith("test-")).ToList());
+
+        // With no job running, a reload request that comes in through the dispatcher is allowed.
+        Assert.True(DeviceHelperDaemon.Handle(Req(DeviceHelperProtocol.OpReload)).Ok);
+    }
+
+    [Fact]
     public void Registered_op_dispatches_and_receives_the_payload()
     {
         DeviceHelperDaemon.RegisterOp("test-echo", r => new(

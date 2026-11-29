@@ -56,15 +56,12 @@ internal class Program
             try
             {
                 // Feature ops must be on the registry before the daemon serves.
-                Services.DeviceHelper.CdServiceOps.RegisterAll();
-                Services.DeviceHelper.SyncServiceOps.RegisterAll();
-                Services.DeviceHelper.JobsServiceOps.RegisterAll();
-                Services.Sharing.ShareServiceOps.RegisterAll();
+                var shareOps = Services.DeviceHelper.DeviceHelperDaemon.RegisterFeatureOps();
 
                 // A configured share comes back on its own after a restart - the GUI that
                 // knew the library's path may not run again for days. Off the serving
                 // path: the wait-for-network inside must not delay the SCM handshake.
-                Helpers.TaskObserver.FireAndForget(Task.Run(Services.Sharing.ShareServiceOps.RestoreOnStartupAsync), "share restore");
+                Helpers.TaskObserver.FireAndForget(Task.Run(shareOps.RestoreOnStartupAsync), "share restore");
 
 #if WINDOWS
                 // Launched by the SCM (no interactive session) → run under ServiceBase so the

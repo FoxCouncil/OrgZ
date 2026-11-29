@@ -21,7 +21,7 @@ public class ServiceJobReattachTests
     [Fact]
     public void Nothing_running_reports_no_jobs()
     {
-        var jobs = JobsServiceOps.ParseJobs(JobsServiceOps.HandleJobs(Jobs()).ResultJson);
+        var jobs = JobsServiceOps.ParseJobs(new JobsServiceOps(new CdServiceOps(), new SyncServiceOps()).HandleJobs(Jobs()).ResultJson);
         Assert.Empty(jobs);
     }
 
@@ -31,18 +31,18 @@ public class ServiceJobReattachTests
         var spec = Path.GetTempFileName();
         var release = new ManualResetEventSlim(false);
         var started = new ManualResetEventSlim(false);
-        var original = CdServiceOps.Runner;
 
         try
         {
-            CdServiceOps.Runner = (_, _) => { started.Set(); release.Wait(TimeSpan.FromSeconds(10)); return 0; };
+            var disc = new CdServiceOps((_, _) => { started.Set(); release.Wait(TimeSpan.FromSeconds(10)); return 0; });
+            var jobs = new JobsServiceOps(disc, new SyncServiceOps());
 
             var payload = $$"""{"specPath":{{System.Text.Json.JsonSerializer.Serialize(spec)}},"progressPath":"C:\\p.jsonl"}""";
-            Assert.True(CdServiceOps.HandleCdRun(new DeviceHelperProtocol.Request(
+            Assert.True(disc.HandleCdRun(new DeviceHelperProtocol.Request(
                 DeviceHelperProtocol.Version, CdServiceOps.OpCdRun, "", null, payload)).Ok);
             Assert.True(started.Wait(TimeSpan.FromSeconds(5)));
 
-            var running = JobsServiceOps.ParseJobs(JobsServiceOps.HandleJobs(Jobs()).ResultJson);
+            var running = JobsServiceOps.ParseJobs(jobs.HandleJobs(Jobs()).ResultJson);
             var job = Assert.Single(running);
             Assert.Equal("disc", job.Kind);
             Assert.Equal(@"C:\p.jsonl", job.ProgressPath);
@@ -56,7 +56,7 @@ public class ServiceJobReattachTests
             for (int i = 0; i < 100 && !cleared; i++)
             {
                 await Task.Delay(50);
-                cleared = JobsServiceOps.ParseJobs(JobsServiceOps.HandleJobs(Jobs()).ResultJson).Count == 0;
+                cleared = JobsServiceOps.ParseJobs(jobs.HandleJobs(Jobs()).ResultJson).Count == 0;
             }
 
             Assert.True(cleared, "job still reported after it finished");
@@ -64,7 +64,6 @@ public class ServiceJobReattachTests
         finally
         {
             release.Set();
-            CdServiceOps.Runner = original;
             File.Delete(spec);
         }
     }
@@ -74,36 +73,35 @@ public class ServiceJobReattachTests
     {
         var release = new ManualResetEventSlim(false);
         var started = new ManualResetEventSlim(false);
-        var original = SyncServiceOps.Runner;
 
         try
         {
-            SyncServiceOps.Runner = _ => Task.Run(() => { started.Set(); release.Wait(TimeSpan.FromSeconds(10)); });
+            var sync = new SyncServiceOps(_ => Task.Run(() => { started.Set(); release.Wait(TimeSpan.FromSeconds(10)); }));
+            var jobs = new JobsServiceOps(new CdServiceOps(), sync);
 
-            Assert.True(SyncServiceOps.HandleSyncRun(new DeviceHelperProtocol.Request(
+            Assert.True(sync.HandleSyncRun(new DeviceHelperProtocol.Request(
                 DeviceHelperProtocol.Version, SyncServiceOps.OpSyncRun, "", null,
                 """{"mountPath":"E:\\","progressPath":"C:\\s.jsonl","mediaIds":["a"]}""")).Ok);
             Assert.True(started.Wait(TimeSpan.FromSeconds(5)));
 
-            var job = Assert.Single(JobsServiceOps.ParseJobs(JobsServiceOps.HandleJobs(Jobs()).ResultJson));
+            var job = Assert.Single(JobsServiceOps.ParseJobs(jobs.HandleJobs(Jobs()).ResultJson));
             Assert.Equal("sync", job.Kind);
             Assert.Equal(@"E:\", job.Target);
 
-            // Wait for the fake runner to actually drain before the finally restores
-            // SyncServiceOps.Runner - a bare sleep raced it under load.
+            // Wait for the fake runner to actually drain before the test ends - a bare
+            // sleep raced it under load.
             release.Set();
             var drained = false;
             for (int i = 0; i < 100 && !drained; i++)
             {
                 await Task.Delay(50);
-                drained = SyncServiceOps.CurrentJob is null;
+                drained = sync.CurrentJob is null;
             }
             Assert.True(drained, "sync job never drained");
         }
         finally
         {
             release.Set();
-            SyncServiceOps.Runner = original;
         }
     }
 
@@ -115,19 +113,19 @@ public class ServiceJobReattachTests
         var spec = Path.GetTempFileName();
         var release = new ManualResetEventSlim(false);
         var started = new ManualResetEventSlim(false);
-        var original = CdServiceOps.Runner;
 
         try
         {
-            CdServiceOps.Runner = (_, _) => { started.Set(); release.Wait(TimeSpan.FromSeconds(10)); return 0; };
+            var disc = new CdServiceOps((_, _) => { started.Set(); release.Wait(TimeSpan.FromSeconds(10)); return 0; });
+            var jobs = new JobsServiceOps(disc, new SyncServiceOps());
 
             var payload = $$"""{"specPath":{{System.Text.Json.JsonSerializer.Serialize(spec)}},"progressPath":"C:\\p.jsonl"}""";
-            Assert.True(CdServiceOps.HandleCdRun(new DeviceHelperProtocol.Request(
+            Assert.True(disc.HandleCdRun(new DeviceHelperProtocol.Request(
                 DeviceHelperProtocol.Version, CdServiceOps.OpCdRun, "", null, payload)).Ok);
             Assert.True(started.Wait(TimeSpan.FromSeconds(5)));
 
             // Mid-burn, a reload restarts the process and the job dies with it - refuse.
-            var refused = DeviceHelperDaemon.Handle(new DeviceHelperProtocol.Request(
+            var refused = jobs.HandleReload(new DeviceHelperProtocol.Request(
                 DeviceHelperProtocol.Version, DeviceHelperProtocol.OpReload, "", null));
             Assert.False(refused.Ok);
             Assert.Contains("busy", refused.Error, StringComparison.OrdinalIgnoreCase);
@@ -137,18 +135,17 @@ public class ServiceJobReattachTests
             for (int i = 0; i < 100 && !cleared; i++)
             {
                 await Task.Delay(50);
-                cleared = CdServiceOps.CurrentJob is null;
+                cleared = disc.CurrentJob is null;
             }
             Assert.True(cleared, "disc job never drained");
 
             // Idle again: reload proceeds.
-            Assert.True(DeviceHelperDaemon.Handle(new DeviceHelperProtocol.Request(
+            Assert.True(jobs.HandleReload(new DeviceHelperProtocol.Request(
                 DeviceHelperProtocol.Version, DeviceHelperProtocol.OpReload, "", null)).Ok);
         }
         finally
         {
             release.Set();
-            CdServiceOps.Runner = original;
             File.Delete(spec);
         }
     }

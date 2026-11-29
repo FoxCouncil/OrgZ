@@ -172,17 +172,6 @@ public static class CdAudioService
     }
 
     /// <summary>
-    /// Reads the TOC from an audio CD via FoxRedbook (cross-platform SCSI passthrough).
-    /// Builds cdda:// URIs for LibVLC playback and enriches via MusicBrainz + Cover Art Archive.
-    /// </summary>
-    /// <summary>
-    /// Optional chooser for the MusicBrainz multi-release case: given every candidate
-    /// pressing, returns the one this physical disc is (null = take the first, the old
-    /// behavior). The VM passes a dialog-backed chooser; headless callers pass nothing.
-    /// </summary>
-    public static Func<IReadOnlyList<DiscLookupResult>, Task<DiscLookupResult?>>? ChooseRelease { get; set; }
-
-    /// <summary>
     /// The identity of the audio disc in a drive, or null when the disc has no audio track.
     ///
     /// The table of contents is read first. The library's full read computes the disc's
@@ -200,7 +189,15 @@ public static class CdAudioService
         return optical.ReadDiscInfoAsync().GetAwaiter().GetResult();
     }
 
-    public static async Task<CdDiscInfo> ReadDiscAsync(LibVLC vlc, DriveInfo drive)
+    /// <summary>
+    /// Reads the TOC from an audio CD via FoxRedbook (cross-platform SCSI passthrough).
+    /// Builds cdda:// URIs for LibVLC playback and enriches via MusicBrainz + Cover Art Archive.
+    ///
+    /// <paramref name="chooseRelease"/> answers the MusicBrainz multi-release case: given every
+    /// candidate pressing, it returns the one this physical disc is. Null, or a null answer,
+    /// takes the first.
+    /// </summary>
+    public static async Task<CdDiscInfo> ReadDiscAsync(LibVLC vlc, DriveInfo drive, Func<IReadOnlyList<DiscLookupResult>, Task<DiscLookupResult?>>? chooseRelease = null)
     {
         var drivePath = drive.Name.TrimEnd('\\', '/');
 
@@ -381,12 +378,12 @@ public static class CdAudioService
             return info;
         }
 
-        await EnrichFromMusicBrainzAsync(info);
+        await EnrichFromMusicBrainzAsync(info, chooseRelease);
 
         return info;
     }
 
-    private static async Task EnrichFromMusicBrainzAsync(CdDiscInfo info)
+    private static async Task EnrichFromMusicBrainzAsync(CdDiscInfo info, Func<IReadOnlyList<DiscLookupResult>, Task<DiscLookupResult?>>? chooseRelease)
     {
         if (string.IsNullOrEmpty(info.DiscId))
         {
@@ -423,7 +420,7 @@ public static class CdAudioService
 
         // Multiple pressings match this disc: ask which one it is (a cancelled picker
         // takes the first, the old behavior). The choice is cached, so it's asked once.
-        var result = candidates.Count > 1 && ChooseRelease is { } choose
+        var result = candidates.Count > 1 && chooseRelease is { } choose
             ? await choose(candidates) ?? candidates[0]
             : candidates[0];
 

@@ -411,34 +411,15 @@ public static class DeviceHelperDaemon
         }
     }
 
-    /// <summary>
-    /// Reload restarts the process, and a burn or sync mid-flight would die with it -
-    /// a half-burned coaster or a half-written device database. Busy means "not now";
-    /// the caller retries once the job drains. The exit itself only happens when this
-    /// handler answered Ok (see the gate in ServeAsync).
-    /// </summary>
-    private static DeviceHelperProtocol.Response HandleReload(DeviceHelperProtocol.Request _)
-    {
-        if (CdServiceOps.CurrentJob is not null)
-        {
-            return Fail("busy: a disc job is in progress — reload refused");
-        }
-        if (SyncServiceOps.CurrentJob is not null)
-        {
-            return Fail("busy: a device sync is in progress — reload refused");
-        }
-        return Ok();
-    }
-
     // ── Op registry ──────────────────────────────────────────
     // The service host: features contribute privileged ops here (CD burn/erase, iPod
     // sync, library sharing arrive as their own registrations) instead of growing a
-    // switch. Built-ins cover liveness, capability discovery, and identity reads.
+    // switch. Built-ins cover liveness, capability discovery, and identity reads. The
+    // reload op comes with the jobs registration: it must know what is running.
     // Registration is process-local and must happen before RunAsync starts serving.
     private static readonly Dictionary<string, Func<DeviceHelperProtocol.Request, DeviceHelperProtocol.Response>> _ops = new(StringComparer.Ordinal)
     {
         [DeviceHelperProtocol.OpPing] = _ => Ok(),
-        [DeviceHelperProtocol.OpReload] = HandleReload,
         [DeviceHelperProtocol.OpStatus] = HandleStatus,
         [DeviceHelperProtocol.OpReadIdentity] = HandleReadIdentity,
     };
@@ -455,6 +436,23 @@ public static class DeviceHelperDaemon
         {
             throw new InvalidOperationException($"Device helper op '{op}' is already registered.");
         }
+    }
+
+    /// <summary>
+    /// Registers the ops of every feature the service has: disc jobs, device sync, the list
+    /// of running jobs with the reload op, and library sharing. Called once, before the
+    /// daemon serves. Returns the share ops, whose saved share the caller brings back.
+    /// </summary>
+    internal static Sharing.ShareServiceOps RegisterFeatureOps()
+    {
+        var disc = new CdServiceOps();
+        var sync = new SyncServiceOps();
+        var share = new Sharing.ShareServiceOps();
+        disc.Register();
+        sync.Register();
+        new JobsServiceOps(disc, sync).Register();
+        share.Register();
+        return share;
     }
 
     private static DeviceHelperProtocol.Response Ok(string? resultJson = null)

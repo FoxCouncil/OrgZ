@@ -48,7 +48,7 @@ public class CdServiceOpsTests
     [Fact]
     public void Garbage_payload_is_refused()
     {
-        var resp = CdServiceOps.HandleCdRun(CdRun("lol"));
+        var resp = new CdServiceOps().HandleCdRun(CdRun("lol"));
         Assert.False(resp.Ok);
         Assert.Contains("specPath", resp.Error);
     }
@@ -56,7 +56,7 @@ public class CdServiceOpsTests
     [Fact]
     public void Missing_spec_file_is_refused_before_any_work_starts()
     {
-        var resp = CdServiceOps.HandleCdRun(CdRun("""{"specPath":"Z:\\nope\\missing.json","progressPath":"Z:\\nope\\p.jsonl"}"""));
+        var resp = new CdServiceOps().HandleCdRun(CdRun("""{"specPath":"Z:\\nope\\missing.json","progressPath":"Z:\\nope\\p.jsonl"}"""));
         Assert.False(resp.Ok);
         Assert.Contains("not found", resp.Error);
     }
@@ -67,18 +67,17 @@ public class CdServiceOpsTests
         var spec = Path.GetTempFileName();
         var release = new ManualResetEventSlim(false);
         var started = new ManualResetEventSlim(false);
-        var originalRunner = CdServiceOps.Runner;
 
         try
         {
-            CdServiceOps.Runner = (_, _) => { started.Set(); release.Wait(TimeSpan.FromSeconds(10)); return 0; };
+            var ops = new CdServiceOps((_, _) => { started.Set(); release.Wait(TimeSpan.FromSeconds(10)); return 0; });
             var payload = $$"""{"specPath":{{System.Text.Json.JsonSerializer.Serialize(spec)}},"progressPath":"p.jsonl"}""";
 
-            var first = CdServiceOps.HandleCdRun(CdRun(payload));
+            var first = ops.HandleCdRun(CdRun(payload));
             Assert.True(first.Ok);
             Assert.True(started.Wait(TimeSpan.FromSeconds(5)), "runner never started");
 
-            var second = CdServiceOps.HandleCdRun(CdRun(payload));
+            var second = ops.HandleCdRun(CdRun(payload));
             Assert.False(second.Ok);
             Assert.Contains("already running", second.Error);
 
@@ -89,7 +88,7 @@ public class CdServiceOpsTests
             for (int i = 0; i < 100 && !accepted; i++)
             {
                 await Task.Delay(50);
-                var retry = CdServiceOps.HandleCdRun(CdRun(payload));
+                var retry = ops.HandleCdRun(CdRun(payload));
                 accepted = retry.Ok;
             }
 
@@ -99,7 +98,6 @@ public class CdServiceOpsTests
         finally
         {
             release.Set();
-            CdServiceOps.Runner = originalRunner;
             File.Delete(spec);
         }
     }

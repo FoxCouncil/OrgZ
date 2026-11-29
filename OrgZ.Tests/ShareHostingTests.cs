@@ -16,24 +16,30 @@ namespace OrgZ.Tests;
 [Collection(LibraryDbCollection.Name)]
 public class ShareHostingTests : IDisposable
 {
-    private readonly Func<string, int, LibraryShareServer> _originalFactory = ShareServiceOps.ServerFactory;
-    private readonly string _originalConfigPath = ShareServiceOps.ConfigPath;
+    // Never write the real restart config - each run gets its own file.
+    private readonly string _configPath = Path.Combine(Path.GetTempPath(), $"orgz-shareconfig-{Guid.NewGuid():N}.json");
+
+    private ShareServiceOps _share;
 
     public ShareHostingTests()
     {
-        // Never bind a real socket in tests: hand back an unstarted server object.
-        ShareServiceOps.ServerFactory = (name, port) => new LibraryShareServer(name, port, () => []);
+        _share = new ShareServiceOps(_configPath, Unstarted);
+    }
 
-        // And never write the real restart config - each run gets its own file.
-        ShareServiceOps.ConfigPath = Path.Combine(Path.GetTempPath(), $"orgz-shareconfig-{Guid.NewGuid():N}.json");
+    // Never bind a real socket in tests: hand back an unstarted server object.
+    private static LibraryShareServer Unstarted(string name, int port) => new(name, port, () => []);
+
+    /// <summary>The service process ends and a new one starts: the share is gone, its config file stays.</summary>
+    private void RestartService()
+    {
+        _share.Dispose();
+        _share = new ShareServiceOps(_configPath, Unstarted);
     }
 
     public void Dispose()
     {
-        ShareServiceOps.ResetForTests();
-        ShareServiceOps.ServerFactory = _originalFactory;
-        File.Delete(ShareServiceOps.ConfigPath);
-        ShareServiceOps.ConfigPath = _originalConfigPath;
+        _share.Dispose();
+        File.Delete(_configPath);
         GC.SuppressFinalize(this);
     }
 
@@ -45,7 +51,7 @@ public class ShareHostingTests : IDisposable
     [Fact]
     public void Start_reports_the_live_name_and_port_then_status_agrees()
     {
-        var start = ShareServiceOps.HandleStart(Req(ShareServiceOps.OpShareStart, """{"shareName":"Fox Library","port":7391}"""));
+        var start = _share.HandleStart(Req(ShareServiceOps.OpShareStart, """{"shareName":"Fox Library","port":7391}"""));
 
         Assert.True(start.Ok);
         var state = DeviceHelperClient.ParseShareState(start.ResultJson);
@@ -54,22 +60,22 @@ public class ShareHostingTests : IDisposable
         Assert.Equal(7391, state.Port);
 
         // Status must not invent a different answer than start did.
-        var status = DeviceHelperClient.ParseShareState(ShareServiceOps.HandleStatus(Req(ShareServiceOps.OpShareStatus)).ResultJson);
+        var status = DeviceHelperClient.ParseShareState(_share.HandleStatus(Req(ShareServiceOps.OpShareStatus)).ResultJson);
         Assert.Equal(state, status);
     }
 
     [Fact]
     public void Status_before_any_start_reports_not_sharing()
     {
-        var state = DeviceHelperClient.ParseShareState(ShareServiceOps.HandleStatus(Req(ShareServiceOps.OpShareStatus)).ResultJson);
+        var state = DeviceHelperClient.ParseShareState(_share.HandleStatus(Req(ShareServiceOps.OpShareStatus)).ResultJson);
         Assert.False(state.Sharing);
     }
 
     [Fact]
     public void Starting_twice_is_idempotent_rather_than_spawning_a_second_server()
     {
-        var first = DeviceHelperClient.ParseShareState(ShareServiceOps.HandleStart(Req(ShareServiceOps.OpShareStart, """{"shareName":"A","port":7391}""")).ResultJson);
-        var second = DeviceHelperClient.ParseShareState(ShareServiceOps.HandleStart(Req(ShareServiceOps.OpShareStart, """{"shareName":"B","port":9999}""")).ResultJson);
+        var first = DeviceHelperClient.ParseShareState(_share.HandleStart(Req(ShareServiceOps.OpShareStart, """{"shareName":"A","port":7391}""")).ResultJson);
+        var second = DeviceHelperClient.ParseShareState(_share.HandleStart(Req(ShareServiceOps.OpShareStart, """{"shareName":"B","port":9999}""")).ResultJson);
 
         // The second call reports what is actually live, not what it asked for.
         Assert.True(second.Sharing);
@@ -80,39 +86,39 @@ public class ShareHostingTests : IDisposable
     [Fact]
     public void Stop_is_safe_when_nothing_is_running_and_after_a_start()
     {
-        Assert.True(ShareServiceOps.HandleStop(Req(ShareServiceOps.OpShareStop)).Ok);   // never started
+        Assert.True(_share.HandleStop(Req(ShareServiceOps.OpShareStop)).Ok);   // never started
 
-        ShareServiceOps.HandleStart(Req(ShareServiceOps.OpShareStart));
-        var stopped = DeviceHelperClient.ParseShareState(ShareServiceOps.HandleStop(Req(ShareServiceOps.OpShareStop)).ResultJson);
+        _share.HandleStart(Req(ShareServiceOps.OpShareStart));
+        var stopped = DeviceHelperClient.ParseShareState(_share.HandleStop(Req(ShareServiceOps.OpShareStop)).ResultJson);
         Assert.False(stopped.Sharing);
 
         // And a second stop stays quiet.
-        Assert.True(ShareServiceOps.HandleStop(Req(ShareServiceOps.OpShareStop)).Ok);
+        Assert.True(_share.HandleStop(Req(ShareServiceOps.OpShareStop)).Ok);
     }
 
     [Fact]
     public void Start_can_be_re_enabled_after_a_stop()
     {
-        ShareServiceOps.HandleStart(Req(ShareServiceOps.OpShareStart));
-        ShareServiceOps.HandleStop(Req(ShareServiceOps.OpShareStop));
+        _share.HandleStart(Req(ShareServiceOps.OpShareStart));
+        _share.HandleStop(Req(ShareServiceOps.OpShareStop));
 
-        var restarted = DeviceHelperClient.ParseShareState(ShareServiceOps.HandleStart(Req(ShareServiceOps.OpShareStart)).ResultJson);
+        var restarted = DeviceHelperClient.ParseShareState(_share.HandleStart(Req(ShareServiceOps.OpShareStart)).ResultJson);
         Assert.True(restarted.Sharing);
     }
 
     [Fact]
     public void A_server_that_fails_to_start_reports_failure_and_leaves_nothing_running()
     {
-        ShareServiceOps.ResetForTests();
-        ShareServiceOps.ServerFactory = (_, _) => throw new InvalidOperationException("port in use");
+        _share.Dispose();
+        _share = new ShareServiceOps(_configPath, (_, _) => throw new InvalidOperationException("port in use"));
 
-        var start = ShareServiceOps.HandleStart(Req(ShareServiceOps.OpShareStart));
+        var start = _share.HandleStart(Req(ShareServiceOps.OpShareStart));
 
         Assert.False(start.Ok);
         Assert.Contains("port in use", start.Error);
 
         // Critically: status must not now claim we're sharing.
-        var status = DeviceHelperClient.ParseShareState(ShareServiceOps.HandleStatus(Req(ShareServiceOps.OpShareStatus)).ResultJson);
+        var status = DeviceHelperClient.ParseShareState(_share.HandleStatus(Req(ShareServiceOps.OpShareStatus)).ResultJson);
         Assert.False(status.Sharing);
     }
 
@@ -130,7 +136,7 @@ public class ShareHostingTests : IDisposable
         try
         {
             var payload = $$"""{"shareName":"Fox","port":7391,"libraryDb":{{System.Text.Json.JsonSerializer.Serialize(db)}}}""";
-            Assert.True(ShareServiceOps.HandleStart(Req(ShareServiceOps.OpShareStart, payload)).Ok);
+            Assert.True(_share.HandleStart(Req(ShareServiceOps.OpShareStart, payload)).Ok);
             Assert.Equal(db, MediaCache.CurrentDatabasePath);
         }
         finally
@@ -148,7 +154,7 @@ public class ShareHostingTests : IDisposable
         var before = MediaCache.CurrentDatabasePath;
 
         var payload = $$"""{"shareName":"Fox","port":7391,"libraryDb":{{System.Text.Json.JsonSerializer.Serialize(bad)}}}""";
-        Assert.True(ShareServiceOps.HandleStart(Req(ShareServiceOps.OpShareStart, payload)).Ok);
+        Assert.True(_share.HandleStart(Req(ShareServiceOps.OpShareStart, payload)).Ok);
 
         Assert.Equal(before, MediaCache.CurrentDatabasePath);
     }
@@ -173,15 +179,15 @@ public class ShareHostingTests : IDisposable
         try
         {
             var payload = $$"""{"shareName":"Fox Library","port":7391,"libraryDb":{{System.Text.Json.JsonSerializer.Serialize(db)}}}""";
-            Assert.True(ShareServiceOps.HandleStart(Req(ShareServiceOps.OpShareStart, payload)).Ok);
+            Assert.True(_share.HandleStart(Req(ShareServiceOps.OpShareStart, payload)).Ok);
 
             // The service dies (reboot, crash, update relaunch) and comes back empty-handed.
-            ShareServiceOps.ResetForTests();
+            RestartService();
             MediaCache.OverrideCachePath(null);
 
-            ShareServiceOps.RestorePersistedShare();
+            _share.RestorePersistedShare();
 
-            var state = DeviceHelperClient.ParseShareState(ShareServiceOps.HandleStatus(Req(ShareServiceOps.OpShareStatus)).ResultJson);
+            var state = DeviceHelperClient.ParseShareState(_share.HandleStatus(Req(ShareServiceOps.OpShareStatus)).ResultJson);
             Assert.True(state.Sharing);
             Assert.Equal("Fox Library", state.Name);
             Assert.Equal(7391, state.Port);
@@ -204,15 +210,15 @@ public class ShareHostingTests : IDisposable
         try
         {
             var payload = $$"""{"shareName":"Fox","port":7391,"libraryDb":{{System.Text.Json.JsonSerializer.Serialize(db)}}}""";
-            ShareServiceOps.HandleStart(Req(ShareServiceOps.OpShareStart, payload));
-            ShareServiceOps.HandleStop(Req(ShareServiceOps.OpShareStop));
+            _share.HandleStart(Req(ShareServiceOps.OpShareStart, payload));
+            _share.HandleStop(Req(ShareServiceOps.OpShareStop));
 
-            Assert.False(File.Exists(ShareServiceOps.ConfigPath));
+            Assert.False(File.Exists(_configPath));
 
-            ShareServiceOps.ResetForTests();
-            ShareServiceOps.RestorePersistedShare();
+            RestartService();
+            _share.RestorePersistedShare();
 
-            var state = DeviceHelperClient.ParseShareState(ShareServiceOps.HandleStatus(Req(ShareServiceOps.OpShareStatus)).ResultJson);
+            var state = DeviceHelperClient.ParseShareState(_share.HandleStatus(Req(ShareServiceOps.OpShareStatus)).ResultJson);
             Assert.False(state.Sharing);
         }
         finally
@@ -227,12 +233,12 @@ public class ShareHostingTests : IDisposable
     {
         // A start that never named a database can't be replayed - restoring it would
         // serve the service account's empty library, the bug the payload exists to fix.
-        ShareServiceOps.HandleStart(Req(ShareServiceOps.OpShareStart, """{"shareName":"Fox","port":7391}"""));
-        ShareServiceOps.ResetForTests();
+        _share.HandleStart(Req(ShareServiceOps.OpShareStart, """{"shareName":"Fox","port":7391}"""));
+        RestartService();
 
-        ShareServiceOps.RestorePersistedShare();
+        _share.RestorePersistedShare();
 
-        var state = DeviceHelperClient.ParseShareState(ShareServiceOps.HandleStatus(Req(ShareServiceOps.OpShareStatus)).ResultJson);
+        var state = DeviceHelperClient.ParseShareState(_share.HandleStatus(Req(ShareServiceOps.OpShareStatus)).ResultJson);
         Assert.False(state.Sharing);
     }
 
@@ -243,14 +249,14 @@ public class ShareHostingTests : IDisposable
         File.WriteAllBytes(db, [1]);
 
         var payload = $$"""{"shareName":"Fox","port":7391,"libraryDb":{{System.Text.Json.JsonSerializer.Serialize(db)}}}""";
-        ShareServiceOps.HandleStart(Req(ShareServiceOps.OpShareStart, payload));
-        ShareServiceOps.ResetForTests();
+        _share.HandleStart(Req(ShareServiceOps.OpShareStart, payload));
+        RestartService();
         MediaCache.OverrideCachePath(null);
         File.Delete(db);
 
-        ShareServiceOps.RestorePersistedShare();
+        _share.RestorePersistedShare();
 
-        var state = DeviceHelperClient.ParseShareState(ShareServiceOps.HandleStatus(Req(ShareServiceOps.OpShareStatus)).ResultJson);
+        var state = DeviceHelperClient.ParseShareState(_share.HandleStatus(Req(ShareServiceOps.OpShareStatus)).ResultJson);
         Assert.False(state.Sharing);
     }
 
@@ -260,11 +266,11 @@ public class ShareHostingTests : IDisposable
     [InlineData("null")]
     public void Restore_survives_a_corrupt_config(string junk)
     {
-        File.WriteAllText(ShareServiceOps.ConfigPath, junk);
+        File.WriteAllText(_configPath, junk);
 
-        ShareServiceOps.RestorePersistedShare();
+        _share.RestorePersistedShare();
 
-        var state = DeviceHelperClient.ParseShareState(ShareServiceOps.HandleStatus(Req(ShareServiceOps.OpShareStatus)).ResultJson);
+        var state = DeviceHelperClient.ParseShareState(_share.HandleStatus(Req(ShareServiceOps.OpShareStatus)).ResultJson);
         Assert.False(state.Sharing);
     }
 

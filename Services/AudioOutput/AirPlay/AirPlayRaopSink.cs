@@ -355,7 +355,7 @@ internal sealed class AirPlayRaopSink : IAudioSink, IRemoteControllableSink
     /// played. Connecting on select is also what pays for pairing, the handshake and the
     /// receiver's two-second buffer before the music starts instead of after.
     /// </summary>
-    internal static bool HoldSessionOnSelect { get; set; } = true;
+    internal const bool HoldSessionOnSelect = true;
 
     /// <summary>True once real audio - not the pump's silence - has passed through.</summary>
     private volatile bool _audioArrived;

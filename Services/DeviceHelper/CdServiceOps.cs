@@ -12,7 +12,7 @@ namespace OrgZ.Services.DeviceHelper;
 /// file exactly as it does for the UAC helper - same contract, zero prompts, and the
 /// job runs to completion even if the GUI process exits (a started disc must finish).
 /// </summary>
-public static class CdServiceOps
+public sealed class CdServiceOps
 {
     private static readonly ILogger _log = Logging.For("CdServiceOps");
 
@@ -23,20 +23,30 @@ public static class CdServiceOps
 
     // One disc job at a time: two concurrent SCSI writers on optical hardware is a
     // coaster factory. 0 = idle, 1 = running.
-    private static int _busy;
+    private int _busy;
 
     // The job currently running, so a relaunched GUI can find its progress file and
     // reattach instead of showing nothing while a burn is still going.
-    private static CdRunPayload? _current;
+    private CdRunPayload? _current;
 
     /// <summary>The in-flight disc job, or null when idle.</summary>
-    internal static CdRunPayload? CurrentJob => Volatile.Read(ref _current);
+    internal CdRunPayload? CurrentJob => Volatile.Read(ref _current);
 
-    /// <summary>Test seam: the spec runner (default: the real CdHelperMode core).</summary>
-    internal static Func<string, string, int> Runner = CdHelperMode.RunSpec;
+    // Runs one spec file to its end and returns the exit code.
+    private readonly Func<string, string, int> _runner;
+
+    public CdServiceOps() : this(CdHelperMode.RunSpec)
+    {
+    }
+
+    /// <summary>For a test: the same op with a stand-in for the code that drives the drive.</summary>
+    internal CdServiceOps(Func<string, string, int> runner)
+    {
+        _runner = runner;
+    }
 
     /// <summary>Called once from the --device-helper entry before the daemon serves.</summary>
-    public static void RegisterAll()
+    public void Register()
     {
         DeviceHelperDaemon.RegisterOp(OpCdRun, HandleCdRun);
     }
@@ -65,7 +75,7 @@ public static class CdServiceOps
         }
     }
 
-    internal static DeviceHelperProtocol.Response HandleCdRun(DeviceHelperProtocol.Request request)
+    internal DeviceHelperProtocol.Response HandleCdRun(DeviceHelperProtocol.Request request)
     {
         var payload = ParsePayload(request.PayloadJson);
         if (payload is null)
@@ -101,7 +111,7 @@ public static class CdServiceOps
         {
             try
             {
-                var exit = Runner(payload.SpecPath, payload.ProgressPath);
+                var exit = _runner(payload.SpecPath, payload.ProgressPath);
                 _log.Information("cd-run finished with exit {Exit} (spec {Spec})", exit, payload.SpecPath);
             }
             catch (Exception ex)

@@ -11,7 +11,7 @@ namespace OrgZ.Services.Sharing;
 /// Hosts the library share inside the background service, so a closed GUI doesn't take
 /// the library off the air. Three ops: share-start, share-stop, share-status.
 /// </summary>
-public static class ShareServiceOps
+public sealed class ShareServiceOps : IDisposable
 {
     private static readonly ILogger _log = Logging.For("ShareServiceOps");
 
@@ -22,8 +22,8 @@ public static class ShareServiceOps
     /// <summary>Default share port - IANA-unassigned, stable so firewall rules stick.</summary>
     public const int DefaultPort = 7391;
 
-    private static readonly Lock _gate = new();
-    private static LibraryShareServer? _server;
+    private readonly Lock _gate = new();
+    private LibraryShareServer? _server;
 
     /// <summary>
     /// Where the live share's config survives a service restart. Deliberately the daemon
@@ -31,21 +31,37 @@ public static class ShareServiceOps
     /// privileged process at whatever database this file names, so only the service and
     /// administrators may be able to write it.
     /// </summary>
-    internal static string ConfigPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "OrgZ", "share.json");
+    internal static string DefaultConfigPath => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "OrgZ", "share.json");
+
+    /// <summary>The config file of this object.</summary>
+    internal string ConfigPath { get; }
 
     private static readonly JsonSerializerOptions _configJson = new() { PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
 
     public sealed record ShareStartPayload(string? ShareName, int? Port, string? LibraryDb = null);
 
-    /// <summary>Test seam: builds (and starts) the server.</summary>
-    internal static Func<string, int, LibraryShareServer> ServerFactory = (name, port) =>
+    // Builds and starts the server for a share name and a port.
+    private readonly Func<string, int, LibraryShareServer> _serverFactory;
+
+    public ShareServiceOps() : this(DefaultConfigPath, StartServer)
+    {
+    }
+
+    /// <summary>For a test: its own config file and a stand-in for the server start.</summary>
+    internal ShareServiceOps(string configPath, Func<string, int, LibraryShareServer> serverFactory)
+    {
+        ConfigPath = configPath;
+        _serverFactory = serverFactory;
+    }
+
+    private static LibraryShareServer StartServer(string name, int port)
     {
         var server = new LibraryShareServer(name, port);
         server.Start();
         return server;
-    };
+    }
 
-    public static void RegisterAll()
+    public void Register()
     {
         DeviceHelperDaemon.RegisterOp(OpShareStart, HandleStart);
         DeviceHelperDaemon.RegisterOp(OpShareStop, HandleStop);
@@ -81,7 +97,7 @@ public static class ShareServiceOps
     internal static string ResolveName(string? requested)
         => string.IsNullOrWhiteSpace(requested) ? $"{Environment.MachineName} Library" : requested.Trim();
 
-    internal static DeviceHelperProtocol.Response HandleStart(DeviceHelperProtocol.Request request)
+    internal DeviceHelperProtocol.Response HandleStart(DeviceHelperProtocol.Request request)
     {
         var payload = ParseStartPayload(request.PayloadJson);
         var name = ResolveName(payload.ShareName);
@@ -125,7 +141,7 @@ public static class ShareServiceOps
 
             try
             {
-                _server = ServerFactory(name, port);
+                _server = _serverFactory(name, port);
                 _log.Information("Library share started: \"{Name}\" on {Port}", name, port);
                 PersistConfig(name, port, adopted ? payload.LibraryDb : null);
                 return Ok(_server);
@@ -139,7 +155,7 @@ public static class ShareServiceOps
         }
     }
 
-    internal static DeviceHelperProtocol.Response HandleStop(DeviceHelperProtocol.Request request)
+    internal DeviceHelperProtocol.Response HandleStop(DeviceHelperProtocol.Request request)
     {
         lock (_gate)
         {
@@ -152,7 +168,7 @@ public static class ShareServiceOps
             JsonSerializer.Serialize(new { sharing = false }));
     }
 
-    internal static DeviceHelperProtocol.Response HandleStatus(DeviceHelperProtocol.Request request)
+    internal DeviceHelperProtocol.Response HandleStatus(DeviceHelperProtocol.Request request)
     {
         lock (_gate)
         {
@@ -172,7 +188,7 @@ public static class ShareServiceOps
     // config down and the daemon replays it at startup. Stop retires the config -
     // a share turned off stays off across restarts.
 
-    private static void PersistConfig(string name, int port, string? libraryDb)
+    private void PersistConfig(string name, int port, string? libraryDb)
     {
         try
         {
@@ -186,7 +202,7 @@ public static class ShareServiceOps
         }
     }
 
-    private static void DeleteConfig()
+    private void DeleteConfig()
     {
         try
         {
@@ -203,7 +219,7 @@ public static class ShareServiceOps
     /// at boot the service can come up before any NIC has an address, and the mDNS
     /// advertiser enumerates interfaces exactly once at Start.
     /// </summary>
-    public static async Task RestoreOnStartupAsync()
+    public async Task RestoreOnStartupAsync()
     {
         if (!File.Exists(ConfigPath))
         {
@@ -223,7 +239,7 @@ public static class ShareServiceOps
     /// restoring one without it would serve the daemon account's empty library, which is
     /// the exact bug the libraryDb payload exists to fix.
     /// </summary>
-    internal static void RestorePersistedShare()
+    internal void RestorePersistedShare()
     {
         ShareStartPayload? config;
         try
@@ -258,7 +274,7 @@ public static class ShareServiceOps
             var port = ResolvePort(config.Port);
             try
             {
-                _server = ServerFactory(name, port);
+                _server = _serverFactory(name, port);
                 _log.Information("Library share restored: \"{Name}\" on {Port}, serving {Db}", name, port, config.LibraryDb);
             }
             catch (Exception ex)
@@ -269,8 +285,11 @@ public static class ShareServiceOps
         }
     }
 
-    /// <summary>Test hook: drops any running share without going through the op.</summary>
-    internal static void ResetForTests()
+    /// <summary>
+    /// Ends the running share and keeps its config file: what the end of the service process
+    /// does. The share-stop op is the one that removes the config.
+    /// </summary>
+    public void Dispose()
     {
         lock (_gate)
         {

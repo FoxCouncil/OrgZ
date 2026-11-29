@@ -50,7 +50,7 @@ public class SyncServiceOpsTests
     [Fact]
     public void Garbage_payload_is_refused()
     {
-        var resp = SyncServiceOps.HandleSyncRun(SyncRun("nope"));
+        var resp = new SyncServiceOps().HandleSyncRun(SyncRun("nope"));
         Assert.False(resp.Ok);
         Assert.Contains("mediaIds", resp.Error);
     }
@@ -60,17 +60,16 @@ public class SyncServiceOpsTests
     {
         var release = new ManualResetEventSlim(false);
         var started = new ManualResetEventSlim(false);
-        var original = SyncServiceOps.Runner;
 
         try
         {
-            SyncServiceOps.Runner = _ => Task.Run(() => { started.Set(); release.Wait(TimeSpan.FromSeconds(10)); });
+            var ops = new SyncServiceOps(_ => Task.Run(() => { started.Set(); release.Wait(TimeSpan.FromSeconds(10)); }));
             const string payload = """{"mountPath":"E:\\","progressPath":"p.jsonl","mediaIds":["a"]}""";
 
-            Assert.True(SyncServiceOps.HandleSyncRun(SyncRun(payload)).Ok);
+            Assert.True(ops.HandleSyncRun(SyncRun(payload)).Ok);
             Assert.True(started.Wait(TimeSpan.FromSeconds(5)), "runner never started");
 
-            var second = SyncServiceOps.HandleSyncRun(SyncRun(payload));
+            var second = ops.HandleSyncRun(SyncRun(payload));
             Assert.False(second.Ok);
             Assert.Contains("already running", second.Error);
 
@@ -80,7 +79,7 @@ public class SyncServiceOpsTests
             for (int i = 0; i < 100 && !accepted; i++)
             {
                 await Task.Delay(50);
-                accepted = SyncServiceOps.HandleSyncRun(SyncRun(payload)).Ok;
+                accepted = ops.HandleSyncRun(SyncRun(payload)).Ok;
             }
 
             Assert.True(accepted, "gate never released");
@@ -88,7 +87,6 @@ public class SyncServiceOpsTests
         finally
         {
             release.Set();
-            SyncServiceOps.Runner = original;
         }
     }
 

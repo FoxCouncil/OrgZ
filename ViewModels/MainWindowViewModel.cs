@@ -1761,12 +1761,6 @@ internal partial class MainWindowViewModel : ObservableObject, IDisposable
 
         ButtonPlayPausePadding = ICON_PLAY_PADDING;
 
-        // Multi-pressing CDs ask which release this disc actually is; the answer is
-        // cached per DiscID, so it's asked once. Cleared in Dispose - the delegate
-        // captures this VM.
-        CdAudioService.ChooseRelease = candidates =>
-            Dispatcher.UIThread.InvokeAsync(() => PickCdReleaseAsync(candidates));
-
         Podcasts = new PodcastsViewModel(this);
         Audiobooks = new AudiobooksViewModel(this);
         // Load persisted subscriptions up front so the store's left-column "Subscribed" section and
@@ -5054,9 +5048,6 @@ internal partial class MainWindowViewModel : ObservableObject, IDisposable
     public void Dispose()
     {
         _vmCts.Cancel();   // stop background loops (job reattach polling) before teardown
-
-        // The release-picker delegate captures this VM - a stale hook would drive a dead window.
-        CdAudioService.ChooseRelease = null;
 
         // Detach from the process-wide singletons first: they outlive this ViewModel, and a
         // handler left attached keeps the whole VM (and its window) alive and reachable.

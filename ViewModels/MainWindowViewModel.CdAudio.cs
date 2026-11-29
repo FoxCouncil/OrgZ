@@ -148,7 +148,9 @@ internal partial class MainWindowViewModel
                     continue;
                 }
 
-                var discInfo = await CdAudioService.ReadDiscAsync(_vlc, drive);
+                // Multi-pressing CDs ask which release this disc is; the answer is cached per
+                // disc id, so it is asked once.
+                var discInfo = await CdAudioService.ReadDiscAsync(_vlc, drive, candidates => Dispatcher.UIThread.InvokeAsync(() => PickCdReleaseAsync(candidates)));
 
                 if (discInfo.Tracks.Count == 0)
                 {
