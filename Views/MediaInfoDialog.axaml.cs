@@ -611,7 +611,7 @@ public partial class MediaInfoDialog : Window
             // A bundled station reloads from the embedded catalogue every launch, and an
             // upserted Media row would be purged at startup anyway (RemoveLegacyRadioSources).
             // Its rename persists in the RadioState overlay instead.
-            Services.MediaCache.SetRadioTitle(_item.Id, _item.Title);
+            Services.RadioStore.SetRadioTitle(_item.Id, _item.Title);
         }
         // Podcasts aren't persisted in the main library cache yet, so skip the
         // upsert -- saving an Options edit on a podcast still updates the live

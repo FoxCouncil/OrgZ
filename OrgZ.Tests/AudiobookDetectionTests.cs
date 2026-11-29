@@ -276,7 +276,7 @@ public class AudiobookMediaCacheTests : IDisposable
     {
         _tempDbPath = Path.Combine(Path.GetTempPath(), $"orgz-test-{Guid.NewGuid():N}.db");
         MediaCache.OverrideCachePath(_tempDbPath);
-        MediaCache.EnsureCreated();
+        LibrarySchema.EnsureCreated();
     }
 
     public void Dispose()

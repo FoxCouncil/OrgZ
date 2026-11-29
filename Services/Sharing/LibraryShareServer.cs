@@ -61,7 +61,7 @@ public sealed class LibraryShareServer : IDisposable
         {
             playlists.Add(new ServedPlaylist(favorites.Name, favorites.TrackIds, "favorites"));
         }
-        playlists.AddRange(MediaCache.LoadAllPlaylists().Select(p => new ServedPlaylist(p.Name, MediaCache.GetPlaylistTrackIds(p.Id), Folder: PlaylistFolderSync.NormalizeFolder(p.Folder), Year: p.Year)));
+        playlists.AddRange(PlaylistStore.LoadAllPlaylists().Select(p => new ServedPlaylist(p.Name, PlaylistStore.GetPlaylistTrackIds(p.Id), Folder: PlaylistFolderSync.NormalizeFolder(p.Folder), Year: p.Year)));
         return playlists;
     }
 

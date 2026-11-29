@@ -63,7 +63,7 @@ internal static class Program
 
         // Same three stores App opens at startup. Without them the empty scratch database has
         // no schema and anything that queries it throws instead of returning nothing.
-        MediaCache.EnsureCreated();
+        LibrarySchema.EnsureCreated();
         OrgZ.Services.Podcast.PodcastCache.EnsureCreated();
         OrgZ.Services.Media.AcquisitionStore.EnsureCreated();
 
@@ -658,8 +658,8 @@ internal static class Program
 
         static void SeedPlaylist(string name, IEnumerable<MediaItem> items)
         {
-            var id = MediaCache.CreatePlaylist(name, "M3U8", $@"D:\Music\{name}.m3u8");
-            MediaCache.ReplacePlaylistTracks(id, items.Select(t => t.Id));
+            var id = PlaylistStore.CreatePlaylist(name, "M3U8", $@"D:\Music\{name}.m3u8");
+            PlaylistStore.ReplacePlaylistTracks(id, items.Select(t => t.Id));
         }
     }
 

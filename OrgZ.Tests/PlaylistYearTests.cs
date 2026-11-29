@@ -118,17 +118,17 @@ public class PlaylistYearTests : IDisposable
     public void The_library_stores_sets_and_clears_the_year()
     {
         MediaCache.OverrideCachePath(_dbPath);
-        MediaCache.EnsureCreated();
+        LibrarySchema.EnsureCreated();
 
-        var dated = MediaCache.CreatePlaylist("Kylie", year: 1988);
-        var undated = MediaCache.CreatePlaylist("Mix");
-        Assert.Equal(1988, MediaCache.LoadAllPlaylists().Single(p => p.Id == dated).Year);
-        Assert.Null(MediaCache.LoadAllPlaylists().Single(p => p.Id == undated).Year);
+        var dated = PlaylistStore.CreatePlaylist("Kylie", year: 1988);
+        var undated = PlaylistStore.CreatePlaylist("Mix");
+        Assert.Equal(1988, PlaylistStore.LoadAllPlaylists().Single(p => p.Id == dated).Year);
+        Assert.Null(PlaylistStore.LoadAllPlaylists().Single(p => p.Id == undated).Year);
 
-        MediaCache.SetPlaylistYear(undated, 2004);
-        MediaCache.SetPlaylistYear(dated, null);
-        Assert.Equal(2004, MediaCache.LoadAllPlaylists().Single(p => p.Id == undated).Year);
-        Assert.Null(MediaCache.LoadAllPlaylists().Single(p => p.Id == dated).Year);
+        PlaylistStore.SetPlaylistYear(undated, 2004);
+        PlaylistStore.SetPlaylistYear(dated, null);
+        Assert.Equal(2004, PlaylistStore.LoadAllPlaylists().Single(p => p.Id == undated).Year);
+        Assert.Null(PlaylistStore.LoadAllPlaylists().Single(p => p.Id == dated).Year);
     }
 
     [Fact]
@@ -148,15 +148,15 @@ public class PlaylistYearTests : IDisposable
         SqliteConnection.ClearAllPools();
 
         MediaCache.OverrideCachePath(_dbPath);
-        MediaCache.EnsureCreated();
+        LibrarySchema.EnsureCreated();
 
-        var old = Assert.Single(MediaCache.LoadAllPlaylists());
+        var old = Assert.Single(PlaylistStore.LoadAllPlaylists());
         Assert.Equal("Old One", old.Name);
         Assert.Equal("New Albums", old.Folder);
         Assert.Null(old.Year);
 
-        MediaCache.SetPlaylistYear(old.Id, 1988);
-        Assert.Equal(1988, Assert.Single(MediaCache.LoadAllPlaylists()).Year);
+        PlaylistStore.SetPlaylistYear(old.Id, 1988);
+        Assert.Equal(1988, Assert.Single(PlaylistStore.LoadAllPlaylists()).Year);
     }
 
     [Fact]
@@ -165,7 +165,7 @@ public class PlaylistYearTests : IDisposable
         // Every rewrite - a reorder, a rename, a folder move - writes the file from what the library
         // holds. Anything the writer didn't pass through would be gone after the first edit.
         MediaCache.OverrideCachePath(_dbPath);
-        MediaCache.EnsureCreated();
+        LibrarySchema.EnsureCreated();
 
         var first = Touch("Kylie/01.flac");
         var second = Touch("Kylie/02.flac");
@@ -173,8 +173,8 @@ public class PlaylistYearTests : IDisposable
         File.WriteAllText(file, $"#EXTM3U\n#PLAYLIST:Kylie\n#ORGZ-YEAR:1988\n{first}\n{second}\n");
 
         var imported = PlaylistImporter.Import(file);
-        var id = MediaCache.CreatePlaylist("Kylie", "M3U8", file, imported.Folder, imported.Year);
-        var playlist = MediaCache.LoadAllPlaylists().Single(p => p.Id == id);
+        var id = PlaylistStore.CreatePlaylist("Kylie", "M3U8", file, imported.Folder, imported.Year);
+        var playlist = PlaylistStore.LoadAllPlaylists().Single(p => p.Id == id);
 
         // Reordered, then renamed, then moved to a folder.
         PlaylistFolderSync.WriteTo(file, _root, playlist.Name, [Track(second, "Two"), Track(first, "One")], playlist.Folder, playlist.Year);

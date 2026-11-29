@@ -24,7 +24,7 @@ internal partial class MainWindowViewModel
     {
         UpdateTitle();
 
-        MediaCache.EnsureCreated();
+        LibrarySchema.EnsureCreated();
         Services.Podcast.PodcastCache.EnsureCreated();
         Services.Media.AcquisitionStore.EnsureCreated();
 
@@ -33,7 +33,7 @@ internal partial class MainWindowViewModel
         // SQLite is reserved for user-added personal streams.
         try
         {
-            var purged = await Task.Run(MediaCache.RemoveLegacyRadioSources);
+            var purged = await Task.Run(RadioStore.RemoveLegacyRadioSources);
             if (purged > 0)
             {
                 _log.Information("Purged {Purged} legacy radio rows from cache", purged);
@@ -60,7 +60,7 @@ internal partial class MainWindowViewModel
 
             // Re-apply persisted user state (favorites, plays, renames) over the freshly
             // loaded catalogue - bundled stations have no Media rows to remember it in.
-            var radioState = await Task.Run(MediaCache.LoadRadioState);
+            var radioState = await Task.Run(RadioStore.LoadRadioState);
             foreach (var s in bundled)
             {
                 if (radioState.TryGetValue(s.Id, out var st))
@@ -360,13 +360,13 @@ internal partial class MainWindowViewModel
 
         // Playlists that predate folder sync have no file yet. Write them out first so every
         // playlist is file-backed and the pass below has a single kind of thing to reconcile.
-        foreach (var unbacked in MediaCache.LoadAllPlaylists().Where(p => string.IsNullOrEmpty(p.SourcePath) && p.Source != "Share"))
+        foreach (var unbacked in PlaylistStore.LoadAllPlaylists().Where(p => string.IsNullOrEmpty(p.SourcePath) && p.Source != "Share"))
         {
             ExportPlaylistFile(unbacked.Id);
         }
 
         var files = PlaylistFolderSync.Discover(App.FolderPath);
-        var known = MediaCache.LoadAllPlaylists()
+        var known = PlaylistStore.LoadAllPlaylists()
             .Where(p => !string.IsNullOrEmpty(p.SourcePath))
             .ToDictionary(p => p.SourcePath, StringComparer.OrdinalIgnoreCase);
 
@@ -397,31 +397,31 @@ internal partial class MainWindowViewModel
 
                 if (known.TryGetValue(file, out var existing))
                 {
-                    MediaCache.ReplacePlaylistTracks(existing.Id, mediaIds);
+                    PlaylistStore.ReplacePlaylistTracks(existing.Id, mediaIds);
 
                     if (!string.Equals(existing.Name, name, StringComparison.Ordinal))
                     {
-                        MediaCache.RenamePlaylist(existing.Id, name);
+                        PlaylistStore.RenamePlaylist(existing.Id, name);
                     }
 
                     // The file's #ORGZ-FOLDER directive is as authoritative as its tracks.
                     if (!string.Equals(PlaylistFolderSync.NormalizeFolder(existing.Folder), folder, StringComparison.Ordinal))
                     {
-                        MediaCache.SetPlaylistFolder(existing.Id, folder);
+                        PlaylistStore.SetPlaylistFolder(existing.Id, folder);
                     }
 
                     // So is its #ORGZ-YEAR - including a year taken out of the file by hand.
                     if (existing.Year != result.Year)
                     {
-                        MediaCache.SetPlaylistYear(existing.Id, result.Year);
+                        PlaylistStore.SetPlaylistYear(existing.Id, result.Year);
                     }
 
                     known.Remove(file);
                 }
                 else
                 {
-                    var id = MediaCache.CreatePlaylist(name, "M3U8", file, folder, result.Year);
-                    MediaCache.ReplacePlaylistTracks(id, mediaIds);
+                    var id = PlaylistStore.CreatePlaylist(name, "M3U8", file, folder, result.Year);
+                    PlaylistStore.ReplacePlaylistTracks(id, mediaIds);
                 }
 
                 _log.Information("Playlist {Name}: {Matched}/{Total} track(s) matched from {File}",
@@ -440,7 +440,7 @@ internal partial class MainWindowViewModel
         {
             foreach (var orphan in known.Values)
             {
-                MediaCache.DeletePlaylist(orphan.Id);
+                PlaylistStore.DeletePlaylist(orphan.Id);
                 changed = true;
                 _log.Information("Removed playlist {Name}; {Path} no longer exists", orphan.Name, orphan.SourcePath);
             }

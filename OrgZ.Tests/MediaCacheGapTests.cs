@@ -18,7 +18,7 @@ public class MediaCacheGapTests : IDisposable
     {
         _tempDbPath = Path.Combine(Path.GetTempPath(), $"orgz-test-{Guid.NewGuid():N}.db");
         MediaCache.OverrideCachePath(_tempDbPath);
-        MediaCache.EnsureCreated();
+        LibrarySchema.EnsureCreated();
     }
 
     public void Dispose()
@@ -144,7 +144,7 @@ public class MediaCacheGapTests : IDisposable
         // RemoveLibraryFiles must filter on the local-file kinds so it can't accidentally
         // drop a radio row even if a caller passes a radio ID by mistake.
         MediaCache.UpsertMusic(Music("track-1"));
-        MediaCache.UpsertRadioStations([Radio("station-1", title: "BBC Radio 1")]);
+        RadioStore.UpsertRadioStations([Radio("station-1", title: "BBC Radio 1")]);
 
         MediaCache.RemoveLibraryFiles(["track-1", "station-1"]);   // try removing both as library files
 
@@ -165,7 +165,7 @@ public class MediaCacheGapTests : IDisposable
             Radio("rb-2", title: "SomaFM Drone Zone", country: "United States",   source: "user", codec: "aac", bitrate: 64),
         };
 
-        MediaCache.UpsertRadioStations(stations);
+        RadioStore.UpsertRadioStations(stations);
         var loaded = MediaCache.LoadAll().Where(i => i.Kind == MediaKind.Radio).ToList();
 
         Assert.Equal(2, loaded.Count);
@@ -176,8 +176,8 @@ public class MediaCacheGapTests : IDisposable
     [Fact]
     public void UpsertRadioStations_replaces_existing_by_id()
     {
-        MediaCache.UpsertRadioStations([Radio("rb-1", title: "Original")]);
-        MediaCache.UpsertRadioStations([Radio("rb-1", title: "Updated")]);
+        RadioStore.UpsertRadioStations([Radio("rb-1", title: "Original")]);
+        RadioStore.UpsertRadioStations([Radio("rb-1", title: "Updated")]);
 
         var loaded = MediaCache.LoadAll().Where(i => i.Kind == MediaKind.Radio).ToList();
         Assert.Single(loaded);
@@ -189,7 +189,7 @@ public class MediaCacheGapTests : IDisposable
     [Fact]
     public void GetCdMetadata_returns_null_when_no_entry()
     {
-        Assert.Null(MediaCache.GetCdMetadata("nonexistent-disc-id"));
+        Assert.Null(CdMetadataStore.GetCdMetadata("nonexistent-disc-id"));
     }
 
     [Fact]
@@ -206,8 +206,8 @@ public class MediaCacheGapTests : IDisposable
             CoverArt = [0xFF, 0xD8, 0xFF, 0xE0],   // JPEG SOI bytes
         };
 
-        MediaCache.SaveCdMetadata(meta);
-        var loaded = MediaCache.GetCdMetadata("disc-abc");
+        CdMetadataStore.SaveCdMetadata(meta);
+        var loaded = CdMetadataStore.GetCdMetadata("disc-abc");
 
         Assert.NotNull(loaded);
         Assert.Equal(meta.DiscId, loaded!.DiscId);
@@ -228,8 +228,8 @@ public class MediaCacheGapTests : IDisposable
             // Everything else null
         };
 
-        MediaCache.SaveCdMetadata(meta);
-        var loaded = MediaCache.GetCdMetadata("disc-bare");
+        CdMetadataStore.SaveCdMetadata(meta);
+        var loaded = CdMetadataStore.GetCdMetadata("disc-bare");
 
         Assert.NotNull(loaded);
         Assert.Equal("disc-bare", loaded!.DiscId);
@@ -244,9 +244,9 @@ public class MediaCacheGapTests : IDisposable
     [Fact]
     public void SaveCdMetadata_overwrites_existing_disc_id()
     {
-        MediaCache.SaveCdMetadata(new CachedCdMetadata { DiscId = "d1", Artist = "Original" });
-        MediaCache.SaveCdMetadata(new CachedCdMetadata { DiscId = "d1", Artist = "Updated" });
+        CdMetadataStore.SaveCdMetadata(new CachedCdMetadata { DiscId = "d1", Artist = "Original" });
+        CdMetadataStore.SaveCdMetadata(new CachedCdMetadata { DiscId = "d1", Artist = "Updated" });
 
-        Assert.Equal("Updated", MediaCache.GetCdMetadata("d1")!.Artist);
+        Assert.Equal("Updated", CdMetadataStore.GetCdMetadata("d1")!.Artist);
     }
 }

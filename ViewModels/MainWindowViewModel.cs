@@ -3513,7 +3513,7 @@ internal partial class MainWindowViewModel : ObservableObject, IDisposable
         {
             // Bundled stations have no Media row - the UPDATEs above would hit zero rows
             // and this play would vanish at restart. Their state lives in RadioState.
-            MediaCache.BumpRadioPlay(station.Id, station.LastPlayed.Value);
+            RadioStore.BumpRadioPlay(station.Id, station.LastPlayed.Value);
         }
         RememberLastTrack(station);
 
@@ -4481,7 +4481,7 @@ internal partial class MainWindowViewModel : ObservableObject, IDisposable
     {
         if (item.Kind == MediaKind.Radio && item.Source != "user")
         {
-            MediaCache.SetRadioFavorite(item.Id, item.IsFavorite);
+            RadioStore.SetRadioFavorite(item.Id, item.IsFavorite);
             return;
         }
 
@@ -4557,7 +4557,7 @@ internal partial class MainWindowViewModel : ObservableObject, IDisposable
             return;
         }
 
-        MediaCache.RemoveUserStation(station.Id);
+        RadioStore.RemoveUserStation(station.Id);
         _allItems.Remove(station);
         InvalidateView("Radio");
         InvalidateView("Favorites");
@@ -4601,7 +4601,7 @@ internal partial class MainWindowViewModel : ObservableObject, IDisposable
             Tags = genreEnum == RadioGenre.Unknown ? null : genreEnum.DisplayName(),
         };
 
-        MediaCache.UpsertRadioStations([station]);
+        RadioStore.UpsertRadioStations([station]);
         _allItems.Add(station);
 
         // Rebuild (not just re-filter) so a genre new to the dataset shows up

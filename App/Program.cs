@@ -328,7 +328,7 @@ internal class Program
 
     private static void OpenAppDataStores()
     {
-        MediaCache.EnsureCreated();
+        LibrarySchema.EnsureCreated();
         StartupTrace.Mark("library db");
         Services.Podcast.PodcastCache.EnsureCreated();
         StartupTrace.Mark("podcast db");

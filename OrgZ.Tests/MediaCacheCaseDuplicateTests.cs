@@ -80,7 +80,7 @@ public class MediaCacheCaseDuplicateTests : IDisposable
         using (var open = new SqliteConnection($"Data Source={dbPath}"))
         {
             open.Open();
-            MediaCache.MergeCaseOnlyDuplicates(open);
+            LibrarySchema.MergeCaseOnlyDuplicates(open);
         }
         SqliteConnection.ClearAllPools();
 
@@ -142,7 +142,7 @@ public class MediaCacheCaseDuplicateTests : IDisposable
             open.Open();
 
             // The volume says they are two files.
-            MediaCache.MergeCaseOnlyDuplicates(open, (_, _) => false);
+            LibrarySchema.MergeCaseOnlyDuplicates(open, (_, _) => false);
         }
         SqliteConnection.ClearAllPools();
 

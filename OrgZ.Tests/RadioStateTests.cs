@@ -16,7 +16,7 @@ public class RadioStateTests : IDisposable
     {
         _tempDbPath = Path.Combine(Path.GetTempPath(), $"orgz-test-{Guid.NewGuid():N}.db");
         MediaCache.OverrideCachePath(_tempDbPath);
-        MediaCache.EnsureCreated();
+        LibrarySchema.EnsureCreated();
     }
 
     public void Dispose()
@@ -28,13 +28,13 @@ public class RadioStateTests : IDisposable
     [Fact]
     public void Favorite_round_trips_without_a_media_row()
     {
-        MediaCache.SetRadioFavorite("rb:station-1", true);
+        RadioStore.SetRadioFavorite("rb:station-1", true);
 
-        var state = MediaCache.LoadRadioState();
+        var state = RadioStore.LoadRadioState();
         Assert.True(state["rb:station-1"].IsFavorite);
 
-        MediaCache.SetRadioFavorite("rb:station-1", false);
-        Assert.False(MediaCache.LoadRadioState()["rb:station-1"].IsFavorite);
+        RadioStore.SetRadioFavorite("rb:station-1", false);
+        Assert.False(RadioStore.LoadRadioState()["rb:station-1"].IsFavorite);
     }
 
     [Fact]
@@ -43,10 +43,10 @@ public class RadioStateTests : IDisposable
         var first = new DateTime(2026, 8, 1, 12, 0, 0, DateTimeKind.Utc);
         var second = new DateTime(2026, 8, 2, 18, 30, 0, DateTimeKind.Utc);
 
-        MediaCache.BumpRadioPlay("rb:station-1", first);
-        MediaCache.BumpRadioPlay("rb:station-1", second);
+        RadioStore.BumpRadioPlay("rb:station-1", first);
+        RadioStore.BumpRadioPlay("rb:station-1", second);
 
-        var state = MediaCache.LoadRadioState()["rb:station-1"];
+        var state = RadioStore.LoadRadioState()["rb:station-1"];
         Assert.Equal(2, state.PlayCount);
         Assert.Equal(second, state.LastPlayed!.Value.ToUniversalTime());
     }
@@ -54,22 +54,22 @@ public class RadioStateTests : IDisposable
     [Fact]
     public void Title_override_sets_and_clears()
     {
-        MediaCache.SetRadioTitle("rb:station-1", "My Better Name");
-        Assert.Equal("My Better Name", MediaCache.LoadRadioState()["rb:station-1"].TitleOverride);
+        RadioStore.SetRadioTitle("rb:station-1", "My Better Name");
+        Assert.Equal("My Better Name", RadioStore.LoadRadioState()["rb:station-1"].TitleOverride);
 
-        MediaCache.SetRadioTitle("rb:station-1", "   ");
-        Assert.Null(MediaCache.LoadRadioState()["rb:station-1"].TitleOverride);
+        RadioStore.SetRadioTitle("rb:station-1", "   ");
+        Assert.Null(RadioStore.LoadRadioState()["rb:station-1"].TitleOverride);
     }
 
     [Fact]
     public void Fields_are_independent_across_upserts()
     {
         // Each setter upserts its own column; a later favorite flip must not clobber plays or the rename.
-        MediaCache.BumpRadioPlay("rb:station-1", DateTime.UtcNow);
-        MediaCache.SetRadioTitle("rb:station-1", "Renamed");
-        MediaCache.SetRadioFavorite("rb:station-1", true);
+        RadioStore.BumpRadioPlay("rb:station-1", DateTime.UtcNow);
+        RadioStore.SetRadioTitle("rb:station-1", "Renamed");
+        RadioStore.SetRadioFavorite("rb:station-1", true);
 
-        var state = MediaCache.LoadRadioState()["rb:station-1"];
+        var state = RadioStore.LoadRadioState()["rb:station-1"];
         Assert.True(state.IsFavorite);
         Assert.Equal(1, state.PlayCount);
         Assert.Equal("Renamed", state.TitleOverride);
@@ -78,18 +78,18 @@ public class RadioStateTests : IDisposable
     [Fact]
     public void State_survives_the_legacy_radio_purge()
     {
-        MediaCache.SetRadioFavorite("rb:station-1", true);
+        RadioStore.SetRadioFavorite("rb:station-1", true);
 
         // The startup purge that deletes stray non-user radio Media rows must never
         // touch the overlay - that was the original favorites-vanish bug.
-        MediaCache.RemoveLegacyRadioSources();
+        RadioStore.RemoveLegacyRadioSources();
 
-        Assert.True(MediaCache.LoadRadioState()["rb:station-1"].IsFavorite);
+        Assert.True(RadioStore.LoadRadioState()["rb:station-1"].IsFavorite);
     }
 
     [Fact]
     public void Empty_table_loads_empty()
     {
-        Assert.Empty(MediaCache.LoadRadioState());
+        Assert.Empty(RadioStore.LoadRadioState());
     }
 }

@@ -36,7 +36,7 @@ public static class ReplayGainRescan
             return 1;
         }
 
-        MediaCache.EnsureCreated();
+        LibrarySchema.EnsureCreated();
 
         var tracks = MediaCache.LoadAll()
             .Where(i => i.Kind is MediaKind.Music or MediaKind.Audiobook)

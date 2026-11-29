@@ -17,7 +17,7 @@ public class MediaCacheTests : IDisposable
     {
         _tempDbPath = Path.Combine(Path.GetTempPath(), $"orgz-test-{Guid.NewGuid():N}.db");
         MediaCache.OverrideCachePath(_tempDbPath);
-        MediaCache.EnsureCreated();
+        LibrarySchema.EnsureCreated();
     }
 
     public void Dispose()
@@ -45,8 +45,8 @@ public class MediaCacheTests : IDisposable
     [Fact]
     public void CreatePlaylist_ReturnsAutoIncrementId()
     {
-        var id1 = MediaCache.CreatePlaylist("Chill");
-        var id2 = MediaCache.CreatePlaylist("Workout");
+        var id1 = PlaylistStore.CreatePlaylist("Chill");
+        var id2 = PlaylistStore.CreatePlaylist("Workout");
 
         Assert.True(id1 > 0);
         Assert.True(id2 > id1);
@@ -55,17 +55,17 @@ public class MediaCacheTests : IDisposable
     [Fact]
     public void CreatePlaylist_PersistsAndMovesTheVirtualFolder()
     {
-        var rooted = MediaCache.CreatePlaylist("Rooted");
-        var nested = MediaCache.CreatePlaylist("Nested", folder: "Road Trips/2026");
+        var rooted = PlaylistStore.CreatePlaylist("Rooted");
+        var nested = PlaylistStore.CreatePlaylist("Nested", folder: "Road Trips/2026");
 
-        var byId = MediaCache.LoadAllPlaylists().ToDictionary(p => p.Id);
+        var byId = PlaylistStore.LoadAllPlaylists().ToDictionary(p => p.Id);
         Assert.Equal(string.Empty, byId[rooted].Folder);
         Assert.Equal("Road Trips/2026", byId[nested].Folder);
 
-        MediaCache.SetPlaylistFolder(nested, string.Empty);
-        MediaCache.SetPlaylistFolder(rooted, "Chill");
+        PlaylistStore.SetPlaylistFolder(nested, string.Empty);
+        PlaylistStore.SetPlaylistFolder(rooted, "Chill");
 
-        byId = MediaCache.LoadAllPlaylists().ToDictionary(p => p.Id);
+        byId = PlaylistStore.LoadAllPlaylists().ToDictionary(p => p.Id);
         Assert.Equal(string.Empty, byId[nested].Folder);
         Assert.Equal("Chill", byId[rooted].Folder);
     }
@@ -73,11 +73,11 @@ public class MediaCacheTests : IDisposable
     [Fact]
     public void LoadAllPlaylists_ReturnsAllOrderedByName()
     {
-        MediaCache.CreatePlaylist("Zeta");
-        MediaCache.CreatePlaylist("Alpha");
-        MediaCache.CreatePlaylist("Mike");
+        PlaylistStore.CreatePlaylist("Zeta");
+        PlaylistStore.CreatePlaylist("Alpha");
+        PlaylistStore.CreatePlaylist("Mike");
 
-        var all = MediaCache.LoadAllPlaylists();
+        var all = PlaylistStore.LoadAllPlaylists();
 
         Assert.Equal(3, all.Count);
         Assert.Equal("Alpha", all[0].Name);
@@ -88,10 +88,10 @@ public class MediaCacheTests : IDisposable
     [Fact]
     public void RenamePlaylist_UpdatesName()
     {
-        var id = MediaCache.CreatePlaylist("Old Name");
-        MediaCache.RenamePlaylist(id, "New Name");
+        var id = PlaylistStore.CreatePlaylist("Old Name");
+        PlaylistStore.RenamePlaylist(id, "New Name");
 
-        var all = MediaCache.LoadAllPlaylists();
+        var all = PlaylistStore.LoadAllPlaylists();
         var renamed = all.Single(p => p.Id == id);
         Assert.Equal("New Name", renamed.Name);
     }
@@ -99,12 +99,12 @@ public class MediaCacheTests : IDisposable
     [Fact]
     public void DeletePlaylist_RemovesIt()
     {
-        var keep = MediaCache.CreatePlaylist("Keep");
-        var doomed = MediaCache.CreatePlaylist("Delete Me");
+        var keep = PlaylistStore.CreatePlaylist("Keep");
+        var doomed = PlaylistStore.CreatePlaylist("Delete Me");
 
-        MediaCache.DeletePlaylist(doomed);
+        PlaylistStore.DeletePlaylist(doomed);
 
-        var all = MediaCache.LoadAllPlaylists();
+        var all = PlaylistStore.LoadAllPlaylists();
         Assert.Single(all);
         Assert.Equal(keep, all[0].Id);
     }
@@ -115,12 +115,12 @@ public class MediaCacheTests : IDisposable
     public void AddTrackToPlaylist_AppendsWithIncreasingSortOrder()
     {
         SeedMedia("track-a", "track-b", "track-c");
-        var id = MediaCache.CreatePlaylist("My List");
-        MediaCache.AddTrackToPlaylist(id, "track-a");
-        MediaCache.AddTrackToPlaylist(id, "track-b");
-        MediaCache.AddTrackToPlaylist(id, "track-c");
+        var id = PlaylistStore.CreatePlaylist("My List");
+        PlaylistStore.AddTrackToPlaylist(id, "track-a");
+        PlaylistStore.AddTrackToPlaylist(id, "track-b");
+        PlaylistStore.AddTrackToPlaylist(id, "track-c");
 
-        var ids = MediaCache.GetPlaylistTrackIds(id);
+        var ids = PlaylistStore.GetPlaylistTrackIds(id);
 
         Assert.Equal(3, ids.Count);
         Assert.Equal("track-a", ids[0]);
@@ -132,11 +132,11 @@ public class MediaCacheTests : IDisposable
     public void AddTrackToPlaylist_DuplicateIsIgnored()
     {
         SeedMedia("track-a");
-        var id = MediaCache.CreatePlaylist("My List");
-        MediaCache.AddTrackToPlaylist(id, "track-a");
-        MediaCache.AddTrackToPlaylist(id, "track-a"); // duplicate
+        var id = PlaylistStore.CreatePlaylist("My List");
+        PlaylistStore.AddTrackToPlaylist(id, "track-a");
+        PlaylistStore.AddTrackToPlaylist(id, "track-a"); // duplicate
 
-        var ids = MediaCache.GetPlaylistTrackIds(id);
+        var ids = PlaylistStore.GetPlaylistTrackIds(id);
         Assert.Single(ids);
     }
 
@@ -144,14 +144,14 @@ public class MediaCacheTests : IDisposable
     public void RemoveTrackFromPlaylist_RemovesIt()
     {
         SeedMedia("track-a", "track-b", "track-c");
-        var id = MediaCache.CreatePlaylist("My List");
-        MediaCache.AddTrackToPlaylist(id, "track-a");
-        MediaCache.AddTrackToPlaylist(id, "track-b");
-        MediaCache.AddTrackToPlaylist(id, "track-c");
+        var id = PlaylistStore.CreatePlaylist("My List");
+        PlaylistStore.AddTrackToPlaylist(id, "track-a");
+        PlaylistStore.AddTrackToPlaylist(id, "track-b");
+        PlaylistStore.AddTrackToPlaylist(id, "track-c");
 
-        MediaCache.RemoveTrackFromPlaylist(id, "track-b");
+        PlaylistStore.RemoveTrackFromPlaylist(id, "track-b");
 
-        var ids = MediaCache.GetPlaylistTrackIds(id);
+        var ids = PlaylistStore.GetPlaylistTrackIds(id);
         Assert.Equal(2, ids.Count);
         Assert.Equal("track-a", ids[0]);
         Assert.Equal("track-c", ids[1]);
@@ -160,14 +160,14 @@ public class MediaCacheTests : IDisposable
     [Fact]
     public void GetPlaylistTrackIds_EmptyPlaylist_ReturnsEmpty()
     {
-        var id = MediaCache.CreatePlaylist("Empty");
-        Assert.Empty(MediaCache.GetPlaylistTrackIds(id));
+        var id = PlaylistStore.CreatePlaylist("Empty");
+        Assert.Empty(PlaylistStore.GetPlaylistTrackIds(id));
     }
 
     [Fact]
     public void GetPlaylistTrackIds_NonexistentPlaylist_ReturnsEmpty()
     {
-        Assert.Empty(MediaCache.GetPlaylistTrackIds(99999));
+        Assert.Empty(PlaylistStore.GetPlaylistTrackIds(99999));
     }
 
     // -- Reordering --
@@ -176,16 +176,16 @@ public class MediaCacheTests : IDisposable
     public void ReorderPlaylistTracks_PersistsNewOrder()
     {
         SeedMedia("a", "b", "c", "d");
-        var id = MediaCache.CreatePlaylist("My List");
-        MediaCache.AddTrackToPlaylist(id, "a");
-        MediaCache.AddTrackToPlaylist(id, "b");
-        MediaCache.AddTrackToPlaylist(id, "c");
-        MediaCache.AddTrackToPlaylist(id, "d");
+        var id = PlaylistStore.CreatePlaylist("My List");
+        PlaylistStore.AddTrackToPlaylist(id, "a");
+        PlaylistStore.AddTrackToPlaylist(id, "b");
+        PlaylistStore.AddTrackToPlaylist(id, "c");
+        PlaylistStore.AddTrackToPlaylist(id, "d");
 
         // Reverse it
-        MediaCache.ReorderPlaylistTracks(id, ["d", "c", "b", "a"]);
+        PlaylistStore.ReorderPlaylistTracks(id, ["d", "c", "b", "a"]);
 
-        var ids = MediaCache.GetPlaylistTrackIds(id);
+        var ids = PlaylistStore.GetPlaylistTrackIds(id);
         Assert.Equal(["d", "c", "b", "a"], ids);
     }
 
@@ -193,33 +193,33 @@ public class MediaCacheTests : IDisposable
     public void ReorderPlaylistTracks_PartialReorder()
     {
         SeedMedia("a", "b", "c");
-        var id = MediaCache.CreatePlaylist("My List");
-        MediaCache.AddTrackToPlaylist(id, "a");
-        MediaCache.AddTrackToPlaylist(id, "b");
-        MediaCache.AddTrackToPlaylist(id, "c");
+        var id = PlaylistStore.CreatePlaylist("My List");
+        PlaylistStore.AddTrackToPlaylist(id, "a");
+        PlaylistStore.AddTrackToPlaylist(id, "b");
+        PlaylistStore.AddTrackToPlaylist(id, "c");
 
         // Move "a" to position 2 (between b and c → result: b, a, c)
-        MediaCache.ReorderPlaylistTracks(id, ["b", "a", "c"]);
+        PlaylistStore.ReorderPlaylistTracks(id, ["b", "a", "c"]);
 
-        Assert.Equal(["b", "a", "c"], MediaCache.GetPlaylistTrackIds(id));
+        Assert.Equal(["b", "a", "c"], PlaylistStore.GetPlaylistTrackIds(id));
     }
 
     [Fact]
     public void ReorderPlaylistTracks_DoesNotAffectOtherPlaylists()
     {
         SeedMedia("x", "y");
-        var p1 = MediaCache.CreatePlaylist("One");
-        var p2 = MediaCache.CreatePlaylist("Two");
+        var p1 = PlaylistStore.CreatePlaylist("One");
+        var p2 = PlaylistStore.CreatePlaylist("Two");
 
-        MediaCache.AddTrackToPlaylist(p1, "x");
-        MediaCache.AddTrackToPlaylist(p1, "y");
-        MediaCache.AddTrackToPlaylist(p2, "x");
-        MediaCache.AddTrackToPlaylist(p2, "y");
+        PlaylistStore.AddTrackToPlaylist(p1, "x");
+        PlaylistStore.AddTrackToPlaylist(p1, "y");
+        PlaylistStore.AddTrackToPlaylist(p2, "x");
+        PlaylistStore.AddTrackToPlaylist(p2, "y");
 
-        MediaCache.ReorderPlaylistTracks(p1, ["y", "x"]);
+        PlaylistStore.ReorderPlaylistTracks(p1, ["y", "x"]);
 
-        Assert.Equal(["y", "x"], MediaCache.GetPlaylistTrackIds(p1));
-        Assert.Equal(["x", "y"], MediaCache.GetPlaylistTrackIds(p2));
+        Assert.Equal(["y", "x"], PlaylistStore.GetPlaylistTrackIds(p1));
+        Assert.Equal(["x", "y"], PlaylistStore.GetPlaylistTrackIds(p2));
     }
 
     // -- Cascade --
@@ -228,14 +228,14 @@ public class MediaCacheTests : IDisposable
     public void DeletePlaylist_CascadesPlaylistTracks()
     {
         SeedMedia("a", "b");
-        var id = MediaCache.CreatePlaylist("Doomed");
-        MediaCache.AddTrackToPlaylist(id, "a");
-        MediaCache.AddTrackToPlaylist(id, "b");
+        var id = PlaylistStore.CreatePlaylist("Doomed");
+        PlaylistStore.AddTrackToPlaylist(id, "a");
+        PlaylistStore.AddTrackToPlaylist(id, "b");
 
-        MediaCache.DeletePlaylist(id);
+        PlaylistStore.DeletePlaylist(id);
 
         // Track entries should be gone
-        Assert.Empty(MediaCache.GetPlaylistTrackIds(id));
+        Assert.Empty(PlaylistStore.GetPlaylistTrackIds(id));
     }
 
     // -- Isolation --
@@ -244,15 +244,15 @@ public class MediaCacheTests : IDisposable
     public void TwoPlaylists_TracksAreIndependent()
     {
         SeedMedia("song-pop-1", "song-pop-2", "song-rock-1");
-        var p1 = MediaCache.CreatePlaylist("Pop");
-        var p2 = MediaCache.CreatePlaylist("Rock");
+        var p1 = PlaylistStore.CreatePlaylist("Pop");
+        var p2 = PlaylistStore.CreatePlaylist("Rock");
 
-        MediaCache.AddTrackToPlaylist(p1, "song-pop-1");
-        MediaCache.AddTrackToPlaylist(p1, "song-pop-2");
-        MediaCache.AddTrackToPlaylist(p2, "song-rock-1");
+        PlaylistStore.AddTrackToPlaylist(p1, "song-pop-1");
+        PlaylistStore.AddTrackToPlaylist(p1, "song-pop-2");
+        PlaylistStore.AddTrackToPlaylist(p2, "song-rock-1");
 
-        Assert.Equal(2, MediaCache.GetPlaylistTrackIds(p1).Count);
-        Assert.Single(MediaCache.GetPlaylistTrackIds(p2));
+        Assert.Equal(2, PlaylistStore.GetPlaylistTrackIds(p1).Count);
+        Assert.Single(PlaylistStore.GetPlaylistTrackIds(p2));
     }
 
     // -- The row tick (IsIgnored) --
@@ -263,17 +263,17 @@ public class MediaCacheTests : IDisposable
     public void SetIgnored_toggles_the_flag_and_leaves_playlists_alone()
     {
         SeedMedia("shared", "a");
-        var p1 = MediaCache.CreatePlaylist("One");
-        MediaCache.AddTrackToPlaylist(p1, "shared");
-        MediaCache.AddTrackToPlaylist(p1, "a");
+        var p1 = PlaylistStore.CreatePlaylist("One");
+        PlaylistStore.AddTrackToPlaylist(p1, "shared");
+        PlaylistStore.AddTrackToPlaylist(p1, "a");
 
         MediaCache.SetIgnored("shared", true);
 
         Assert.True(MediaCache.LoadAll().Single(m => m.Id == "shared").IsIgnored);
         // Unticking a row must never cost the user their playlist membership - that was
         // exactly the old Ignore behaviour, and why it couldn't be allowed to linger.
-        Assert.Contains("shared", MediaCache.GetPlaylistTrackIds(p1));
-        Assert.Contains("a", MediaCache.GetPlaylistTrackIds(p1));
+        Assert.Contains("shared", PlaylistStore.GetPlaylistTrackIds(p1));
+        Assert.Contains("a", PlaylistStore.GetPlaylistTrackIds(p1));
 
         MediaCache.SetIgnored("shared", false);
         Assert.False(MediaCache.LoadAll().Single(m => m.Id == "shared").IsIgnored);
@@ -325,12 +325,12 @@ public class MediaCacheTests : IDisposable
         // The schema's ON DELETE CASCADE never fires (foreign_keys is off per connection),
         // so the delete path must clean memberships itself - ghosts used to pile up forever.
         SeedMedia("x");
-        var p = MediaCache.CreatePlaylist("MyList");
-        MediaCache.AddTrackToPlaylist(p, "x");
+        var p = PlaylistStore.CreatePlaylist("MyList");
+        PlaylistStore.AddTrackToPlaylist(p, "x");
 
         MediaCache.RemoveLibraryFiles(["x"]);
 
-        Assert.Empty(MediaCache.GetPlaylistTrackIds(p));
+        Assert.Empty(PlaylistStore.GetPlaylistTrackIds(p));
     }
 
 }

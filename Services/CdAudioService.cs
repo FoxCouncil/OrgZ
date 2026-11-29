@@ -390,7 +390,7 @@ public static class CdAudioService
             return;
         }
 
-        var cached = MediaCache.GetCdMetadata(info.DiscId);
+        var cached = CdMetadataStore.GetCdMetadata(info.DiscId);
         // Re-fetch only when the row predates the current lookup pipeline. The old rule
         // ("missing art or genre → refetch") re-ran the full MB+CAA round trip - with its
         // 1.1s rate-limit stalls - on EVERY insertion of a disc that genuinely has no
@@ -434,7 +434,7 @@ public static class CdAudioService
         }
 
         var tracksJson = System.Text.Json.JsonSerializer.Serialize(result.Tracks);
-        MediaCache.SaveCdMetadata(new CachedCdMetadata
+        CdMetadataStore.SaveCdMetadata(new CachedCdMetadata
         {
             DiscId = info.DiscId,
             ReleaseMbid = result.ReleaseMbid,

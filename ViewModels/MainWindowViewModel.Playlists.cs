@@ -72,7 +72,7 @@ internal partial class MainWindowViewModel
             PlaylistItems.RemoveAt(PlaylistItems.Count - 1);
         }
 
-        var playlists = OrderPlaylists(MediaCache.LoadAllPlaylists(), PlaylistsSortedByYear);
+        var playlists = OrderPlaylists(PlaylistStore.LoadAllPlaylists(), PlaylistsSortedByYear);
 
         // Every folder anything references, saved empties included. SortedSet gives "A" before
         // "A/B" before "B", which is exactly creation order for nested nodes.
@@ -147,7 +147,7 @@ internal partial class MainWindowViewModel
         foreach (var playlist in playlists)
         {
             var key = $"Playlist:{playlist.Id}";
-            var trackIds = MediaCache.GetPlaylistTrackIds(playlist.Id);
+            var trackIds = PlaylistStore.GetPlaylistTrackIds(playlist.Id);
             ListViewConfigs.Register(key, ListViewConfigs.BuildPlaylistConfig(playlist.Id, trackIds));
 
             var folder = PlaylistFolderSync.NormalizeFolder(playlist.Folder);
@@ -247,7 +247,7 @@ internal partial class MainWindowViewModel
             return;
         }
 
-        var id = MediaCache.CreatePlaylist(result.Trim(), folder: PlaylistFolderSync.NormalizeFolder(folder));
+        var id = PlaylistStore.CreatePlaylist(result.Trim(), folder: PlaylistFolderSync.NormalizeFolder(folder));
         ExportPlaylistFile(id);
         LoadPlaylistSidebarItems();
         PlaylistsChanged?.Invoke();
@@ -338,7 +338,7 @@ internal partial class MainWindowViewModel
             return;
         }
 
-        var playlist = MediaCache.LoadAllPlaylists().FirstOrDefault(p => p.Id == id);
+        var playlist = PlaylistStore.LoadAllPlaylists().FirstOrDefault(p => p.Id == id);
         if (playlist is null)
         {
             return;
@@ -366,12 +366,12 @@ internal partial class MainWindowViewModel
         bool changed = false;
         if (!string.Equals(edit.Folder, info.Folder, StringComparison.Ordinal))
         {
-            MediaCache.SetPlaylistFolder(id, edit.Folder);
+            PlaylistStore.SetPlaylistFolder(id, edit.Folder);
             changed = true;
         }
         if (edit.Year != playlist.Year)
         {
-            MediaCache.SetPlaylistYear(id, edit.Year);
+            PlaylistStore.SetPlaylistYear(id, edit.Year);
             changed = true;
         }
         if (!changed)
@@ -401,9 +401,9 @@ internal partial class MainWindowViewModel
 
         var shown = DisplayedItems.Select(i => i.Id).ToList();
         var shownSet = shown.ToHashSet(StringComparer.Ordinal);
-        var order = shown.Concat(MediaCache.GetPlaylistTrackIds(playlistId).Where(id => !shownSet.Contains(id))).ToList();
+        var order = shown.Concat(PlaylistStore.GetPlaylistTrackIds(playlistId).Where(id => !shownSet.Contains(id))).ToList();
 
-        MediaCache.ReorderPlaylistTracks(playlistId, order);
+        PlaylistStore.ReorderPlaylistTracks(playlistId, order);
         ExportPlaylistFile(playlistId);
 
         var key = $"Playlist:{playlistId}";
@@ -432,7 +432,7 @@ internal partial class MainWindowViewModel
             return;
         }
 
-        MediaCache.SetPlaylistFolder(id, target);
+        PlaylistStore.SetPlaylistFolder(id, target);
         ExportPlaylistFile(id);
         LoadPlaylistSidebarItems();
         PlaylistsChanged?.Invoke();
@@ -462,7 +462,7 @@ internal partial class MainWindowViewModel
             return isSelf ? newPath : newPath + current[oldPath.Length..];
         }
 
-        foreach (var playlist in MediaCache.LoadAllPlaylists())
+        foreach (var playlist in PlaylistStore.LoadAllPlaylists())
         {
             var folder = PlaylistFolderSync.NormalizeFolder(playlist.Folder);
             if (folder.Length == 0)
@@ -473,7 +473,7 @@ internal partial class MainWindowViewModel
             var target = Map(folder) ?? string.Empty;
             if (!string.Equals(target, folder, StringComparison.Ordinal))
             {
-                MediaCache.SetPlaylistFolder(playlist.Id, target);
+                PlaylistStore.SetPlaylistFolder(playlist.Id, target);
                 ExportPlaylistFile(playlist.Id);
             }
         }
@@ -510,11 +510,11 @@ internal partial class MainWindowViewModel
         }
 
         var previousName = item.Name;
-        MediaCache.RenamePlaylist(item.PlaylistId.Value, result.Trim());
+        PlaylistStore.RenamePlaylist(item.PlaylistId.Value, result.Trim());
         if (!string.Equals(previousName, result.Trim(), StringComparison.Ordinal))
         {
             PlaylistFolderSync.Delete(App.FolderPath, previousName);
-            MediaCache.SetPlaylistSourcePath(item.PlaylistId.Value, string.Empty);
+            PlaylistStore.SetPlaylistSourcePath(item.PlaylistId.Value, string.Empty);
         }
         ExportPlaylistFile(item.PlaylistId.Value);
         LoadPlaylistSidebarItems();
@@ -713,10 +713,10 @@ internal partial class MainWindowViewModel
             ".xspf" => "XSPF",
             _       => "Imported",
         };
-        var playlistId = MediaCache.CreatePlaylist(chosenName.Trim(), importSource);
+        var playlistId = PlaylistStore.CreatePlaylist(chosenName.Trim(), importSource);
         foreach (var track in matched)
         {
-            MediaCache.AddTrackToPlaylist(playlistId, track.Id);
+            PlaylistStore.AddTrackToPlaylist(playlistId, track.Id);
         }
 
         ExportPlaylistFile(playlistId);
@@ -745,7 +745,7 @@ internal partial class MainWindowViewModel
 
         try
         {
-            var playlist = MediaCache.LoadAllPlaylists().FirstOrDefault(p => p.Id == playlistId);
+            var playlist = PlaylistStore.LoadAllPlaylists().FirstOrDefault(p => p.Id == playlistId);
             if (playlist is null)
             {
                 return;
@@ -764,7 +764,7 @@ internal partial class MainWindowViewModel
             // and adds a second row for it.
             if (!string.Equals(playlist.SourcePath, target, StringComparison.OrdinalIgnoreCase))
             {
-                MediaCache.SetPlaylistSourcePath(playlistId, target);
+                PlaylistStore.SetPlaylistSourcePath(playlistId, target);
             }
         }
         catch (Exception ex)
@@ -821,7 +821,7 @@ internal partial class MainWindowViewModel
 
     internal List<MediaItem> GetPlaylistMediaItems(int playlistId, Dictionary<string, MediaItem>? lookup = null)
     {
-        var trackIds = MediaCache.GetPlaylistTrackIds(playlistId);
+        var trackIds = PlaylistStore.GetPlaylistTrackIds(playlistId);
         // Callers on a background thread must pass a lookup built via BuildItemLookup() on the
         // UI thread; the null-default path enumerates _allItems here and is only safe on the UI thread.
         lookup ??= BuildItemLookup();
@@ -1539,12 +1539,12 @@ internal partial class MainWindowViewModel
 
         var imported = await ImportShareTracksToLibraryAsync(tracks);
 
-        var playlistId = MediaCache.CreatePlaylist(playlist.Name, "Share", folder: playlist.Folder, year: playlist.Year);
+        var playlistId = PlaylistStore.CreatePlaylist(playlist.Name, "Share", folder: playlist.Folder, year: playlist.Year);
         foreach (var shareId in playlist.TrackIds)
         {
             if (imported.TryGetValue(shareId, out var localId))
             {
-                MediaCache.AddTrackToPlaylist(playlistId, localId);
+                PlaylistStore.AddTrackToPlaylist(playlistId, localId);
             }
         }
 
@@ -1917,7 +1917,7 @@ internal partial class MainWindowViewModel
         }
 
         var key = item.ViewConfigKey;
-        MediaCache.DeletePlaylist(item.PlaylistId.Value);
+        PlaylistStore.DeletePlaylist(item.PlaylistId.Value);
         PlaylistFolderSync.Delete(App.FolderPath, item.Name);
         ListViewConfigs.Remove(key);
 
@@ -1941,7 +1941,7 @@ internal partial class MainWindowViewModel
 
         for (int i = 0; i < items.Count - 1; i++)
         {
-            MediaCache.AddTrackToPlaylist(playlistId, items[i].Id);
+            PlaylistStore.AddTrackToPlaylist(playlistId, items[i].Id);
         }
 
         // The last add goes through the singular path so the config refresh,
@@ -1951,12 +1951,12 @@ internal partial class MainWindowViewModel
 
     internal void AddTrackToPlaylist(int playlistId, MediaItem item)
     {
-        MediaCache.AddTrackToPlaylist(playlistId, item.Id);
+        PlaylistStore.AddTrackToPlaylist(playlistId, item.Id);
         ExportPlaylistFile(playlistId);
 
         // Refresh the playlist's config with updated track IDs
         var key = $"Playlist:{playlistId}";
-        var trackIds = MediaCache.GetPlaylistTrackIds(playlistId);
+        var trackIds = PlaylistStore.GetPlaylistTrackIds(playlistId);
         ListViewConfigs.Register(key, ListViewConfigs.BuildPlaylistConfig(playlistId, trackIds));
 
         // Kill the playlist's cached view: a view SWITCH never bumps the data version, so without
@@ -2219,11 +2219,11 @@ internal partial class MainWindowViewModel
     /// </summary>
     private void RefreshAllPlaylistConfigs()
     {
-        var playlists = MediaCache.LoadAllPlaylists();
+        var playlists = PlaylistStore.LoadAllPlaylists();
         foreach (var p in playlists)
         {
             var key = $"Playlist:{p.Id}";
-            var trackIds = MediaCache.GetPlaylistTrackIds(p.Id);
+            var trackIds = PlaylistStore.GetPlaylistTrackIds(p.Id);
             ListViewConfigs.Register(key, ListViewConfigs.BuildPlaylistConfig(p.Id, trackIds));
         }
 
@@ -2247,13 +2247,13 @@ internal partial class MainWindowViewModel
 
         foreach (var item in items)
         {
-            MediaCache.RemoveTrackFromPlaylist(playlistId, item.Id);
+            PlaylistStore.RemoveTrackFromPlaylist(playlistId, item.Id);
         }
 
         ExportPlaylistFile(playlistId);
 
         var key = $"Playlist:{playlistId}";
-        var trackIds = MediaCache.GetPlaylistTrackIds(playlistId);
+        var trackIds = PlaylistStore.GetPlaylistTrackIds(playlistId);
         ListViewConfigs.Register(key, ListViewConfigs.BuildPlaylistConfig(playlistId, trackIds));
         _activeViewConfig = ListViewConfigs.Get(key);
         ApplyFilter();
@@ -2289,7 +2289,7 @@ internal partial class MainWindowViewModel
 
         // Move within current order then push the whole list back to DB.
         // Use the full DB order (not just filtered) so search-filtered reorders don't lose hidden tracks.
-        var fullOrder = MediaCache.GetPlaylistTrackIds(playlistId);
+        var fullOrder = PlaylistStore.GetPlaylistTrackIds(playlistId);
         var movedItem = FilteredItems[fromIndex];
         var targetItem = FilteredItems[toIndex];
 
@@ -2307,7 +2307,7 @@ internal partial class MainWindowViewModel
         }
         fullOrder.Insert(Math.Clamp(insertIdx, 0, fullOrder.Count), movedItem.Id);
 
-        MediaCache.ReorderPlaylistTracks(playlistId, fullOrder);
+        PlaylistStore.ReorderPlaylistTracks(playlistId, fullOrder);
         ExportPlaylistFile(playlistId);
 
         var key = $"Playlist:{playlistId}";
@@ -2694,7 +2694,7 @@ internal partial class MainWindowViewModel
         {
             tracks = GetPlaylistMediaItems(playlistId);
             name = item.Name;
-            source = await Task.Run(() => MediaCache.GetPlaylistSource(playlistId));
+            source = await Task.Run(() => PlaylistStore.GetPlaylistSource(playlistId));
         }
         else if (item?.IsFavorites == true)
         {

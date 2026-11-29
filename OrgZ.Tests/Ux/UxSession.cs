@@ -33,7 +33,7 @@ internal sealed class UxSession : IDisposable
         WindowSizeTracker.ReloadForTesting();
 
         LibraryDb.OverrideDirectory(library);
-        MediaCache.EnsureCreated();
+        LibrarySchema.EnsureCreated();
         OrgZ.Services.Podcast.PodcastCache.EnsureCreated();
         OrgZ.Services.Media.AcquisitionStore.EnsureCreated();
 

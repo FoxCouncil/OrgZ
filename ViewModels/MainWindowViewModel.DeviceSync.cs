@@ -401,7 +401,7 @@ internal partial class MainWindowViewModel
     internal static List<int> PlaylistIdsFor(SyncPlan plan, IPodDevice ipod)
         => !ipod.SupportsPlaylists ? []
             : plan.SyncsAllPlaylists
-                ? MediaCache.LoadAllPlaylists().Select(p => p.Id).ToList()
+                ? PlaylistStore.LoadAllPlaylists().Select(p => p.Id).ToList()
                 : plan.PlaylistIds;
 
     /// <summary>Whether the device shown in the info bar can take a podcast sync - the tier's own claim.</summary>
@@ -480,7 +480,7 @@ internal partial class MainWindowViewModel
     private async Task<SyncPlan?> EditSyncPlanAsync(ConnectedDevice dev)
     {
         var ipod = IPodDevice.For(dev);
-        var playlists = await Task.Run(() => MediaCache.LoadAllPlaylists().Select(p => (p.Id, p.Name)).ToList());
+        var playlists = await Task.Run(() => PlaylistStore.LoadAllPlaylists().Select(p => (p.Id, p.Name)).ToList());
         var current = SyncPlanStore.Load(dev) ?? new SyncPlan();
 
         var dialog = new Views.SyncSettingsDialog(
@@ -593,7 +593,7 @@ internal partial class MainWindowViewModel
                 var plannedPlaylists = await Task.Run(() => PlaylistIdsFor(plan, ipod));
                 if (plannedPlaylists.Count > 0 && ipod.SupportsTrackAdd)
                 {
-                    var nameById = await Task.Run(() => MediaCache.LoadAllPlaylists().ToDictionary(p => p.Id, p => p.Name));
+                    var nameById = await Task.Run(() => PlaylistStore.LoadAllPlaylists().ToDictionary(p => p.Id, p => p.Name));
                     foreach (var pid in plannedPlaylists)
                     {
                         var tracks = await Task.Run(() => GetPlaylistMediaItems(pid, itemById));
@@ -818,7 +818,7 @@ internal partial class MainWindowViewModel
         var keptPlaylists = await Task.Run(() => PlaylistIdsFor(plan, ipod));
         if (keptPlaylists.Count > 0)
         {
-            var nameById = await Task.Run(() => MediaCache.LoadAllPlaylists().ToDictionary(p => p.Id, p => p.Name));
+            var nameById = await Task.Run(() => PlaylistStore.LoadAllPlaylists().ToDictionary(p => p.Id, p => p.Name));
             foreach (var pid in keptPlaylists)
             {
                 if (nameById.TryGetValue(pid, out var n)) { keepNames.Add(n); }
