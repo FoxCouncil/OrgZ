@@ -19,6 +19,18 @@ namespace OrgZ.ViewModels;
 /// <summary>Portable devices (iPod / Rockbox): connect/disconnect and every sync gesture.</summary>
 internal partial class MainWindowViewModel
 {
+    private DeviceDetectionService? _deviceDetection;
+
+    private readonly Dictionary<string, ConnectedDevice> _connectedDevices = new(StringComparer.OrdinalIgnoreCase);
+
+    // One CTS per in-flight device library scan, keyed by mount path. HandleDeviceDisconnected cancels
+    // it so a yanked (or hot-swapped) iPod's ReadLibraryAsync can't keep streaming batches into
+    // _allItems after teardown - at a reused drive letter those rows would land in the NEXT iPod's view.
+    private readonly Dictionary<string, CancellationTokenSource> _deviceScanCts = new(StringComparer.OrdinalIgnoreCase);
+
+    [ObservableProperty]
+    private ConnectedDevice? _selectedDevice;
+
     /// <summary>
     /// Whether the active playlist can sync to a connected, writable device - drives the
     /// header's Sync button. One authority: the device tier's own capability claim, the same
@@ -1202,7 +1214,6 @@ internal partial class MainWindowViewModel
         ApplyFilter();
     }
 
-
     /// <summary>The devices whose sidebar row the user closed. Rows are open by default, so only closed ones are stored.</summary>
     private const string CollapsedDevicesKey = "OrgZ.Devices.Collapsed";
 
@@ -2035,5 +2046,4 @@ internal partial class MainWindowViewModel
 
         _log.Information("Device playlists published: MountPath={MountPath} Count={Count}", mountPath, playlists.Count);
     }
-
 }

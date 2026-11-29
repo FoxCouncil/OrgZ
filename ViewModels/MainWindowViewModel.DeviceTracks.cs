@@ -394,8 +394,6 @@ internal partial class MainWindowViewModel
         await SyncItemToDeviceAsync(track, DeviceForSidebarItem(deviceItem)!);
     }
 
-
-
     /// <summary>Locates ffmpeg on PATH, then a bundled copy next to the app.</summary>
     private static string? ResolveFfmpeg() => ExecutableResolver.Find("ffmpeg");
 

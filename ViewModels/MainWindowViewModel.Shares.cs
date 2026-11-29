@@ -19,6 +19,25 @@ namespace OrgZ.ViewModels;
 /// <summary>Libraries shared on the network: find, show, copy to the library, and remove from the sidebar.</summary>
 internal partial class MainWindowViewModel
 {
+    /// <summary>Read-only OrgZ libraries discovered on the LAN, listed under DEVICES.</summary>
+    internal ObservableCollection<SidebarItem> ShareItems { get; } = [];
+
+    // Share key -> the tracks currently mounted from it, so a vanished share can be
+    // withdrawn from the live list without disturbing anything else.
+    private readonly Dictionary<string, List<MediaItem>> _shareTracks = new(StringComparer.OrdinalIgnoreCase);
+
+    // When each mounted share's catalogue was last fetched - drives the periodic refresh.
+    private readonly Dictionary<string, DateTime> _shareFetchedAt = new(StringComparer.OrdinalIgnoreCase);
+
+    private static readonly TimeSpan ShareRefreshInterval = TimeSpan.FromMinutes(5);
+
+    // Share-playlist view key -> the remote playlist it shows, for the Import verb.
+    private readonly Dictionary<string, Services.Sharing.ShareDiscovery.SharePlaylist> _sharePlaylists = new(StringComparer.Ordinal);
+
+    private bool _shareScanning;
+
+    private Avalonia.Threading.DispatcherTimer? _shareScanTimer;
+
     /// <summary>
     /// Browses the LAN for OrgZ shares and reconciles the sidebar: newly-seen shares mount
     /// (catalogue fetched, tracks joined to the live list), vanished ones unmount cleanly.

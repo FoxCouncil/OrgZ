@@ -19,6 +19,43 @@ namespace OrgZ.ViewModels;
 /// <summary>CD audio: disc scan/play, ripping, burning, and the LCD busy page.</summary>
 internal partial class MainWindowViewModel
 {
+    private readonly List<MediaItem> _cdTracks = [];
+
+    // Drive key (from DrivePathFromCdTrackId) -> MusicBrainz DiscID of the loaded disc,
+    // so a rip can record what it ripped and a re-insert can restore green checks.
+    private readonly Dictionary<string, string> _cdDiscIdByDrive = [];
+
+    private bool _cdScanning;
+
+    private Bitmap? _cdCoverArt;
+
+    private byte[]? _cdCoverArtBytes;
+
+    /// <summary>Metadata of the inserted audio CD, shown in the CD view's info bar.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ShowCdInfoBar))]
+    private CdInfo? _currentCdInfo;
+
+    /// <summary>The CD info bar shows only while the CD view is active and a disc is loaded.</summary>
+    public bool ShowCdInfoBar => SelectedSidebarItem?.ViewConfigKey == "CdAudio" && CurrentCdInfo is not null;
+
+    // Whether a recorder (writable optical drive) is present. Refreshed by
+    // ScanForCdAsync on the CD poll/device-change tick. Write capability is probed
+    // un-elevated via CdAudioService.IsAudioBurner (GET CONFIGURATION, same SCSI
+    // passthrough as the TOC read) and cached per drive in _burnerSupport - a drive's
+    // DAO capability never changes, so each drive is probed once.
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ShowBurnButton))]
+    private bool _isBurnerPresent;
+
+    private readonly Dictionary<string, bool> _burnerSupport = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// iTunes-style Burn button visibility: an optical drive is present and the
+    /// active view is a burnable list (a user playlist or Favorites).
+    /// </summary>
+    public bool ShowBurnButton =>
+        IsBurnerPresent && (SelectedSidebarItem?.PlaylistId != null || SelectedSidebarItem?.IsFavorites == true);
 
     // Drives whose loaded disc was probed and had no audio tracks (blank CD-RW, data
     // disc): skipped on later poll ticks until the media leaves the drive, so a blank
@@ -598,113 +635,6 @@ internal partial class MainWindowViewModel
             var dialog = new ConfirmDialog("Can't Rip CD", $"The rip didn't finish: {ripError}", "OK", showCancel: false);
             await dialog.ShowDialog(_window);
         }
-    }
-
-    // -- LCD progress for long device/disc operations --------------------------------
-    // These borrow the rip's LCD page (IsBusy + BusyTitle/BusyDetail/BusyPercent) so an
-    // import, burn, or device scan reads the same as a rip ("Adding ...", "Scanning ...").
-    // Pair Begin/End; all marshal to the UI thread so callers can drive them from a
-    // background scan. (Single-slot: a second op started mid-rip would share the page.)
-
-    /// <summary>"1 track", "3 tracks" - regular English plural for user-facing counts.</summary>
-    private static string Count(int n, string noun) => $"{n} {noun}{(n == 1 ? string.Empty : "s")}";
-
-    private void BeginLcdBusy(string title, string detail = "")
-    {
-        UI(() =>
-        {
-            BusyTitle = title;
-            BusyDetail = detail;
-            BusyPercent = 0;
-            IsBusy = true;
-        });
-    }
-
-    private void SetLcdBusy(string detail, double? percent = null)
-    {
-        UI(() =>
-        {
-            BusyDetail = detail;
-            if (percent is { } p)
-            {
-                BusyPercent = p;
-            }
-        });
-    }
-
-    private void EndLcdBusy()
-    {
-        UI(() =>
-        {
-            IsBusy = false;
-            BusyTitle = string.Empty;
-            BusyDetail = string.Empty;
-            BusyPercent = 0;
-        });
-    }
-
-    // Podcast downloads surfaced on the LCD busy display. Touched only on the UI thread (the
-    // download service's background events are marshalled through UI()). _downloadOwnsLcd
-    // keeps downloads from clobbering an in-progress rip/import that already owns the display.
-    private readonly Dictionary<long, (string Title, double Fraction)> _activeDownloads = new();
-    private bool _downloadOwnsLcd;
-
-    private void OnPodcastDownloadStarted(Models.PodcastEpisode ep)
-        => UpsertDownload(ep.Id, ep.Title ?? string.Empty, 0);
-
-    private void OnPodcastDownloadProgress(Services.Podcast.DownloadProgress p)
-        => UpsertDownload(p.EpisodeId, p.Title, p.Fraction);
-
-    /// <summary>
-    /// Records a download's progress and claims the busy LCD on the first one. Started and
-    /// Progress were the same twelve lines apart from which tuple they wrote - so the
-    /// LCD-ownership rule existed twice and could drift on one path only.
-    /// </summary>
-    private void UpsertDownload(long episodeId, string title, double fraction)
-    {
-        var wasIdle = _activeDownloads.Count == 0;
-        _activeDownloads[episodeId] = (title, fraction);
-
-        if (wasIdle && !IsBusy)
-        {
-            _downloadOwnsLcd = true;
-            BeginLcdBusy("Downloading");
-        }
-
-        if (_downloadOwnsLcd)
-        {
-            UpdateDownloadLcd();
-        }
-    }
-
-    private void OnPodcastDownloadFinished(long episodeId)
-    {
-        _activeDownloads.Remove(episodeId);
-        if (_activeDownloads.Count == 0)
-        {
-            if (_downloadOwnsLcd)
-            {
-                _downloadOwnsLcd = false;
-                EndLcdBusy();
-            }
-        }
-        else if (_downloadOwnsLcd)
-        {
-            UpdateDownloadLcd();
-        }
-    }
-
-    private void UpdateDownloadLcd()
-    {
-        if (_activeDownloads.Count == 0)
-        {
-            return;
-        }
-        var avg = _activeDownloads.Values.Average(v => v.Fraction);
-        var detail = _activeDownloads.Count == 1
-            ? _activeDownloads.Values.First().Title
-            : $"{_activeDownloads.Count} episodes";
-        SetLcdBusy(detail, avg);
     }
 
     internal async Task BurnTracksToCdAsync(IReadOnlyList<MediaItem> tracks, string? discTitle = null)

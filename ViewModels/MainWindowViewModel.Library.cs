@@ -19,7 +19,6 @@ namespace OrgZ.ViewModels;
 /// <summary>Library lifecycle: initial load, folder scan/analysis, and file-change processing.</summary>
 internal partial class MainWindowViewModel
 {
-
     internal async Task LoadAsync()
     {
         UpdateTitle();
@@ -45,7 +44,6 @@ internal partial class MainWindowViewModel
         }
 
         UpdateMainStatus("Loading library...");
-
 
         var loadSw = System.Diagnostics.Stopwatch.StartNew();
         _allItems = await Task.Run(() => MediaCache.LoadAll());

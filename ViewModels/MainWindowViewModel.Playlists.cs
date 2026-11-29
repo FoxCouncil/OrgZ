@@ -19,6 +19,20 @@ namespace OrgZ.ViewModels;
 /// <summary>Playlists: CRUD, ordering, import/export, and the playlist header.</summary>
 internal partial class MainWindowViewModel
 {
+    // Header bar shown above the grid on playlist / Favorites views (mosaic + name +
+    // stats + Burn). Rebuilt by BuildPlaylistHeaderAsync on every view switch.
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ShowPlaylistHeader))]
+    private PlaylistHeaderInfo? _currentPlaylistHeader;
+
+    public bool ShowPlaylistHeader => CurrentPlaylistHeader != null;
+
+    /// <summary>Roots of the playlist tree: Favorites, then virtual folders, then root playlists.
+    /// New playlists/folders come from the File menu and the sidebar's context menu.</summary>
+    internal ObservableCollection<SidebarItem> PlaylistItems { get; } =
+    [
+        new() { Name = "Favorites", Icon = "fa-solid fa-star", Category = "PLAYLISTS", IsEnabled = true, IsFavorites = true, ViewConfigKey = "Favorites" },
+    ];
 
     /// <summary>
     /// Rebuilds the sidebar's playlists from the database. The docs screenshot harness writes

@@ -446,4 +446,94 @@ internal partial class MainWindowViewModel
     }
 
     private static string SanitizeFolderName(string s) => Helpers.SafeName.For(s, Helpers.SafeName.Style.ReplaceTrimTrailing);
+
+    /// <summary>Removes a book everywhere: its files from disk, its library rows, and its acquisition record.</summary>
+    internal async Task DeleteOwnedBook(OwnedBook? book)
+    {
+        if (book is null)
+        {
+            return;
+        }
+
+        // Files + library rows (only when something is actually downloaded).
+        if (book.Chapters.Count > 0)
+        {
+            var deleted = await Task.Run(() => Services.Audiobooks.AudiobookDownloadService.DeleteFromDisk(book.Chapters[0].FilePath!));
+            foreach (var item in _allItems.Where(i => i.FilePath is { } p && deleted.Contains(p, StringComparer.OrdinalIgnoreCase)).ToList())
+            {
+                _allItems.Remove(item);
+            }
+            await Task.Run(() => MediaCache.RemoveLibraryFiles(deleted));
+        }
+
+        // The record itself - a deliberate "remove this book", so it's forgotten even if store-sourced.
+        if (book.SourceKey is { } key)
+        {
+            Services.Media.AcquisitionStore.Release(Models.AcquiredMediaKind.Audiobook, key);
+        }
+
+        ApplyFilter();
+        Audiobooks.RefreshOwned();
+        UpdateData();
+    }
+
+    [RelayCommand]
+    /// <summary>
+    /// Routes a favorite flip to the store that can actually hold it: bundled stations
+    /// have no Media row (the UPDATE would hit zero rows and the flag would evaporate
+    /// at restart), so theirs goes to the RadioState overlay.
+    /// </summary>
+    private void PersistFavorite(MediaItem item)
+    {
+        if (item.Kind == MediaKind.Radio && item.Source != "user")
+        {
+            RadioStore.SetRadioFavorite(item.Id, item.IsFavorite);
+            return;
+        }
+
+        MediaCache.SetFavorite(item.Id, item.IsFavorite);
+        ExportFavoritesFile();
+    }
+
+    internal void ToggleFavorite(MediaItem? station)
+    {
+        if (station == null)
+        {
+            return;
+        }
+
+        station.IsFavorite = !station.IsFavorite;
+        PersistFavorite(station);
+
+        // Same stale-cache hole as playlists: switching views never bumps the version, so the
+        // Favorites cache must die now or the next visit serves the pre-toggle list.
+        InvalidateView("Favorites");
+
+        // Only rebuild the list when viewing Favorites (item may need to appear/disappear)
+        if (SelectedSidebarItem?.IsFavorites == true)
+        {
+            var scrollAnchor = GetScrollAnchor?.Invoke();
+            ApplyFilter();
+            RestoreScrollAnchor?.Invoke(scrollAnchor);
+        }
+    }
+
+    /// <summary>
+    /// Adds an item to Favorites (idempotent - never un-favorites). Favorites is a pseudo-playlist,
+    /// so it lives in the "Add to Playlist >" submenu; the ADD semantic there must not toggle.
+    /// </summary>
+    internal void AddToFavorites(MediaItem? item)
+    {
+        if (item is null || item.IsFavorite)
+        {
+            return;
+        }
+        item.IsFavorite = true;
+        PersistFavorite(item);
+        InvalidateView("Favorites");   // see ToggleFavorite - a view switch alone reuses stale caches
+        if (SelectedSidebarItem?.IsFavorites == true)
+        {
+            ApplyFilter();
+        }
+    }
 }
