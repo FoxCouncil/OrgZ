@@ -6,7 +6,9 @@ using Serilog;
 namespace OrgZ.Services.AudioOutput.AirPlay;
 
 /// <summary>
-/// Streams the audio bus to an AirPlay receiver over RAOP.
+/// Streams the audio bus to an AirPlay receiver. One sink serves both protocol generations:
+/// classic RAOP, and AirPlay 2 for a receiver that demands pairing. Both carry the same
+/// 352-frame packets, so the queue and the pump below are shared.
 ///
 /// The bus calls <see cref="Write"/> from LibVLC's audio thread and expects it to return
 /// immediately, but RAOP has to be paced in real time - so writes land in a bounded
@@ -17,7 +19,7 @@ namespace OrgZ.Services.AudioOutput.AirPlay;
 /// Failure is loud by design. If the handshake fails the sink refuses to open, so the
 /// picker reports the receiver as unusable rather than swallowing the stream.
 /// </summary>
-internal sealed class AirPlayRaopSink : IAudioSink, IRemoteControllableSink
+internal sealed class AirPlaySink : IAudioSink, IRemoteControllableSink
 {
     private static readonly ILogger _log = Logging.For("AirPlaySink");
 
@@ -96,7 +98,7 @@ internal sealed class AirPlayRaopSink : IAudioSink, IRemoteControllableSink
 
     private readonly string? _password;
 
-    public AirPlayRaopSink(AudioDeviceInfo device, string host, int port, AudioSinkBus? bus = null, string? password = null)
+    public AirPlaySink(AudioDeviceInfo device, string host, int port, AudioSinkBus? bus = null, string? password = null)
     {
         Id = device.QualifiedId;
         DisplayName = device.DisplayName;
@@ -603,98 +605,30 @@ internal sealed class AirPlayRaopSink : IAudioSink, IRemoteControllableSink
 
         // Two protocol generations answer on the same discovery record, and nothing in the
         // mDNS advertisement reliably says which. So: try classic RAOP, and when the
-        // receiver answers 401 (an AirPlay 2 device demanding pairing) retry that way.
+        // receiver answers 401 (an AirPlay 2 device demanding pairing) connect that way.
         RaopSession? raop = null;
         AirPlay2Session? airplay2 = null;
 
         try
         {
-            try
+            // A receiver we hold a password for is an AirPlay 2 device, so don't probe
+            // classic RAOP first. That probe opens and drops a second RTSP connection,
+            // and a HomePod left the follow-up session hanging with no reply at all.
+            if (string.IsNullOrEmpty(_password))
             {
-                // A receiver we hold a password for is an AirPlay 2 device, so don't probe
-                // classic RAOP first. That probe opens and drops a second RTSP connection,
-                // and a HomePod left the follow-up session hanging with no reply at all.
-                if (!string.IsNullOrEmpty(_password))
-                {
-                    throw new InvalidOperationException("401 - receiver requires AirPlay 2 pairing");
-                }
-
                 raop = new RaopSession(_host, _port);
-                await raop.ConnectAsync(ct);
-                _session = raop;
-                _failureCount = 0;   // a good connection clears the backoff ladder
-
-                // A classic receiver reaches us the same way an AirPlay 2 one does: it
-                // browses for the DACP endpoint named by the headers the session sends, and
-                // posts its transport keys there. The session has no control channel of its
-                // own, so the sink is what turns those posts into commands.
-                // Never fatal to the stream: DacpControlServer.Instance builds the singleton on
-                // first use, which binds a port and publishes an mDNS record, and either can
-                // throw. Losing the control endpoint costs the speaker's buttons; letting that
-                // throw escape here would cost the audio.
-                try
+                if (!await ConnectClassicAsync(raop, ct))
                 {
-                    HookDacp();
+                    raop.Dispose();
+                    raop = null;
                 }
-                catch (Exception hook)
-                {
-                    _log.Debug(hook, "AirPlay: DACP control endpoint unavailable for {Name}", DisplayName);
-                }
-
-                _log.Information("AirPlay streaming to {Name} (classic RAOP)", DisplayName);
             }
-            catch (Exception ex) when (ex is not OperationCanceledException && NeedsPairing(ex))
+
+            if (raop is null)
             {
-                raop?.Dispose();
-                raop = null;
-
                 _log.Information("{Name} wants AirPlay 2 pairing - retrying with the paired path", DisplayName);
-                airplay2 = new AirPlay2Session(_host, _port, _password)
-                {
-                    InitialVolume = _muted ? 0f : _volume,
-
-                    // The speaker's level wins on select - EXCEPT over a mute, which is a
-                    // deliberate choice made here that adoption must not quietly undo.
-                    AdoptReceiverVolume = !_muted,
-
-                    // Opened because the speaker was SELECTED, with nothing playing yet:
-                    // hold it with silence, and say so rather than showing a phantom track.
-                    StartPaused = !_audioArrived,
-                };
-
-                // Seed the track BEFORE connecting. The receiver takes the stream's length
-                // from the first progress it sees, so it has to be right the first time -
-                // the bus told us what was playing before the handshake even started.
-                if (_pendingTrack is { } seed)
-                {
-                    airplay2.SeedTrackInfo(seed.Title, seed.Artist, seed.Album, seed.Duration);
-                }
-
-                airplay2.RemoteCommand += (_, command) => RemoteCommand?.Invoke(this, command);
-
-                // Track the level locally too, so the app's own volume changes don't fight
-                // the one the user just set on the speaker. Subscribed BEFORE the connect:
-                // the handshake itself raises this when it adopts the speaker's level, and
-                // a handler attached afterwards misses exactly that event - the app slider
-                // then pushes the stale level right back over the adoption.
-                airplay2.RemoteVolume += (_, level) => ApplyRemoteVolume(level);
-
-                // A receiver that goes away takes the whole session with it. Nothing else
-                // notices: the pump can sit on silence forever, so the sink would stay open
-                // and "playing" to a speaker that has been off for ten minutes.
-                airplay2.Died += (_, died) => FailStream(died, generation, queue);
-
-                try
-                {
-                    await airplay2.ConnectAsync(ct);
-                }
-                finally
-                {
-                    NeedsPassword = airplay2.PasswordRejected;
-                }
-                _airplay2 = airplay2;
-                _failureCount = 0;
-                _log.Information("AirPlay streaming to {Name} (AirPlay 2)", DisplayName);
+                airplay2 = NewPairedSession(generation, queue);
+                await ConnectPairedAsync(airplay2, ct);
             }
 
             PushVolume();
@@ -867,6 +801,103 @@ internal sealed class AirPlayRaopSink : IAudioSink, IRemoteControllableSink
             _log.Warning(ex, "AirPlay send pump stopped for {Id}", Id);
             FailStream(ex, generation, queue);
         }
+    }
+
+    /// <summary>
+    /// Connects a classic RAOP session. False when the receiver answers that it wants AirPlay 2
+    /// pairing; the caller then connects the paired way. Any other failure is thrown.
+    /// </summary>
+    private async Task<bool> ConnectClassicAsync(RaopSession raop, CancellationToken ct)
+    {
+        try
+        {
+            await raop.ConnectAsync(ct);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException && NeedsPairing(ex))
+        {
+            return false;
+        }
+
+        _session = raop;
+        _failureCount = 0;   // a good connection clears the backoff ladder
+
+        // A classic receiver reaches us the same way an AirPlay 2 one does: it
+        // browses for the DACP endpoint named by the headers the session sends, and
+        // posts its transport keys there. The session has no control channel of its
+        // own, so the sink is what turns those posts into commands.
+        // Never fatal to the stream: DacpControlServer.Instance builds the singleton on
+        // first use, which binds a port and publishes an mDNS record, and either can
+        // throw. Losing the control endpoint costs the speaker's buttons; letting that
+        // throw escape here would cost the audio.
+        try
+        {
+            HookDacp();
+        }
+        catch (Exception hook)
+        {
+            _log.Debug(hook, "AirPlay: DACP control endpoint unavailable for {Name}", DisplayName);
+        }
+
+        _log.Information("AirPlay streaming to {Name} (classic RAOP)", DisplayName);
+        return true;
+    }
+
+    /// <summary>An AirPlay 2 session for this speaker, set up and not yet connected.</summary>
+    private AirPlay2Session NewPairedSession(int generation, Channel<byte[]> queue)
+    {
+        var airplay2 = new AirPlay2Session(_host, _port, _password)
+        {
+            InitialVolume = _muted ? 0f : _volume,
+
+            // The speaker's level wins on select - EXCEPT over a mute, which is a
+            // deliberate choice made here that adoption must not quietly undo.
+            AdoptReceiverVolume = !_muted,
+
+            // Opened because the speaker was SELECTED, with nothing playing yet:
+            // hold it with silence, and say so rather than showing a phantom track.
+            StartPaused = !_audioArrived,
+        };
+
+        // Seed the track BEFORE connecting. The receiver takes the stream's length
+        // from the first progress it sees, so it has to be right the first time -
+        // the bus told us what was playing before the handshake even started.
+        if (_pendingTrack is { } seed)
+        {
+            airplay2.SeedTrackInfo(seed.Title, seed.Artist, seed.Album, seed.Duration);
+        }
+
+        airplay2.RemoteCommand += (_, command) => RemoteCommand?.Invoke(this, command);
+
+        // Track the level locally too, so the app's own volume changes don't fight
+        // the one the user just set on the speaker. Subscribed BEFORE the connect:
+        // the handshake itself raises this when it adopts the speaker's level, and
+        // a handler attached afterwards misses exactly that event - the app slider
+        // then pushes the stale level right back over the adoption.
+        airplay2.RemoteVolume += (_, level) => ApplyRemoteVolume(level);
+
+        // A receiver that goes away takes the whole session with it. Nothing else
+        // notices: the pump can sit on silence forever, so the sink would stay open
+        // and "playing" to a speaker that has been off for ten minutes.
+        airplay2.Died += (_, died) => FailStream(died, generation, queue);
+
+        return airplay2;
+    }
+
+    /// <summary>Connects an AirPlay 2 session. Failed or not, it records whether the receiver refused the password.</summary>
+    private async Task ConnectPairedAsync(AirPlay2Session airplay2, CancellationToken ct)
+    {
+        try
+        {
+            await airplay2.ConnectAsync(ct);
+        }
+        finally
+        {
+            NeedsPassword = airplay2.PasswordRejected;
+        }
+
+        _airplay2 = airplay2;
+        _failureCount = 0;
+        _log.Information("AirPlay streaming to {Name} (AirPlay 2)", DisplayName);
     }
 
     /// <summary>

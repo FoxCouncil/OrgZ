@@ -317,7 +317,7 @@ public class RaopProtocolTests
     {
         var format = new AudioFormat { SampleRate = 44100, Channels = 2, BitsPerSample = bits, Encoding = encoding };
 
-        Assert.Equal(expected, AirPlayRaopSink.CanConvert(format));
+        Assert.Equal(expected, AirPlaySink.CanConvert(format));
     }
 
     [Fact]
@@ -331,7 +331,7 @@ public class RaopProtocolTests
         }
 
         var destination = new List<byte>();
-        AirPlayRaopSink.ConvertToS16(source.ToArray(), format, destination);
+        AirPlaySink.ConvertToS16(source.ToArray(), format, destination);
 
         Assert.Equal(8, destination.Count);   // four samples, two bytes each
         var s = destination.ToArray();
@@ -351,7 +351,7 @@ public class RaopProtocolTests
         source.AddRange(BitConverter.GetBytes(-2.0f));
 
         var destination = new List<byte>();
-        AirPlayRaopSink.ConvertToS16(source.ToArray(), format, destination);
+        AirPlaySink.ConvertToS16(source.ToArray(), format, destination);
 
         var s = destination.ToArray();
         Assert.Equal(short.MaxValue, BinaryPrimitives.ReadInt16LittleEndian(s.AsSpan(0)));
@@ -365,7 +365,7 @@ public class RaopProtocolTests
         var source = new byte[] { 0x11, 0x22, 0x33, 0x44 };
         var destination = new List<byte>();
 
-        AirPlayRaopSink.ConvertToS16(source, format, destination);
+        AirPlaySink.ConvertToS16(source, format, destination);
 
         Assert.Equal(source, destination);
     }
@@ -377,7 +377,7 @@ public class RaopProtocolTests
         var source = new byte[] { 0xAA, 0xBB, 0xCC, 0xDD };   // LE int32 - high half is CC DD
         var destination = new List<byte>();
 
-        AirPlayRaopSink.ConvertToS16(source, format, destination);
+        AirPlaySink.ConvertToS16(source, format, destination);
 
         Assert.Equal(new byte[] { 0xCC, 0xDD }, destination);
     }

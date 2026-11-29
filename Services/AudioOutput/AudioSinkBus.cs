@@ -932,7 +932,7 @@ public sealed class AudioSinkBus : IDisposable
             {
                 _log.Warning(ex, "AudioSinkBus: failed to open {Id}", sink.Id);
                 SinkFailed?.Invoke(this, new SinkFailure(sink.Id, sink.DisplayName, ex.Message,
-                    sink is AirPlay.AirPlayRaopSink { NeedsPassword: true }));
+                    sink is AirPlay.AirPlaySink { NeedsPassword: true }));
             }
         }
     }

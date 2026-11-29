@@ -386,7 +386,7 @@ public class AirPlayPairingTests
     [InlineData("Connection refused", false)]
     public void A_401_is_what_routes_a_receiver_to_the_paired_path(string message, bool expected)
     {
-        Assert.Equal(expected, AirPlayRaopSink.NeedsPairing(new InvalidOperationException(message)));
+        Assert.Equal(expected, AirPlaySink.NeedsPairing(new InvalidOperationException(message)));
     }
 
     [Fact]
@@ -399,7 +399,7 @@ public class AirPlayPairingTests
         {
             DeviceId = "test", DisplayName = "TestPod", ProviderId = "airplay", ProviderName = "AirPlay",
         };
-        var sink = new AirPlayRaopSink(device, "127.0.0.1", 1);   // nothing listening
+        var sink = new AirPlaySink(device, "127.0.0.1", 1);   // nothing listening
 
         sink.Open(AudioFormat.CdDaStereo16);
 

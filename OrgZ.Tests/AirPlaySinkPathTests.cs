@@ -6,7 +6,7 @@ using OrgZ.Services.AudioOutput.AirPlay;
 namespace OrgZ.Tests;
 
 /// <summary>
-/// The APP's path, offline: bus -> <see cref="AirPlayRaopSink"/> -> <see cref="AirPlay2Session"/>,
+/// The APP's path, offline: bus -> <see cref="AirPlaySink"/> -> <see cref="AirPlay2Session"/>,
 /// driven exactly as <see cref="AudioSinkBus"/> drives it, against the software receiver.
 ///
 /// <see cref="AirPlayConformanceTests"/> pins what the SESSION says. This pins the state
@@ -33,7 +33,7 @@ public class AirPlaySinkPathTests : IClassFixture<AirPlaySenderFixture>
     public async Task Sink_probes_classic_raop_then_holds_the_speaker_until_real_audio_arrives()
     {
         using var fake = new FakeAirPlayReceiver { CurrentVolumeDb = -15.0 };
-        using var sink = new AirPlayRaopSink(Device, fake.Host, fake.Port, null, null);
+        using var sink = new AirPlaySink(Device, fake.Host, fake.Port, null, null);
 
         string? failure = null;
         sink.ConnectFailed += (_, reason) => failure = reason;
@@ -95,6 +95,32 @@ public class AirPlaySinkPathTests : IClassFixture<AirPlaySenderFixture>
     }
 
     /// <summary>
+    /// A speaker OrgZ holds a password for is an AirPlay 2 speaker. The classic probe opens
+    /// and drops a connection of its own first, and a HomePod then left the paired session
+    /// with no answer. So the first thing such a speaker hears is the paired start.
+    /// </summary>
+    [Fact]
+    public async Task A_speaker_with_a_stored_password_gets_no_classic_probe()
+    {
+        using var fake = new FakeAirPlayReceiver();
+        using var sink = new AirPlaySink(Device, fake.Host, fake.Port, null, "3939");
+
+        string? failure = null;
+        sink.ConnectFailed += (_, reason) => failure = reason;
+        sink.Open(AudioFormat.CdDaStereo16);
+
+        await WaitAsync(() => sink.ProvidesClock || failure is not null, "the sink to start streaming");
+        Assert.Null(failure);
+
+        var sequence = fake.Sequence.ToList();
+        Assert.Equal("GET /info", sequence[0]);
+        Assert.DoesNotContain("OPTIONS", sequence);
+
+        // Nothing was refused: no request came in ahead of the pairing.
+        Assert.Empty(fake.Rejected);
+    }
+
+    /// <summary>
     /// What the bus needs to line this output up against a sound card.
     ///
     /// An AirPlay receiver plays what it is sent about two seconds later; a local card plays
@@ -105,7 +131,7 @@ public class AirPlaySinkPathTests : IClassFixture<AirPlaySenderFixture>
     public async Task Sink_reports_the_receivers_latency_and_the_listeners_position()
     {
         using var fake = new FakeAirPlayReceiver();
-        using var sink = new AirPlayRaopSink(Device, fake.Host, fake.Port, null, null);
+        using var sink = new AirPlaySink(Device, fake.Host, fake.Port, null, null);
 
         string? failure = null;
         sink.ConnectFailed += (_, reason) => failure = reason;
@@ -143,7 +169,7 @@ public class AirPlaySinkPathTests : IClassFixture<AirPlaySenderFixture>
     {
         using var fake = new FakeAirPlayReceiver();
         var bus = new AudioSinkBus();
-        var sink = new AirPlayRaopSink(Device, fake.Host, fake.Port, null, null);
+        var sink = new AirPlaySink(Device, fake.Host, fake.Port, null, null);
 
         string? failure = null;
         sink.ConnectFailed += (_, reason) => failure = reason;
@@ -168,7 +194,7 @@ public class AirPlaySinkPathTests : IClassFixture<AirPlaySenderFixture>
     {
         using var fake = new FakeAirPlayReceiver();
         using var bus = new AudioSinkBus();
-        var sink = new AirPlayRaopSink(Device, fake.Host, fake.Port, null, null);
+        var sink = new AirPlaySink(Device, fake.Host, fake.Port, null, null);
 
         string? failure = null;
         sink.ConnectFailed += (_, reason) => failure = reason;

@@ -48,7 +48,7 @@ public class AirPlayLiveTests
     };
 
     /// <summary>
-    /// The APP's path: bus -> AirPlayRaopSink -> AirPlay2Session, driven exactly as
+    /// The APP's path: bus -> AirPlaySink -> AirPlay2Session, driven exactly as
     /// AudioSinkBus drives it, with the track announced before the handshake as the bus does.
     /// </summary>
     [SkippableFact]
@@ -56,7 +56,7 @@ public class AirPlayLiveTests
     {
         var (host, password) = Target();
 
-        using var sink = new AirPlayRaopSink(Device, host, 7000, null, password);
+        using var sink = new AirPlaySink(Device, host, 7000, null, password);
 
         string? failure = null;
         sink.ConnectFailed += (_, reason) => failure = reason;

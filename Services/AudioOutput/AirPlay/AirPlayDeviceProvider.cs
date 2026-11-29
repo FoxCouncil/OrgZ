@@ -357,7 +357,7 @@ internal sealed class AirPlayDeviceProvider : IAudioSinkProvider
             }
         }
 
-        return new AirPlayRaopSink(device, endpoint.Host, endpoint.Port, FailureReportBus, AirPlayCredentials.Get(device.DeviceId));
+        return new AirPlaySink(device, endpoint.Host, endpoint.Port, FailureReportBus, AirPlayCredentials.Get(device.DeviceId));
     }
 
     /// <summary>True when this receiver advertised that it wants an AirPlay password.</summary>

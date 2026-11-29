@@ -2219,7 +2219,7 @@ internal sealed class AirPlay2Session : IDisposable
         {
             // The goodbye runs on a POOL thread and Dispose waits on that.
             //
-            // The sink disposes a session on a pool thread (AirPlayRaopSink.Close), so the
+            // The sink disposes a session on a pool thread (AirPlaySink.Close), so the
             // window does not wait here. A caller that does have a synchronization context
             // must still not deadlock: awaiting the RTSP gate on it - which a keep-alive or
             // feedback request holds a good part of every second - posts the continuation
