@@ -1,6 +1,12 @@
 # Changelog
 
-## v0.17.92 (Current)
+## v0.17.93 (Current)
+
+### Library
+
+- Fixed a file with no year or track number showing 0 in the Year and Track # columns
+
+## v0.17.92
 
 ### AirPlay
 

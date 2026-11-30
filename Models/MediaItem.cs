@@ -139,16 +139,47 @@ public partial class MediaItem : ObservableObject
 
     public DateTime? LastModified { get; init; }
 
-    [ObservableProperty]
+    // The number tags below have no value when the file has none. A tag library reads a
+    // missing number as 0, and so do rows stored by older versions; 0 is never a real year,
+    // track, disc or tempo, so each property takes it as "no value". Without this a file
+    // with no year showed 0 in the Year column.
+    private static uint? NoZero(uint? value) => value is 0 ? null : value;
+
     private uint? _year;
 
-    [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(TrackDisplay))]
+    public uint? Year
+    {
+        get => _year;
+        set => SetProperty(ref _year, NoZero(value));
+    }
+
     private uint? _track;
 
-    [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(TrackDisplay))]
+    public uint? Track
+    {
+        get => _track;
+        set
+        {
+            if (SetProperty(ref _track, NoZero(value)))
+            {
+                OnPropertyChanged(nameof(TrackDisplay));
+            }
+        }
+    }
+
     private uint? _totalTracks;
+
+    public uint? TotalTracks
+    {
+        get => _totalTracks;
+        set
+        {
+            if (SetProperty(ref _totalTracks, NoZero(value)))
+            {
+                OnPropertyChanged(nameof(TrackDisplay));
+            }
+        }
+    }
 
     /// <summary>
     /// Human display for the track column: "1 of 12" when both Track and TotalTracks
@@ -169,14 +200,24 @@ public partial class MediaItem : ObservableObject
         }
     }
 
-    [ObservableProperty]
     private uint? _disc;
+
+    public uint? Disc
+    {
+        get => _disc;
+        set => SetProperty(ref _disc, NoZero(value));
+    }
 
     /// <summary>What the Track # column sorts by: disc first, then track. "3 of 12" as text would sort after "10 of 12".</summary>
     public long TrackSortKey => ((long)(Disc ?? 0) << 32) | (Track ?? 0);
 
-    [ObservableProperty]
     private uint? _totalDiscs;
+
+    public uint? TotalDiscs
+    {
+        get => _totalDiscs;
+        set => SetProperty(ref _totalDiscs, NoZero(value));
+    }
 
     /// <summary>
     /// MusicBrainz DiscID of the CD this track was ripped from, read from the file's
@@ -210,8 +251,13 @@ public partial class MediaItem : ObservableObject
     [ObservableProperty]
     private string? _comment;
 
-    [ObservableProperty]
     private uint? _bpm;
+
+    public uint? Bpm
+    {
+        get => _bpm;
+        set => SetProperty(ref _bpm, NoZero(value));
+    }
 
     public int? AudioBitrate { get; set; }
 
