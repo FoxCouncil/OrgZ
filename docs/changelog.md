@@ -5,6 +5,7 @@
 ### Playback
 
 - Equalizer presets are OrgZ's own equalizer now and work on every track; a FLAC track with a preset keeps its full bit depth
+- Audio CDs play straight from the disc's sectors on Windows and Linux
 
 ## v0.17.95
 

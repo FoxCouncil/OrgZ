@@ -433,7 +433,7 @@ internal partial class MainWindowViewModel : ObservableObject, IDisposable
         _deviceSyncScopes.CancelAll();
 
         // The bit-perfect engine owns a decoder process and a pump thread.
-        _flacEngine?.Dispose();
+        _engine?.Dispose();
 
         _folderWatcher?.Dispose();
         _deviceDetection?.Dispose();

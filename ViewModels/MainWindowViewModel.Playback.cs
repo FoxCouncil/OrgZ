@@ -38,10 +38,10 @@ internal partial class MainWindowViewModel : ObservableObject, IDisposable
     // Bit-perfect playback for local FLAC: bypasses libvlc (whose amem output
     // is 16-bit only) and decodes at native bit depth / sample rate. Null in
     // headless construction, same as _player.
-    private FlacPlaybackEngine? _flacEngine;
+    private PcmPlaybackEngine? _engine;
 
     /// <summary>True while the bit-perfect engine owns playback (playing or paused).</summary>
-    private bool EngineActive => _flacEngine?.IsActive == true;
+    private bool EngineActive => _engine?.IsActive == true;
 
     private Media? _currentMedia;
 
@@ -352,15 +352,15 @@ internal partial class MainWindowViewModel : ObservableObject, IDisposable
         // minutes once tripped.
         Helpers.TaskObserver.FireAndForget(PromptForKnownAirPlayPasswordsAsync(), "AirPlay password preflight");
 
-        // Bit-perfect FLAC engine shares the tap (VU/visualizers) and sink bus
-        // with the VLC path; its events funnel into the same handlers.
-        _flacEngine = new FlacPlaybackEngine(_audioOutput.Bus, _audioTap);
-        _flacEngine.TimeChanged += ms => UI(() => HandlePlaybackTime(ms, (long)(CurrentPlayingItem?.Duration?.TotalMilliseconds ?? 0)));
-        _flacEngine.EndReached += () => UI(HandlePlaybackEnded);
-        _flacEngine.EncounteredError += msg => UI(() =>
+        // The engine for FLAC files and CD tracks. It shares the tap (VU/visualizers) and
+        // the sink bus with the VLC path; its events funnel into the same handlers.
+        _engine = new PcmPlaybackEngine(_audioOutput.Bus, _audioTap);
+        _engine.TimeChanged += ms => UI(() => HandlePlaybackTime(ms, (long)(CurrentPlayingItem?.Duration?.TotalMilliseconds ?? 0)));
+        _engine.EndReached += () => UI(HandlePlaybackEnded);
+        _engine.EncounteredError += msg => UI(() =>
         {
             IsPlaybackLoading = false;
-            _log.Warning("FlacPlaybackEngine error: {Message}", msg);
+            _log.Warning("Playback engine error: {Message}", msg);
             UpdateMainStatus("Couldn't play this — the media source couldn't be opened.");
         });
 
@@ -669,7 +669,7 @@ internal partial class MainWindowViewModel : ObservableObject, IDisposable
     /// Whether playback is loaded but paused, on either engine. Skipping tracks while paused has to
     /// LAND paused - stepping through a queue looking for something shouldn't start blasting audio.
     /// </summary>
-    private bool IsPausedNow => IsPausedState(_flacEngine?.IsPaused == true, EngineActive, _player?.State);
+    private bool IsPausedNow => IsPausedState(_engine?.IsPaused == true, EngineActive, _player?.State);
 
     /// <summary>
     /// Pure form of <see cref="IsPausedNow"/>, so the rule is testable without a live engine.
@@ -736,7 +736,7 @@ internal partial class MainWindowViewModel : ObservableObject, IDisposable
 
             // Anything playing - music, CD, device track, or podcast - pauses. No exceptions,
             // no view checks. This is the line that must never be skipped.
-            if (EngineActive ? _flacEngine!.IsPlaying : _player.IsPlaying)
+            if (EngineActive ? _engine!.IsPlaying : _player.IsPlaying)
             {
                 Pause();
                 return;
@@ -744,7 +744,7 @@ internal partial class MainWindowViewModel : ObservableObject, IDisposable
 
             // Paused or stopped with a track still loaded - resume / restart it.
             if (_player.State == LibVLCSharp.Shared.VLCState.Paused
-                || _flacEngine?.IsPaused == true
+                || _engine?.IsPaused == true
                 || _currentPodcastStream != null
                 || CurrentFileItem != null
                 || CurrentPlayingItem != null)
@@ -875,6 +875,21 @@ internal partial class MainWindowViewModel : ObservableObject, IDisposable
         ExecutePlayMusic(item);
     }
 
+    /// <summary>
+    /// True when the engine plays this item: a local FLAC file, mono or stereo, with an
+    /// ffmpeg program there to decode it. It comes out at its own bit depth and sample rate.
+    /// Everything else stays on the VLC path.
+    /// </summary>
+    internal static bool CanPlayThroughEngine(MediaItem item)
+    {
+        return item.Kind is MediaKind.Music or MediaKind.Audiobook
+            && item.Source == null
+            && !string.IsNullOrEmpty(item.FilePath)
+            && string.Equals(item.Extension, ".flac", StringComparison.OrdinalIgnoreCase)
+            && item.AudioChannels is null or 1 or 2
+            && FfmpegSource.IsAvailable;
+    }
+
     private void ExecutePlayCd(MediaItem track)
     {
         // The optical drive is held exclusively by the elevated rip helper during a
@@ -899,17 +914,16 @@ internal partial class MainWindowViewModel : ObservableObject, IDisposable
         var previousMedia = _currentMedia;
         var previousHandler = _currentMediaMetaHandler;
         _currentMediaMetaHandler = null;
-        _currentMedia = new LibVLCSharp.Shared.Media(_vlc, track.StreamUrl!, LibVLCSharp.Shared.FromType.FromLocation);
-        if (track.Track.HasValue)
+
+        // Windows and Linux: the track's sectors, read from the drive by the engine.
+        var disc = _engine is null ? null : CdSource.FromAddress(track.StreamUrl);
+        if (disc is null)
         {
-            _currentMedia.AddOption($":cdda-track={track.Track.Value}");
-        }
-        // CDDA reads from the optical drive at ~1× audio speed (~176 KB/s on a CD),
-        // and on macOS we route through cddafs's synthetic AIFFs which add SCSI seek
-        // overhead on top. libvlc's default file-caching (~300 ms) isn't enough - the
-        // playback stalls between buffer refills. 3 s headroom is comfortable.
-        if (track.Source == "cdda")
-        {
+            // macOS: the track is an AIFF file of the mounted disc. It reads from the drive
+            // at about the speed it plays, with seek overhead on top, and libvlc's default
+            // file-caching (~300 ms) is not enough - the playback stalls between buffer
+            // refills. 3 s headroom is comfortable.
+            _currentMedia = new LibVLCSharp.Shared.Media(_vlc, track.StreamUrl!, LibVLCSharp.Shared.FromType.FromLocation);
             _currentMedia.AddOption(":file-caching=3000");
             _currentMedia.AddOption(":disc-caching=3000");
         }
@@ -929,7 +943,20 @@ internal partial class MainWindowViewModel : ObservableObject, IDisposable
             CurrentTrackTime = FormatHelper.FormatDurationCompact(0);
             CurrentTrackTimeNumber = 0;
         }
-        if (!_player.Play(_currentMedia))
+        if (disc is not null)
+        {
+            // VLC hands over: stop it quietly so its Stopped event doesn't repaint the UI
+            // over the incoming track.
+            _currentMedia = null;
+            if (_player.State is VLCState.Opening or VLCState.Buffering or VLCState.Playing or VLCState.Paused)
+            {
+                _suppressStoppedLoadingClear = true;
+                _ = ThreadPool.QueueUserWorkItem(_ => _player.Stop());
+            }
+
+            _engine!.Play(disc);
+        }
+        else if (!_player.Play(_currentMedia!))
         {
             // libvlc's Play returns false on a failed native start - a throw-less failure.
             _log.Error("libvlc Play returned false for {Title}", track.Title);
@@ -1007,7 +1034,7 @@ internal partial class MainWindowViewModel : ObservableObject, IDisposable
         isSeeking = false;
         if (EngineActive)
         {
-            _flacEngine!.SeekMs(CurrentTrackTimeNumber);
+            _engine!.SeekMs(CurrentTrackTimeNumber);
             return;
         }
         _player.Time = CurrentTrackTimeNumber;
@@ -1163,8 +1190,8 @@ internal partial class MainWindowViewModel : ObservableObject, IDisposable
         // Bit-perfect route: local FLAC decodes at native bit depth / sample
         // rate through the engine. A per-track equalizer preset works on the bus,
         // after either engine, so it does not decide the route.
-        var useEngine = _flacEngine != null
-            && FlacPlaybackEngine.CanPlay(file);
+        var useEngine = _engine != null
+            && CanPlayThroughEngine(file);
 
         // The engine parses the decoder's raw output with the file's exact
         // bit depth / rate / channel count - guessing corrupts audio. Items
@@ -1214,7 +1241,7 @@ internal partial class MainWindowViewModel : ObservableObject, IDisposable
             var engineArtist = file.Artist ?? "Unknown Artist";
             CurrentTrackLine2 = string.IsNullOrWhiteSpace(file.Album) ? engineArtist : $"{engineArtist} — {file.Album}";
 
-            _flacEngine!.Play(file.FilePath!, file.SampleRate!.Value, file.AudioChannels!.Value, file.BitDepth!.Value, resumeMs);
+            _engine!.Play(new FfmpegSource(file.FilePath!, file.SampleRate!.Value), resumeMs);
             UiShowPlaying();
             DeferDispose(previousMedia, previousHandler, previousRadio);
         }
@@ -1338,7 +1365,7 @@ internal partial class MainWindowViewModel : ObservableObject, IDisposable
         // Whatever starts next owns the audio path - if the bit-perfect engine
         // was playing, it stops here (its own Play() re-arms it when it's the
         // one taking over).
-        _flacEngine?.Stop();
+        _engine?.Stop();
     }
 
     /// <summary>
@@ -1412,7 +1439,7 @@ internal partial class MainWindowViewModel : ObservableObject, IDisposable
         // so the Stop below never waits on a starved callback read.
         var radio = TakeRadioStream();
         NewPlaybackEpoch();
-        _flacEngine?.Stop();
+        _engine?.Stop();
         _playbackContext?.Release();
         _playbackContext = null;
         OnPropertyChanged(nameof(PlaybackContextUpcoming));
@@ -1463,7 +1490,7 @@ internal partial class MainWindowViewModel : ObservableObject, IDisposable
         {
             if (EngineActive)
             {
-                _flacEngine!.Resume();
+                _engine!.Resume();
                 UiShowPlaying();
                 return;
             }
@@ -1477,7 +1504,7 @@ internal partial class MainWindowViewModel : ObservableObject, IDisposable
         {
             if (EngineActive)
             {
-                _flacEngine!.Pause();
+                _engine!.Pause();
                 UiShowPaused();
                 return;
             }
@@ -1489,7 +1516,7 @@ internal partial class MainWindowViewModel : ObservableObject, IDisposable
     {
         if (EngineActive)
         {
-            _flacEngine!.Stop();
+            _engine!.Stop();
             UI(UiShowStopped);
             return;
         }
@@ -1497,7 +1524,7 @@ internal partial class MainWindowViewModel : ObservableObject, IDisposable
     }
 
     // -- Shared playback handlers ---------------------------------------
-    // One body for both engines: libvlc events and FlacPlaybackEngine events
+    // One body for both engines: libvlc events and the playback engine's events
     // funnel here so end-of-track chaining, resume persistence, Now Playing
     // pivots, and per-track stop times behave identically on either path.
 
@@ -1714,7 +1741,7 @@ internal partial class MainWindowViewModel : ObservableObject, IDisposable
         {
             // Snapshot the engine: it can be torn down during the 100 ms delay, and the old
             // null-forgiving deref was an NRE inside a discarded task.
-            var engine = _flacEngine;
+            var engine = _engine;
             FireAndForget(Task.Run(async () =>
             {
                 await Task.Delay(100);

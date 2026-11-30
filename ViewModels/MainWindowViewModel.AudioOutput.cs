@@ -91,7 +91,7 @@ internal partial class MainWindowViewModel : ObservableObject, IDisposable
     {
         _audioOutput.Bus.Remove(failure.SinkId);
 
-        var isPlaying = EngineActive ? _flacEngine!.IsPlaying : _player?.IsPlaying == true;
+        var isPlaying = EngineActive ? _engine!.IsPlaying : _player?.IsPlaying == true;
 
         switch (DecideLostOutput(_audioOutput.Bus.Sinks.Count, isPlaying, IsLiveRadioPlaying))
         {

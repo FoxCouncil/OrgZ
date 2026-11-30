@@ -191,7 +191,7 @@ public static class CdAudioService
 
     /// <summary>
     /// Reads the TOC from an audio CD via FoxRedbook (cross-platform SCSI passthrough).
-    /// Builds cdda:// URIs for LibVLC playback and enriches via MusicBrainz + Cover Art Archive.
+    /// Gives each track the address it plays from and enriches via MusicBrainz + Cover Art Archive.
     ///
     /// <paramref name="chooseRelease"/> answers the MusicBrainz multi-release case: given every
     /// candidate pressing, it returns the one this physical disc is. Null, or a null answer,
@@ -300,30 +300,13 @@ public static class CdAudioService
         foreach (var track in audioTracks)
         {
             var duration = TimeSpan.FromSeconds(track.SectorCount / 75.0);
-            // On macOS libvlc's cdda:// access module asserts inside CoreFoundation
-            // and kills the host process. cddafs exposes each CDDA track as a
-            // synthetic AIFF file at the mount point, which libvlc plays cleanly.
-            // Until we move playback to FoxRedbook streaming, route through the
-            // AIFF on macOS only; Windows/Linux keep using libvlc's cdda module.
-            // libvlc CDDA MRL is `cdda://<device>`. On Windows drivePath is `D:`
-            // (no leading slash), so `cdda:///D:/` parses to authority="" path="/D:/".
-            // On Linux drivePath is `/dev/sr0`; appending it after `cdda://` keeps the
-            // single leading slash and yields `cdda:///dev/sr0` (path="/dev/sr0").
-            // The old `cdda:///{drivePath}/` form double-slashed Linux paths into
-            // `cdda:////dev/sr0/`, which libvlc rejects with "input can't be opened".
-            string streamUrl;
-            if (OperatingSystem.IsMacOS())
-            {
-                streamUrl = new Uri(Path.Combine(drivePath, $"{track.Number} Audio Track.aiff")).AbsoluteUri;
-            }
-            else if (OperatingSystem.IsLinux())
-            {
-                streamUrl = $"cdda://{drivePath}";
-            }
-            else
-            {
-                streamUrl = $"cdda:///{drivePath}/";
-            }
+            // On Windows and Linux a track plays from its sectors, read by the same disc
+            // library that read this table of contents: the address names the sectors.
+            // macOS mounts an audio disc as a folder of AIFF files (cddafs), one per track,
+            // and holds the drive while it is mounted, so there the track plays as that file.
+            var streamUrl = OperatingSystem.IsMacOS()
+                ? new Uri(Path.Combine(drivePath, $"{track.Number} Audio Track.aiff")).AbsoluteUri
+                : CdSource.Address(drivePath, track.StartLba, track.SectorCount);
             info.Tracks.Add(new MediaItem
             {
                 Id = $"cd:{drivePath}:{track.Number}",
