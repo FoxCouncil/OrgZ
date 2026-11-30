@@ -266,7 +266,7 @@ internal partial class MainWindowViewModel
             "Remove from Library",
             $"Remove “{bookName}” from your library?\n\nThis permanently deletes {fileCount} file(s) from disk. It cannot be undone.",
             "Delete");
-        if (!await dialog.ShowDialog<bool>(_window))
+        if (!await ShowAsync<bool>(dialog))
         {
             return;
         }
@@ -335,7 +335,7 @@ internal partial class MainWindowViewModel
             "Remove from Library",
             $"Remove {Count(deletable.Count, "track")} from your library?\n\nThis permanently deletes the files from disk. It cannot be undone.",
             "Delete");
-        if (!await confirm.ShowDialog<bool>(_window))
+        if (!await ShowAsync<bool>(confirm))
         {
             return;
         }
@@ -395,7 +395,7 @@ internal partial class MainWindowViewModel
             "Remove from Library",
             $"Remove “{title}” from your library?\n\nThis permanently deletes the file from disk. It cannot be undone.",
             "Delete");
-        if (!await dialog.ShowDialog<bool>(_window))
+        if (!await ShowAsync<bool>(dialog))
         {
             return;
         }

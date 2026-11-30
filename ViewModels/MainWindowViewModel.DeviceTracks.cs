@@ -345,7 +345,7 @@ internal partial class MainWindowViewModel
         }
 
         var dialog = new Views.PlaylistNameDialog(dev.Name, title: "Rename Device", prompt: "Device name:");
-        var result = await dialog.ShowDialog<string?>(_window);
+        var result = await ShowAsync<string?>(dialog);
         if (string.IsNullOrWhiteSpace(result) || result.Trim() == dev.Name)
         {
             return;
@@ -630,7 +630,7 @@ internal partial class MainWindowViewModel
             // With several tracks in one gesture the question says which track it is about.
             var about = nameTheTrack ? $"“{deviceItem.Title ?? Path.GetFileName(deviceItem.FilePath)}”\n\n" : string.Empty;
             var confirm = new Views.ConfirmDialog("Sync to Library", about + string.Join("\n\n", warnings) + "\n\nSync anyway?", "Sync");
-            if (!await confirm.ShowDialog<bool>(_window))
+            if (!await ShowAsync<bool>(confirm))
             {
                 return false;
             }

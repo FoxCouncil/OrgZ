@@ -21,6 +21,12 @@ internal partial class MainWindowViewModel : ObservableObject, IDisposable
 {
     internal ObservableCollection<string> Messages { get; } = [];
 
+    /// <summary>Shows a dialog over the main window and gives its answer. The one place a dialog gets its owner.</summary>
+    private Task<T> ShowAsync<T>(Window dialog) => dialog.ShowDialog<T>(_window);
+
+    /// <summary>Shows a dialog over the main window, for a dialog with no answer.</summary>
+    private Task ShowAsync(Window dialog) => dialog.ShowDialog(_window);
+
     private MiniPlayerWindow? _miniPlayer;
 
     /// <summary>
@@ -126,8 +132,7 @@ internal partial class MainWindowViewModel : ObservableObject, IDisposable
             if (!found)
             {
                 UpdateMainStatus("OrgZ is up to date.");
-                await new Views.ConfirmDialog("Updates", $"OrgZ {App.Version} is up to date.", "OK", showCancel: false)
-                    .ShowDialog(_window);
+                await ShowAsync(new Views.ConfirmDialog("Updates", $"OrgZ {App.Version} is up to date.", "OK", showCancel: false));
                 return;
             }
         }
@@ -138,7 +143,7 @@ internal partial class MainWindowViewModel : ObservableObject, IDisposable
         if (await _updates.ApplyAsync() is { } error)
         {
             UpdateMainStatus($"Update failed: {error}");
-            await new Views.ConfirmDialog("Update failed", error, "OK", showCancel: false).ShowDialog(_window);
+            await ShowAsync(new Views.ConfirmDialog("Update failed", error, "OK", showCancel: false));
         }
     }
 
@@ -223,7 +228,7 @@ internal partial class MainWindowViewModel : ObservableObject, IDisposable
         var ghButton = (Button)((StackPanel)dialog.Content!).Children[^1];
         ghButton.Click += (_, _) => Helpers.WebLink.Open(GitHubUrl);
 
-        await dialog.ShowDialog(_window);
+        await ShowAsync(dialog);
     }
 
     internal async Task ShowMediaInfo()
@@ -234,7 +239,7 @@ internal partial class MainWindowViewModel : ObservableObject, IDisposable
         }
 
         var dialog = new Views.MediaInfoDialog(SelectedItem, FilteredItems);
-        var result = await dialog.ShowDialog<bool?>(_window);
+        var result = await ShowAsync<bool?>(dialog);
 
         if (result == true && dialog.ItemChanged)
         {
@@ -253,7 +258,7 @@ internal partial class MainWindowViewModel : ObservableObject, IDisposable
     internal async Task ShowMediaInfoForItemAsync(MediaItem item)
     {
         var dialog = new Views.MediaInfoDialog(item, [item]);
-        await dialog.ShowDialog<bool?>(_window);
+        await ShowAsync<bool?>(dialog);
     }
 
     [RelayCommand]
@@ -336,7 +341,7 @@ internal partial class MainWindowViewModel : ObservableObject, IDisposable
     internal async Task ShowMessageLog()
     {
         var dialog = new Views.MessageLogDialog(Messages, "Errors");
-        await dialog.ShowDialog(_window);
+        await ShowAsync(dialog);
         StatusBar.ErrorCount = Messages.Count;
     }
 }

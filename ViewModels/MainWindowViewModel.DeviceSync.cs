@@ -73,7 +73,7 @@ internal partial class MainWindowViewModel
         {
             var name0 = string.IsNullOrWhiteSpace(playlistItem.Name) ? "this playlist" : $"“{playlistItem.Name}”";
             var picker = new Views.DevicePickerDialog(targets.Select(t => t.SidebarLabel).ToList(), title: "Sync Playlist", prompt: $"Sync {name0} to:");
-            var chosen = await picker.ShowDialog<int?>(_window);
+            var chosen = await ShowAsync<int?>(picker);
             if (chosen is not { } idx)
             {
                 return;
@@ -497,7 +497,7 @@ internal partial class MainWindowViewModel
 
         var dialog = new Views.SyncSettingsDialog(
             dev.Name, ipod.SupportsPodcasts, ipod.SupportsAudiobooks, ipod.SupportsPlaylists, ipod.SupportsTrackAdd, playlists, current);
-        var result = await dialog.ShowDialog<SyncPlan?>(_window);
+        var result = await ShowAsync<SyncPlan?>(dialog);
         if (result is null)
         {
             return null;
@@ -850,7 +850,7 @@ internal partial class MainWindowViewModel
             "Auto-sync",
             $"Remove {string.Join(" and ", parts)} from {dev.Name} that are no longer selected?",
             "Remove");
-        if (!await confirm.ShowDialog<bool>(_window))
+        if (!await ShowAsync<bool>(confirm))
         {
             return;   // kept - this sync stays additive
         }
@@ -1717,7 +1717,7 @@ internal partial class MainWindowViewModel
                 ? $"Erase EVERYTHING on “{dev.Name}”?\n\nThis reformats the drive the way a restore does and sets it up empty. It cannot be undone."
                 : $"Erase EVERYTHING on “{dev.Name}”?\n\nThis permanently deletes all music, playlists, and artwork on the device, leaving it empty. It cannot be undone.",
             "Erase");
-        if (!await confirm.ShowDialog<bool>(_window))
+        if (!await ShowAsync<bool>(confirm))
         {
             return;
         }

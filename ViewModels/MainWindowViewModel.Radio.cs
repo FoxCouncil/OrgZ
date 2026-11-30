@@ -503,7 +503,7 @@ internal partial class MainWindowViewModel : ObservableObject, IDisposable
         }
 
         var dialog = new ConfirmDialog("Remove Station", $"Remove “{station.Title}” from your stations?", "Remove");
-        if (await dialog.ShowDialog<bool>(_window) != true)
+        if (await ShowAsync<bool>(dialog) != true)
         {
             return;
         }

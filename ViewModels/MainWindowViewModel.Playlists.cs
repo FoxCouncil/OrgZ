@@ -254,7 +254,7 @@ internal partial class MainWindowViewModel
     internal async Task CreatePlaylistInFolderAsync(string? folder)
     {
         var dialog = new Views.PlaylistNameDialog();
-        var result = await dialog.ShowDialog<string?>(_window);
+        var result = await ShowAsync<string?>(dialog);
 
         if (string.IsNullOrWhiteSpace(result))
         {
@@ -280,7 +280,7 @@ internal partial class MainWindowViewModel
     internal async Task CreatePlaylistFolderInAsync(string? parent)
     {
         var dialog = new Views.PlaylistNameDialog(null, title: "New Folder", prompt: "Folder name:");
-        var result = await dialog.ShowDialog<string?>(_window);
+        var result = await ShowAsync<string?>(dialog);
 
         if (string.IsNullOrWhiteSpace(result))
         {
@@ -310,7 +310,7 @@ internal partial class MainWindowViewModel
         }
 
         var dialog = new Views.PlaylistNameDialog(folderNode.Name, title: "Rename Folder", prompt: "Folder name:");
-        var result = await dialog.ShowDialog<string?>(_window);
+        var result = await ShowAsync<string?>(dialog);
 
         if (string.IsNullOrWhiteSpace(result))
         {
@@ -371,7 +371,7 @@ internal partial class MainWindowViewModel
             Created: playlist.CreatedAt.ToLocalTime().ToString("yyyy-MM-dd HH:mm", System.Globalization.CultureInfo.InvariantCulture),
             Modified: playlist.UpdatedAt.ToLocalTime().ToString("yyyy-MM-dd HH:mm", System.Globalization.CultureInfo.InvariantCulture));
 
-        var edit = await new Views.PlaylistInfoDialog(info).ShowDialog<Views.PlaylistInfoEdit?>(_window);
+        var edit = await ShowAsync<Views.PlaylistInfoEdit?>(new Views.PlaylistInfoDialog(info));
         if (edit is null)
         {
             return;
@@ -516,7 +516,7 @@ internal partial class MainWindowViewModel
         }
 
         var dialog = new Views.PlaylistNameDialog(item.Name);
-        var result = await dialog.ShowDialog<string?>(_window);
+        var result = await ShowAsync<string?>(dialog);
 
         if (string.IsNullOrWhiteSpace(result))
         {
@@ -589,7 +589,7 @@ internal partial class MainWindowViewModel
                 "Copy to Library",
                 $"{unmatched.Count} track(s) are not in your library but exist on disk.\n\nCopy them to your music folder?",
                 "Copy");
-            var doCopy = await copyDialog.ShowDialog<bool>(_window);
+            var doCopy = await ShowAsync<bool>(copyDialog);
 
             if (doCopy)
             {
@@ -644,7 +644,7 @@ internal partial class MainWindowViewModel
         // Ask for playlist name
         var name = !string.IsNullOrWhiteSpace(result.Name) ? result.Name : Path.GetFileNameWithoutExtension(filePath);
         var nameDialog = new Views.PlaylistNameDialog(name);
-        var chosenName = await nameDialog.ShowDialog<string?>(_window);
+        var chosenName = await ShowAsync<string?>(nameDialog);
         if (string.IsNullOrWhiteSpace(chosenName))
         {
             return;
@@ -866,7 +866,7 @@ internal partial class MainWindowViewModel
         }
 
         var dialog = new Views.ConfirmDialog("Delete Playlist", $"Delete playlist \"{item.Name}\"?\n\nThis cannot be undone.", "Delete");
-        var ok = await dialog.ShowDialog<bool>(_window);
+        var ok = await ShowAsync<bool>(dialog);
         if (!ok)
         {
             return;

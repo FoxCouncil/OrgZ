@@ -171,7 +171,7 @@ internal partial class MainWindowViewModel : ObservableObject, IDisposable
 
         var (_, deviceId) = Services.AudioOutput.AudioDeviceInfo.SplitQualified(qualifiedId);
         var dialog = new Views.AirPlayPasswordDialog(displayName, rejected ? null : Services.AudioOutput.AirPlay.AirPlayCredentials.Get(deviceId));
-        var password = await dialog.ShowDialog<string?>(_window);
+        var password = await ShowAsync<string?>(dialog);
 
         if (string.IsNullOrEmpty(password))
         {

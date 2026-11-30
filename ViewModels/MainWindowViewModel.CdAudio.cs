@@ -395,7 +395,7 @@ internal partial class MainWindowViewModel
     {
         var initial = LoadLastRipOptions();
         var dialog = new RipOptionsDialog(initial);
-        var result = await dialog.ShowDialog<CdRipOptions?>(_window);
+        var result = await ShowAsync<CdRipOptions?>(dialog);
         if (result != null)
         {
             SaveRipOptions(result);
@@ -633,7 +633,7 @@ internal partial class MainWindowViewModel
         {
             UpdateMainStatus($"The rip didn't finish: {ripError}");
             var dialog = new ConfirmDialog("Can't Rip CD", $"The rip didn't finish: {ripError}", "OK", showCancel: false);
-            await dialog.ShowDialog(_window);
+            await ShowAsync(dialog);
         }
     }
 
@@ -686,7 +686,7 @@ internal partial class MainWindowViewModel
                 EnsureCdDriveFree(path);
                 return await Task.Run(() => CdBurnService.CheckBurnMedia(path));
             });
-        var choice = await dialog.ShowDialog<BurnDiscChoice?>(_window);
+        var choice = await ShowAsync<BurnDiscChoice?>(dialog);
         if (choice == null)
         {
             return;
@@ -704,7 +704,7 @@ internal partial class MainWindowViewModel
                 "Erase Disc",
                 $"The disc in {drivePath} isn't blank.\n\nErase everything on it? This cannot be undone.",
                 "Erase");
-            if (!await confirm.ShowDialog<bool>(_window))
+            if (!await ShowAsync<bool>(confirm))
             {
                 return;
             }
@@ -1102,7 +1102,7 @@ internal partial class MainWindowViewModel
     {
         UpdateMainStatus(message);
         var dialog = new ConfirmDialog("Can't Burn Disc", message, "OK", showCancel: false);
-        await dialog.ShowDialog(_window);
+        await ShowAsync(dialog);
     }
 
     /// <summary>
