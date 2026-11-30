@@ -100,6 +100,25 @@ public sealed class AudioSinkBus : IDisposable
         set => _normalizationGain = Math.Clamp(value, 0f, 4f);
     }
 
+    private volatile EqualizerPreset? _equalizerPreset;
+
+    // Filter memory of the equalizer. Only touched from the audio thread.
+    private readonly TenBandEqualizer _equalizer = new();
+
+    // Set by FlushAll (any thread), taken by the audio thread at its next buffer.
+    private bool _equalizerRestart;
+
+    /// <summary>
+    /// The equalizer setting for what plays, or null for none. It works on every engine's
+    /// sound, before the volume. With none, and with a setting that changes nothing ("Flat"),
+    /// the samples pass untouched. Takes effect on the next PCM buffer.
+    /// </summary>
+    public EqualizerPreset? Equalizer
+    {
+        get => _equalizerPreset;
+        set => _equalizerPreset = value;
+    }
+
     public IReadOnlyList<IAudioSink> Sinks => _sinkSnapshot;
 
     public AudioFormat? Format => _format;
@@ -319,6 +338,11 @@ public sealed class AudioSinkBus : IDisposable
         }
 
         ResetDelays();
+
+        // What plays next is another place in the music (a seek, another track): the
+        // equalizer must not ring on with the sound from before.
+        Volatile.Write(ref _equalizerRestart, true);
+
         ForEachSink(s => s.Flush());
     }
 
@@ -499,17 +523,36 @@ public sealed class AudioSinkBus : IDisposable
         // ReplayGain); ScaleS16 clamps so that can't overflow the sample range.
         ReadOnlySpan<byte> buffer = pcm;
         byte[]? scratch = null;
+
+        // The equalizer first, so the volume acts on its result. Its filters remember the
+        // sound before this buffer; a flush starts that memory again (see FlushAll).
+        var preset = _equalizerPreset;
+        if (Volatile.Read(ref _equalizerRestart))
+        {
+            Volatile.Write(ref _equalizerRestart, false);
+            _equalizer.Reset();
+        }
+
+        if (preset is { IsFlat: false } && format is { Encoding: AudioSampleEncoding.PcmSigned, BitsPerSample: 16 or 32 } equalized)
+        {
+            scratch = System.Buffers.ArrayPool<byte>.Shared.Rent(pcm.Length);
+            _equalizer.Process(pcm, scratch.AsSpan(0, pcm.Length), equalized, preset);
+            buffer = scratch.AsSpan(0, pcm.Length);
+        }
+
         var effectiveGain = _masterVolume * _normalizationGain;
         if (Math.Abs(effectiveGain - 1f) > 0.001f && format is { Encoding: AudioSampleEncoding.PcmSigned, BitsPerSample: 16 or 32 })
         {
-            scratch = System.Buffers.ArrayPool<byte>.Shared.Rent(pcm.Length);
+            // In place when the equalizer already made a copy: the scaling reads a sample and
+            // writes the same sample.
+            scratch ??= System.Buffers.ArrayPool<byte>.Shared.Rent(pcm.Length);
             if (format is { BitsPerSample: 32 })
             {
-                PcmMath.ScaleS32(pcm, scratch.AsSpan(0, pcm.Length), effectiveGain);
+                PcmMath.ScaleS32(buffer, scratch.AsSpan(0, pcm.Length), effectiveGain);
             }
             else
             {
-                PcmMath.ScaleS16(pcm, scratch.AsSpan(0, pcm.Length), effectiveGain);
+                PcmMath.ScaleS16(buffer, scratch.AsSpan(0, pcm.Length), effectiveGain);
             }
             buffer = scratch.AsSpan(0, pcm.Length);
         }

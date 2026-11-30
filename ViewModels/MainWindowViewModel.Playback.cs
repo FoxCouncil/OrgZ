@@ -1161,12 +1161,10 @@ internal partial class MainWindowViewModel : ObservableObject, IDisposable
         SetupNormalization(file);
 
         // Bit-perfect route: local FLAC decodes at native bit depth / sample
-        // rate through the engine. VLC keeps the track when a per-track EQ
-        // preset is in play - that is VLC-side DSP, which the bit-exact path
-        // by definition bypasses.
+        // rate through the engine. A per-track equalizer preset works on the bus,
+        // after either engine, so it does not decide the route.
         var useEngine = _flacEngine != null
-            && FlacPlaybackEngine.CanPlay(file)
-            && string.IsNullOrEmpty(file.EqPreset);
+            && FlacPlaybackEngine.CanPlay(file);
 
         // The engine parses the decoder's raw output with the file's exact
         // bit depth / rate / channel count - guessing corrupts audio. Items
@@ -1701,39 +1699,15 @@ internal partial class MainWindowViewModel : ObservableObject, IDisposable
         _perTrackMultiplier = 1.0 + (item.VolumeAdjustment / 100.0);
         UpdateMasterVolume();
 
-        // Equalizer preset
-        if (!string.IsNullOrEmpty(item.EqPreset))
+        // Equalizer preset. It is a setting of the bus, so it holds for whichever engine
+        // plays the track. A name no preset has (a hand-edited database) plays with none.
+        var equalizer = Services.AudioOutput.EqualizerPresets.ByName(item.EqPreset);
+        if (equalizer is null && !string.IsNullOrEmpty(item.EqPreset))
         {
-            try
-            {
-                using var tempEq = new Equalizer();
-                var count = tempEq.PresetCount;
-                for (uint i = 0; i < count; i++)
-                {
-                    if (tempEq.PresetName(i) == item.EqPreset)
-                    {
-                        _player.SetEqualizer(new Equalizer(i));
-                        break;
-                    }
-                }
-            }
-            catch (Exception ex)
-            {
-                // Get Info still says "EQ: Rock" - the user must at least be able to grep why it's flat.
-                _log.Warning(ex, "Per-track EQ preset '{Preset}' failed to apply", item.EqPreset);
-            }
+            // Get Info still says "EQ: Rock" - the user must at least be able to grep why it's flat.
+            _log.Warning("Per-track EQ preset '{Preset}' is not a known preset", item.EqPreset);
         }
-        else
-        {
-            try
-            {
-                _player.UnsetEqualizer();
-            }
-            catch (Exception ex)
-            {
-                _log.Warning(ex, "Failed to clear the equalizer");
-            }
-        }
+        _audioOutput.Bus.Equalizer = equalizer;
 
         // Start time: seek after a brief delay to let playback begin
         if (item.UseStartTime && item.StartTime.HasValue)

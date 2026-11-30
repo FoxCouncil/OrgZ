@@ -5,7 +5,6 @@ using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
-using LibVLCSharp.Shared;
 
 namespace OrgZ.Views;
 
@@ -399,18 +398,9 @@ public partial class MediaInfoDialog : Window
     {
         EqPresetCombo.Items.Add(new ComboBoxItem { Content = "None" });
 
-        try
+        foreach (var preset in Services.AudioOutput.EqualizerPresets.All)
         {
-            using var eq = new Equalizer();
-            var count = eq.PresetCount;
-            for (uint i = 0; i < count; i++)
-            {
-                EqPresetCombo.Items.Add(new ComboBoxItem { Content = eq.PresetName(i) });
-            }
-        }
-        catch
-        {
-            // LibVLC not available at design time
+            EqPresetCombo.Items.Add(new ComboBoxItem { Content = preset.Name });
         }
 
         EqPresetCombo.SelectedIndex = 0;

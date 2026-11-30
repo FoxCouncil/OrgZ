@@ -1,6 +1,12 @@
 # Changelog
 
-## v0.17.95 (Current)
+## v0.18.0 (Current)
+
+### Playback
+
+- Equalizer presets are OrgZ's own equalizer now and work on every track; a FLAC track with a preset keeps its full bit depth
+
+## v0.17.95
 
 ### Installer
 

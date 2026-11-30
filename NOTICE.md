@@ -231,6 +231,12 @@ network availability - no account or telemetry is required.
 
 ---
 
+## Equalizer presets
+
+The names and values of the eighteen equalizer presets (Flat, Classical, Club, ... Techno) are
+those of the VLC media player (VideoLAN, LGPL-2.1-or-later), which took them from the classic
+ten-band preset set that many players share. The filter code that applies them is OrgZ's own.
+
 ## 6. Reporting an omission
 
 If a component is missing from this file or its terms are misrepresented,
