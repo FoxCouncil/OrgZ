@@ -1,6 +1,12 @@
 # Changelog
 
-## v0.17.93 (Current)
+## v0.17.94 (Current)
+
+### Playback
+
+- Fixed a one-second stall at the start of a track that follows one with a higher sample rate or bit depth, when no audio output is in use
+
+## v0.17.93
 
 ### Library
 

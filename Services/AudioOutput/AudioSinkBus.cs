@@ -126,6 +126,10 @@ public sealed class AudioSinkBus : IDisposable
             {
                 ResetDelays();
                 Realign();
+
+                // The stand-in clock counts bytes, and a byte is a different length of music
+                // in the new format: its count starts again with the next buffer.
+                Volatile.Write(ref _paceRestart, true);
             }
 
             _format = format;
@@ -787,6 +791,9 @@ public sealed class AudioSinkBus : IDisposable
     private long _paceStart;
     private long _pacedBytes;
 
+    // Set by SetFormat (any thread), taken by the audio thread at its next buffer.
+    private bool _paceRestart;
+
     /// <summary>When audio last reached the bus - the difference between stopped and playing.</summary>
     private long _lastWriteTicks;
 
@@ -835,6 +842,15 @@ public sealed class AudioSinkBus : IDisposable
         if (frameBytes <= 0)
         {
             return;
+        }
+
+        // A new format: the bytes counted so far are of the old one. Counted against the new
+        // rate and frame size they read as more music than has played (a 96 kHz track before a
+        // 44.1 kHz one), and the first buffers of the next track were held for a second.
+        if (Volatile.Read(ref _paceRestart))
+        {
+            Volatile.Write(ref _paceRestart, false);
+            _pacedBytes = 0;
         }
 
         // A pause, a seek or the end of a track stops the buffers for a while. That time is not

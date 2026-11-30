@@ -132,6 +132,50 @@ public class AudioSinkBusTests
             $"expected ~{expected:0.00}s of pacing after the pause, took {resumed.Elapsed.TotalSeconds:0.00}s");
     }
 
+    /// <summary>
+    /// The bus's own clock counts bytes, and a byte is a different length of music in each
+    /// format. Carried over a change of format, the count of a 96 kHz track read as far more
+    /// music than had played, and the next track at 44.1 kHz was held for a second before its
+    /// first sound. A change the other way read as "late" and was already handled.
+    /// </summary>
+    [Theory]
+    [InlineData(96000, 32, 44100, 16)]
+    [InlineData(96000, 32, 44100, 32)]
+    [InlineData(44100, 32, 44100, 16)]
+    [InlineData(44100, 16, 96000, 32)]
+    public void Write_Paces_In_Real_Time_From_The_First_Buffer_After_A_Change_Of_Format_With_No_Sink_Open(int firstRate, int firstBits, int nextRate, int nextBits)
+    {
+        static AudioFormat Stereo(int rate, int bits) => new() { SampleRate = rate, Channels = 2, BitsPerSample = bits, Encoding = AudioSampleEncoding.PcmSigned };
+
+        using var bus = new AudioSinkBus();
+
+        // One second of the first track, at the speed it plays.
+        var first = Stereo(firstRate, firstBits);
+        bus.SetFormat(first);
+        var chunk = new byte[first.BytesPerSecond / 20];
+        for (var i = 0; i < 20; i++)
+        {
+            bus.Write(chunk);
+        }
+
+        // The next track, in another format: half a second of it.
+        var next = Stereo(nextRate, nextBits);
+        bus.SetFormat(next);
+        chunk = new byte[next.BytesPerSecond / 20];
+
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        bus.Write(chunk);
+        var firstBuffer = clock.Elapsed.TotalSeconds;
+        for (var i = 1; i < 10; i++)
+        {
+            bus.Write(chunk);
+        }
+        var halfSecond = clock.Elapsed.TotalSeconds;
+
+        Assert.True(firstBuffer < 0.3, $"the first buffer of the next track was held for {firstBuffer:0.00} s");
+        Assert.InRange(halfSecond, 0.35, 0.9);
+    }
+
     /// <summary>An open sink owns the clock - the bus must not add a second one on top.</summary>
     [Fact]
     public void Write_Does_Not_Pace_When_A_Sink_Is_Open()
