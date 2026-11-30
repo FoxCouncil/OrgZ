@@ -136,14 +136,14 @@ internal partial class MainWindowViewModel
             try
             {
                 if (!Settings.Get("OrgZ.Services.Sharing.Enabled", false)
-                    || !await Services.DeviceHelper.DeviceHelperClient.IsAvailableAsync()
-                    || await Services.DeviceHelper.DeviceHelperClient.ShareStatusAsync() is { Sharing: true })
+                    || !await _serviceClient.IsAvailableAsync()
+                    || await _serviceClient.ShareStatusAsync() is { Sharing: true })
                 {
                     return;
                 }
 
                 var shareName = Settings.Get("OrgZ.Services.Sharing.Name", $"{Environment.MachineName} Library");
-                await Services.DeviceHelper.DeviceHelperClient.StartShareAsync(shareName, Services.Sharing.ShareServiceOps.DefaultPort);
+                await _serviceClient.StartShareAsync(shareName, Services.Sharing.ShareServiceOps.DefaultPort);
                 _log.Information("Share \"{Name}\" re-asserted at launch", shareName);
             }
             catch (Exception ex)

@@ -42,7 +42,7 @@ public sealed class DialogButtonRowTests : IDisposable
             ("Rip options", () => new RipOptionsDialog(CdRipOptions.Default)),
             ("Burn disc", () => new BurnDiscDialog(["I:"], trackCount: 14, totalLength: TimeSpan.FromMinutes(58), totalDataBytes: 612_000_000, initialTitle: "Night Drive", probeAsync: null)),
             ("Sync settings", () => new SyncSettingsDialog("OrgZ iPod", supportsPodcasts: true, supportsAudiobooks: true, supportsPlaylists: true, supportsTrackAdd: true, playlists: [(1, "Night Drive")], current: new SyncPlan())),
-            ("Settings", () => new SettingsDialog(library)),
+            ("Settings", () => new SettingsDialog(library, OrgZ.Services.DeviceHelper.DeviceHelperClient.None)),
             ("Get Info", () => new MediaInfoDialog(library[2], library)),
             ("Message log", () => new MessageLogDialog(["One message"])),
         };

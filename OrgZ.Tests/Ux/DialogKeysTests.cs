@@ -109,7 +109,7 @@ public sealed class DialogKeysTests : IDisposable
     [Fact]
     public async Task Settings_takes_Enter_as_OK_and_Escape_as_Cancel()
     {
-        Window Build() => new SettingsDialog(UxSession.SampleLibrary());
+        Window Build() => new SettingsDialog(UxSession.SampleLibrary(), OrgZ.Services.DeviceHelper.DeviceHelperClient.None);
 
         Assert.Equal(new Answer(true, true), await PressAsync(Build, PhysicalKey.Enter));
         Assert.Equal(new Answer(true, false), await PressAsync(Build, PhysicalKey.Escape));

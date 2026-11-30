@@ -130,7 +130,7 @@ internal partial class MainWindowViewModel
 
             var progressPath = Path.Combine(Path.GetTempPath(), $"orgz-sync-{Guid.NewGuid():N}.jsonl");
             if (await TryHandOffSyncToServiceAsync(device.MountPath, missing,
-                    (mount, ids) => Services.DeviceHelper.DeviceHelperClient.RunSyncAsync(mount, progressPath, ids),
+                    (mount, ids) => _serviceClient.RunSyncAsync(mount, progressPath, ids),
                     keepAliveEnabled: true))
             {
                 _log.Information("Sync of {Name} to {Device} handed to the background service ({Count} track(s))", label, device.MountPath, missing.Count);
@@ -1438,7 +1438,7 @@ internal partial class MainWindowViewModel
             return;
         }
 
-        if (!await DeviceHelperClient.IsAvailableAsync())
+        if (!await _serviceClient.IsAvailableAsync())
         {
             return;
         }
@@ -1470,7 +1470,7 @@ internal partial class MainWindowViewModel
             // Prefer the privileged helper service - it does the raw read as root/LocalSystem
             // with NO prompt. Only if it isn't installed do we fall back to the per-operation
             // elevation (UAC / authopen), which is what the manual click triggers.
-            var viaService = await DeviceHelperClient.ReadIdentityAsync(device.MountPath, device.IpodGeneration);
+            var viaService = await _serviceClient.ReadIdentityAsync(device.MountPath, device.IpodGeneration);
             if (viaService is { } svc && ApplyIdentity(device, svc.Serial, svc.FirmwareVersion, svc.ModelNumber))
             {
                 _log.Information("Read iPod identity via helper service for {MountPath}: Version={Version} Serial={Serial}", device.MountPath, device.AppleFirmwareVersion, device.Serial);

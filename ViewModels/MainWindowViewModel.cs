@@ -34,6 +34,10 @@ internal partial class MainWindowViewModel : ObservableObject, IDisposable
 
     private readonly MainWindow _window;
 
+    // The background service as this window sees it. A headless window has none, so a
+    // picture for the manual or a window test never shows the service of the computer it runs on.
+    private readonly Services.DeviceHelper.DeviceHelperClient _serviceClient;
+
 #if WINDOWS
     private TaskbarThumbBarService? _thumbBarService;
 #endif
@@ -178,6 +182,7 @@ internal partial class MainWindowViewModel : ObservableObject, IDisposable
     internal MainWindowViewModel(MainWindow window, bool headless)
     {
         _window = window;
+        _serviceClient = headless ? Services.DeviceHelper.DeviceHelperClient.None : Services.DeviceHelper.DeviceHelperClient.Machine;
 
         if (!headless)
         {
@@ -414,7 +419,7 @@ internal partial class MainWindowViewModel : ObservableObject, IDisposable
         {
             try
             {
-                Services.DeviceHelper.DeviceHelperClient.StopShareAsync().Wait(TimeSpan.FromSeconds(2));
+                _serviceClient.StopShareAsync().Wait(TimeSpan.FromSeconds(2));
             }
             catch (Exception ex)
             {

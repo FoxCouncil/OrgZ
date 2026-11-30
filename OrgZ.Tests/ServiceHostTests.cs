@@ -160,4 +160,23 @@ public class ServiceHostTests
         using var negative = new MemoryStream(BitConverter.GetBytes(-5));
         Assert.Null(await DeviceHelperProtocol.ReadMessageAsync<DeviceHelperProtocol.Request>(negative, CancellationToken.None));
     }
+
+    /// <summary>
+    /// The client a headless window gets. It must answer as on a computer with no service,
+    /// also on a computer where the service runs (a developer's): there the real client says
+    /// "available", and a picture or a window test made through it shows that computer's share.
+    /// </summary>
+    [Fact]
+    public async Task A_client_with_no_service_behind_it_answers_as_not_installed()
+    {
+        var none = DeviceHelperClient.None;
+
+        Assert.False(await none.IsAvailableAsync());
+        Assert.Equal(DeviceHelperInstaller.ServiceState.NotInstalled, await none.ServiceStateAsync());
+        Assert.Null(await none.ShareStatusAsync());
+        Assert.Empty(await none.RunningJobsAsync());
+
+        // Read-only calls only. A call that starts or stops a share has no place here: if
+        // this client ever reached a real service, the test itself would change that service.
+    }
 }

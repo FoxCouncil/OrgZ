@@ -370,7 +370,7 @@ public sealed class UiSurfaceGoldenTests : IDisposable
     }
 
     [Fact]
-    public Task Settings_dialog() => CheckAsync("dialog-settings", () => new SettingsDialog(UxSession.SampleLibrary()));
+    public Task Settings_dialog() => CheckAsync("dialog-settings", () => new SettingsDialog(UxSession.SampleLibrary(), OrgZ.Services.DeviceHelper.DeviceHelperClient.None));
 
     [Fact]
     public Task Message_log_dialog() => CheckAsync("dialog-message-log", () => new MessageLogDialog(["First message", "Second message"]));

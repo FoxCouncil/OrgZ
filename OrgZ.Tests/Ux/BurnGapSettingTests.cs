@@ -33,7 +33,7 @@ public sealed class BurnGapSettingTests : IDisposable
 
     /// <summary>Opens Settings, sets the gap, presses OK. Returns the range Settings accepts.</summary>
     private Task<(decimal Minimum, decimal Maximum, decimal Increment)> ChooseInSettingsAsync(decimal seconds)
-        => _session.WithWindowAsync(() => new SettingsDialog(UxSession.SampleLibrary()), window =>
+        => _session.WithWindowAsync(() => new SettingsDialog(UxSession.SampleLibrary(), OrgZ.Services.DeviceHelper.DeviceHelperClient.None), window =>
         {
             var gap = Gap(window, "BurnAudioGapInput");
             gap.Value = seconds;
@@ -72,7 +72,7 @@ public sealed class BurnGapSettingTests : IDisposable
     {
         Settings.Set("OrgZ.Burn.AudioGapSeconds", stored);
 
-        var shown = await _session.WithWindowAsync(() => new SettingsDialog(UxSession.SampleLibrary()), window => Gap(window, "BurnAudioGapInput").Value);
+        var shown = await _session.WithWindowAsync(() => new SettingsDialog(UxSession.SampleLibrary(), OrgZ.Services.DeviceHelper.DeviceHelperClient.None), window => Gap(window, "BurnAudioGapInput").Value);
 
         Assert.Equal(stored, shown);
         Assert.Equal(stored, (await BurnDialogGapAsync()).Value);

@@ -42,9 +42,6 @@ internal sealed class UxSession : IDisposable
         // The share name defaults to the computer's name.
         Settings.Set("OrgZ.Services.Sharing.Name", "OrgZ Library");
 
-        // The helper listens on a machine-wide pipe; a window must not reach a real service.
-        OrgZ.Services.DeviceHelper.DeviceHelperClient.OfflineForScreenshots = true;
-
         // The running app always has the audio library loaded, and some windows read from it
         // (the equalizer presets in Get Info). Loaded here so a window shows the same thing
         // whether or not an earlier test happened to load it.
@@ -70,7 +67,6 @@ internal sealed class UxSession : IDisposable
 
     public void Dispose()
     {
-        OrgZ.Services.DeviceHelper.DeviceHelperClient.OfflineForScreenshots = false;
         App.FolderPath = _previousFolder;
         LibraryDb.OverrideDirectory(null);
         Settings.OverrideSettingsDirectory(null);

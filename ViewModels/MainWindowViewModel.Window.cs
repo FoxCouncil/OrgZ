@@ -273,7 +273,7 @@ internal partial class MainWindowViewModel : ObservableObject, IDisposable
     [RelayCommand]
     internal async Task ShowSettings()
     {
-        var dialog = new Views.SettingsDialog(_allItems);
+        var dialog = new Views.SettingsDialog(_allItems, _serviceClient);
         // The main window can be hidden when the mini-player is up - Avalonia 12 throws
         // "Cannot show window with non-visible owner" if we use it as the dialog parent.
         // Fall back to whichever visible top-level Avalonia knows about.

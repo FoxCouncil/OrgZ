@@ -14,18 +14,21 @@ public partial class SettingsDialog : Window
 {
     private string _pendingFolderPath;
     private readonly List<MediaItem> _allItems;
+    private readonly DeviceHelperClient _serviceClient;
 
     public bool FolderChanged { get; private set; }
     public bool SettingsReset { get; private set; }
 
-    public SettingsDialog() : this([]) { }
+    /// <summary>For the designer and for pictures: no library, no service.</summary>
+    public SettingsDialog() : this([], DeviceHelperClient.None) { }
 
-    public SettingsDialog(List<MediaItem> allItems)
+    public SettingsDialog(List<MediaItem> allItems, DeviceHelperClient serviceClient)
     {
         InitializeComponent();
 
         _pendingFolderPath = App.FolderPath;
         _allItems = allItems;
+        _serviceClient = serviceClient;
 
         WindowSizeTracker.Track(this, "Settings");
 
@@ -672,8 +675,8 @@ public partial class SettingsDialog : Window
 
     private async Task RefreshShareStatusAsync()
     {
-        var available = await Services.DeviceHelper.DeviceHelperClient.IsAvailableAsync();
-        var state = available ? await Services.DeviceHelper.DeviceHelperClient.ShareStatusAsync() : null;
+        var available = await _serviceClient.IsAvailableAsync();
+        var state = available ? await _serviceClient.ShareStatusAsync() : null;
 
         ShareStatusText.Text = DescribeShareState(available, state);
         ShareEnabledCheck.IsChecked = state is { Sharing: true };
@@ -697,8 +700,8 @@ public partial class SettingsDialog : Window
         var name = string.IsNullOrWhiteSpace(ShareNameInput.Text) ? $"{Environment.MachineName} Library" : ShareNameInput.Text.Trim();
 
         var state = wantOn
-            ? await Services.DeviceHelper.DeviceHelperClient.StartShareAsync(name, Services.Sharing.ShareServiceOps.DefaultPort)
-            : await Services.DeviceHelper.DeviceHelperClient.StopShareAsync();
+            ? await _serviceClient.StartShareAsync(name, Services.Sharing.ShareServiceOps.DefaultPort)
+            : await _serviceClient.StopShareAsync();
 
         // Persist immediately: a share is a live network state, not a pending edit -
         // the checkbox must not disagree with what the service is actually doing.
@@ -766,8 +769,8 @@ public partial class SettingsDialog : Window
         ServiceStatusText.Text = "Checking…";
         SetServiceButtons(new ServiceButtons(false, false, false, false));
 
-        var state = await DeviceHelperInstaller.QueryStateAsync();
-        var answering = await Services.DeviceHelper.DeviceHelperClient.IsAvailableAsync();
+        var state = await _serviceClient.ServiceStateAsync();
+        var answering = await _serviceClient.IsAvailableAsync();
 
         ServiceStatusText.Text = DescribeServiceState(state, answering);
 
@@ -818,7 +821,7 @@ public partial class SettingsDialog : Window
             // Show why, then still re-read: a cancelled UAC prompt leaves the previous
             // state intact and the buttons must come back.
             ServiceStatusText.Text = $"{failurePrefix}: {result.Detail}";
-            SetServiceButtons(ButtonsFor(await DeviceHelperInstaller.QueryStateAsync()));
+            SetServiceButtons(ButtonsFor(await _serviceClient.ServiceStateAsync()));
             return;
         }
 

@@ -121,7 +121,7 @@ internal static class CdElevation
     {
         try
         {
-            var accepted = await DeviceHelper.DeviceHelperClient.RunCdSpecAsync(specPath, progressPath);
+            var accepted = await DeviceHelper.DeviceHelperClient.Machine.RunCdSpecAsync(specPath, progressPath);
             if (!accepted)
             {
                 return null;

@@ -40,7 +40,7 @@ internal partial class MainWindowViewModel
     {
         try
         {
-            var jobs = await Services.DeviceHelper.DeviceHelperClient.RunningJobsAsync();
+            var jobs = await _serviceClient.RunningJobsAsync();
             if (jobs.Count == 0)
             {
                 return;
@@ -87,7 +87,7 @@ internal partial class MainWindowViewModel
             {
                 // Caught up: the job is still going, so wait for more. Stop once the
                 // service says it's idle - that's the authoritative end signal.
-                var stillRunning = await Services.DeviceHelper.DeviceHelperClient.RunningJobsAsync();
+                var stillRunning = await _serviceClient.RunningJobsAsync();
                 if (!stillRunning.Any(j => j.ProgressPath == job.ProgressPath))
                 {
                     UpdateMainStatus(job.Kind == "disc" ? "Disc operation finished." : "Sync finished.");

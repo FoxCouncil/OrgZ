@@ -12,24 +12,41 @@ namespace OrgZ.Services.DeviceHelper;
 /// falls back to the per-operation elevation path. The whole point of the service is that
 /// when it IS installed these calls succeed with no UAC / auth prompt at all.
 /// </summary>
-public static class DeviceHelperClient
+public sealed class DeviceHelperClient
 {
     private static readonly ILogger _log = Logging.For("DeviceHelperClient");
     private static readonly TimeSpan ConnectTimeout = TimeSpan.FromSeconds(2);
     private static readonly TimeSpan CallTimeout = TimeSpan.FromSeconds(45);
 
+    /// <summary>The client of the service on this computer.</summary>
+    public static DeviceHelperClient Machine { get; } = new(reachable: true);
+
     /// <summary>
-    /// Set by the docs screenshot harness. The client talks to a machine-wide named pipe, so
-    /// without this the harness reaches the DEVELOPER'S running service and renders their live
-    /// share - name and all - into a published screenshot, while also making the Services tab
-    /// look connected when the shot is meant to show it idle.
+    /// A client with no service behind it: each call answers as on a computer where the
+    /// service is not installed. For a window that must not show the service of the computer
+    /// it runs on. The service listens on a machine-wide pipe, so a picture for the manual
+    /// made through <see cref="Machine"/> carries the developer's live share, name and all,
+    /// and a window test passes or fails by what happens to be installed.
     /// </summary>
-    internal static bool OfflineForScreenshots { get; set; }
+    public static DeviceHelperClient None { get; } = new(reachable: false);
+
+    private readonly bool _reachable;
+
+    private DeviceHelperClient(bool reachable)
+    {
+        _reachable = reachable;
+    }
+
+    /// <summary>
+    /// What the operating system says about the service: running, stopped, or not installed.
+    /// </summary>
+    public Task<DeviceHelperInstaller.ServiceState> ServiceStateAsync()
+        => _reachable ? DeviceHelperInstaller.QueryStateAsync() : Task.FromResult(DeviceHelperInstaller.ServiceState.NotInstalled);
 
     /// <summary>Quick liveness check - is the service installed and answering?</summary>
-    public static async Task<bool> IsAvailableAsync()
+    public async Task<bool> IsAvailableAsync()
     {
-        if (OfflineForScreenshots)
+        if (!_reachable)
         {
             return false;
         }
@@ -51,7 +68,7 @@ public static class DeviceHelperClient
     /// Apple model number) from the raw firmware partition. Returns null when the service
     /// isn't reachable - the caller then uses the prompt-based fallback.
     /// </summary>
-    public static async Task<DeviceHelperProtocol.Response?> ReadIdentityAsync(string mountPath, string? generation)
+    public async Task<DeviceHelperProtocol.Response?> ReadIdentityAsync(string mountPath, string? generation)
     {
         try
         {
@@ -75,7 +92,7 @@ public static class DeviceHelperClient
     /// accepted the job (progress then flows through the spec's progress file); false
     /// when it's unreachable or refused (not installed, busy, version mismatch).
     /// </summary>
-    public static async Task<bool> RunCdSpecAsync(string specPath, string progressPath)
+    public async Task<bool> RunCdSpecAsync(string specPath, string progressPath)
     {
         try
         {
@@ -101,7 +118,7 @@ public static class DeviceHelperClient
     /// the service accepted it (progress then flows through the progress file);
     /// false when unreachable, busy, or refused - caller syncs in-process instead.
     /// </summary>
-    public static async Task<bool> RunSyncAsync(string mountPath, string progressPath, IReadOnlyList<string> mediaIds)
+    public async Task<bool> RunSyncAsync(string mountPath, string progressPath, IReadOnlyList<string> mediaIds)
     {
         try
         {
@@ -126,7 +143,7 @@ public static class DeviceHelperClient
     /// Asks the service what work is in flight, so a relaunched GUI can reattach to a
     /// burn or sync that outlived it. Empty when nothing is running or unreachable.
     /// </summary>
-    public static async Task<List<JobsServiceOps.RunningJob>> RunningJobsAsync()
+    public async Task<List<JobsServiceOps.RunningJob>> RunningJobsAsync()
     {
         try
         {
@@ -145,17 +162,17 @@ public static class DeviceHelperClient
     public sealed record ShareState(bool Sharing, string? Name, int Port);
 
     /// <summary>Starts hosting the library share. Null when the service is unreachable.</summary>
-    public static Task<ShareState?> StartShareAsync(string shareName, int port)
+    public Task<ShareState?> StartShareAsync(string shareName, int port)
         => ShareOpAsync(Sharing.ShareServiceOps.OpShareStart,
             System.Text.Json.JsonSerializer.Serialize(new { shareName, port, libraryDb = MediaCache.CurrentDatabasePath }));
 
-    public static Task<ShareState?> StopShareAsync()
+    public Task<ShareState?> StopShareAsync()
         => ShareOpAsync(Sharing.ShareServiceOps.OpShareStop, null);
 
-    public static Task<ShareState?> ShareStatusAsync()
+    public Task<ShareState?> ShareStatusAsync()
         => ShareOpAsync(Sharing.ShareServiceOps.OpShareStatus, null);
 
-    private static async Task<ShareState?> ShareOpAsync(string op, string? payload)
+    private async Task<ShareState?> ShareOpAsync(string op, string? payload)
     {
         try
         {
@@ -199,12 +216,12 @@ public static class DeviceHelperClient
         }
     }
 
-    private static async Task<DeviceHelperProtocol.Response?> ExchangeAsync(DeviceHelperProtocol.Request request)
+    private async Task<DeviceHelperProtocol.Response?> ExchangeAsync(DeviceHelperProtocol.Request request)
     {
         // Gated here as well as in IsAvailableAsync: every other call goes through this one,
-        // so a single check keeps the screenshot harness off the machine-wide pipe entirely
+        // so a single check keeps a client with no service off the machine-wide pipe entirely
         // rather than relying on each caller to ask whether the service is up first.
-        if (OfflineForScreenshots)
+        if (!_reachable)
         {
             return null;
         }
