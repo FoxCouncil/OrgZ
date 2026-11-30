@@ -43,6 +43,19 @@ public sealed class DeviceHelperClient
     public Task<DeviceHelperInstaller.ServiceState> ServiceStateAsync()
         => _reachable ? DeviceHelperInstaller.QueryStateAsync() : Task.FromResult(DeviceHelperInstaller.ServiceState.NotInstalled);
 
+    // The four actions on the installed service. A client with no service behind it refuses
+    // them: a window that must not show this computer's service must not change it either.
+    public Task<DeviceHelperInstaller.InstallResult> InstallServiceAsync() => OnService(DeviceHelperInstaller.InstallAsync);
+
+    public Task<DeviceHelperInstaller.InstallResult> UninstallServiceAsync() => OnService(DeviceHelperInstaller.UninstallAsync);
+
+    public Task<DeviceHelperInstaller.InstallResult> StartServiceAsync() => OnService(DeviceHelperInstaller.StartAsync);
+
+    public Task<DeviceHelperInstaller.InstallResult> StopServiceAsync() => OnService(DeviceHelperInstaller.StopAsync);
+
+    private Task<DeviceHelperInstaller.InstallResult> OnService(Func<Task<DeviceHelperInstaller.InstallResult>> action)
+        => _reachable ? action() : Task.FromResult(new DeviceHelperInstaller.InstallResult(false, "This window has no background service."));
+
     /// <summary>Quick liveness check - is the service installed and answering?</summary>
     public async Task<bool> IsAvailableAsync()
     {

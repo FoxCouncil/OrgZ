@@ -247,4 +247,52 @@ public class PodcastSettingsTests : IDisposable
         Assert.Equal(5000, freed);
         Assert.Equal(0, PodcastSettings.DownloadBytes(_tempDir));
     }
+
+    // --- The line under the check-interval list of the Settings window --------------
+
+    [Fact]
+    public void With_manual_checks_the_line_says_nothing_is_fetched_by_itself()
+    {
+        Settings.Set("OrgZ.Podcasts.LastCheck", DateTime.UtcNow.ToString("O"));
+
+        Assert.Equal("Episodes are only fetched when you click Refresh.", PodcastSettings.DescribeNextCheck("manual", DateTime.Now));
+    }
+
+    [Fact]
+    public void Before_the_first_check_the_next_check_is_now()
+    {
+        var now = new DateTime(2026, 3, 14, 9, 5, 0, DateTimeKind.Local);
+
+        Assert.Equal("Next check: Saturday, March 14, 9:05 AM", InEnglish(() => PodcastSettings.DescribeNextCheck("day", now)));
+    }
+
+    /// <summary>The line is written in the language of the computer; the tests read it in one language.</summary>
+    private static string InEnglish(Func<string> read)
+    {
+        var before = System.Globalization.CultureInfo.CurrentCulture;
+        System.Globalization.CultureInfo.CurrentCulture = System.Globalization.CultureInfo.GetCultureInfo("en-US");
+        try
+        {
+            return read();
+        }
+        finally
+        {
+            System.Globalization.CultureInfo.CurrentCulture = before;
+        }
+    }
+
+    [Theory]
+    [InlineData("hour", "Wednesday, January 14, 10:05 AM")]
+    [InlineData("day", "Thursday, January 15, 9:05 AM")]
+    [InlineData("week", "Wednesday, January 21, 9:05 AM")]
+    [InlineData("a value no list has", "Thursday, January 15, 9:05 AM")]
+    public void After_a_check_the_next_one_is_one_interval_later(string interval, string expected)
+    {
+        // Stored as the app stores it: a UTC instant. Shown in the time of this computer.
+        // No clock change falls in the middle of January, in either half of the world.
+        var lastCheck = new DateTime(2026, 1, 14, 9, 5, 0, DateTimeKind.Local);
+        Settings.Set("OrgZ.Podcasts.LastCheck", lastCheck.ToUniversalTime().ToString("O"));
+
+        Assert.Equal("Next check: " + expected, InEnglish(() => PodcastSettings.DescribeNextCheck(interval, new DateTime(2030, 1, 1))));
+    }
 }

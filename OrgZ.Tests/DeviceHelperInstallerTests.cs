@@ -478,17 +478,17 @@ public class DeviceHelperInstallerTests
     [Fact]
     public void Each_state_offers_exactly_the_actions_that_make_sense()
     {
-        var notInstalled = SettingsDialog.ButtonsFor(State.NotInstalled);
+        var notInstalled = OrgZ.ViewModels.ServicesTabModel.ButtonsFor(State.NotInstalled);
         Assert.True(notInstalled.Install);
         Assert.False(notInstalled.Start || notInstalled.Stop || notInstalled.Uninstall);
 
-        var stopped = SettingsDialog.ButtonsFor(State.Stopped);
+        var stopped = OrgZ.ViewModels.ServicesTabModel.ButtonsFor(State.Stopped);
         Assert.True(stopped.Start);
         Assert.True(stopped.Uninstall);
         Assert.False(stopped.Install);   // installing over an existing service fails with 1073
         Assert.False(stopped.Stop);
 
-        var running = SettingsDialog.ButtonsFor(State.Running);
+        var running = OrgZ.ViewModels.ServicesTabModel.ButtonsFor(State.Running);
         Assert.True(running.Stop);
         Assert.True(running.Uninstall);
         Assert.False(running.Install || running.Start);
@@ -497,9 +497,9 @@ public class DeviceHelperInstallerTests
     [Fact]
     public void The_status_line_reads_plainly_in_each_state()
     {
-        Assert.Equal("Not installed", SettingsDialog.DescribeServiceState(State.NotInstalled, answering: false));
-        Assert.Equal("Installed, stopped", SettingsDialog.DescribeServiceState(State.Stopped, answering: false));
-        Assert.Equal("Installed and running", SettingsDialog.DescribeServiceState(State.Running, answering: true));
+        Assert.Equal("Not installed", OrgZ.ViewModels.ServicesTabModel.DescribeServiceState(State.NotInstalled, answering: false));
+        Assert.Equal("Installed, stopped", OrgZ.ViewModels.ServicesTabModel.DescribeServiceState(State.Stopped, answering: false));
+        Assert.Equal("Installed and running", OrgZ.ViewModels.ServicesTabModel.DescribeServiceState(State.Running, answering: true));
     }
 
     [Fact]
@@ -510,9 +510,9 @@ public class DeviceHelperInstallerTests
         // them somewhere broken. The pre-commit suite runs in Release, so this assertion
         // is what actually holds the shipped state - not a comment saying it should.
 #if DEBUG
-        Assert.True(SettingsDialog.ShowServiceLifecycle);
+        Assert.True(OrgZ.ViewModels.ServicesTabModel.ShowServiceLifecycle);
 #else
-        Assert.False(SettingsDialog.ShowServiceLifecycle);
+        Assert.False(OrgZ.ViewModels.ServicesTabModel.ShowServiceLifecycle);
 #endif
     }
 
@@ -531,7 +531,7 @@ public class DeviceHelperInstallerTests
     {
         // A developer running `OrgZ --device-helper` by hand with nothing installed: the
         // rest of the app will happily use it, so the Services tab must not call it absent.
-        Assert.Equal("Running, not installed", SettingsDialog.DescribeServiceState(State.NotInstalled, answering: true));
-        Assert.Contains("answering", SettingsDialog.DescribeServiceState(State.Stopped, answering: true), StringComparison.Ordinal);
+        Assert.Equal("Running, not installed", OrgZ.ViewModels.ServicesTabModel.DescribeServiceState(State.NotInstalled, answering: true));
+        Assert.Contains("answering", OrgZ.ViewModels.ServicesTabModel.DescribeServiceState(State.Stopped, answering: true), StringComparison.Ordinal);
     }
 }

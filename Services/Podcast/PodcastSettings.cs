@@ -131,6 +131,32 @@ public static class PodcastSettings
         }
     }
 
+    /// <summary>
+    /// The line under the check-interval list of the Settings window, for the interval the
+    /// list shows now (which is not yet stored).
+    /// </summary>
+    internal static string DescribeNextCheck(string intervalTag, DateTime now)
+    {
+        if (intervalTag == "manual")
+        {
+            return "Episodes are only fetched when you click Refresh.";
+        }
+
+        var lastCheckRaw = Settings.Get("OrgZ.Podcasts.LastCheck", "");
+        var lastCheck = DateTime.TryParse(lastCheckRaw, null, DateTimeStyles.RoundtripKind, out var parsed) ? parsed : DateTime.MinValue;
+
+        var span = intervalTag switch
+        {
+            "hour" => TimeSpan.FromHours(1),
+            "day"  => TimeSpan.FromDays(1),
+            "week" => TimeSpan.FromDays(7),
+            _      => TimeSpan.FromDays(1),
+        };
+
+        var next = lastCheck == DateTime.MinValue ? now : (lastCheck + span).ToLocalTime();
+        return $"Next check: {next:dddd, MMMM d, h:mm tt}";
+    }
+
     /// <summary>Next scheduled check (local time), or null under the "Manually" policy.</summary>
     public static DateTime? NextCheck =>
         Interval is { } iv ? (LastCheck ?? DateTime.UtcNow).Add(iv).ToLocalTime() : null;

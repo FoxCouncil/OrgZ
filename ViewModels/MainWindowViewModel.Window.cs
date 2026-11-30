@@ -38,7 +38,7 @@ internal partial class MainWindowViewModel : ObservableObject, IDisposable
             return;
         }
 
-        var mode = LoadMiniPlayerMode();
+        var mode = Preferences.LoadMiniPlayerMode();
 
         _miniPlayer = new MiniPlayerWindow { DataContext = this };
         _miniPlayer.RestoreMainRequested += () =>
@@ -66,20 +66,6 @@ internal partial class MainWindowViewModel : ObservableObject, IDisposable
         {
             _window.Hide();
         }
-    }
-
-    internal static MiniPlayerMode LoadMiniPlayerMode()
-    {
-        var raw = Settings.Get("OrgZ.MiniPlayer.Mode", nameof(MiniPlayerMode.Replace));
-        return Enum.TryParse<MiniPlayerMode>(raw, ignoreCase: true, out var mode)
-            ? mode
-            : MiniPlayerMode.Replace;
-    }
-
-    internal static void SaveMiniPlayerMode(MiniPlayerMode mode)
-    {
-        Settings.Set("OrgZ.MiniPlayer.Mode", mode.ToString());
-        Settings.Save();
     }
 
     [RelayCommand]

@@ -292,7 +292,7 @@ public class ShareHostingTests : IDisposable
     [Fact]
     public void Status_line_never_claims_sharing_without_the_service()
     {
-        var text = SettingsDialog.DescribeShareState(serviceAvailable: false, new DeviceHelperClient.ShareState(true, "Fox", 7391));
+        var text = OrgZ.ViewModels.ServicesTabModel.DescribeShareState(serviceAvailable: false, new DeviceHelperClient.ShareState(true, "Fox", 7391));
 
         Assert.Contains("background service", text);
         Assert.DoesNotContain("Sharing", text, StringComparison.Ordinal);
@@ -301,11 +301,11 @@ public class ShareHostingTests : IDisposable
     [Fact]
     public void Status_line_reads_plainly_in_each_state()
     {
-        Assert.Equal("Not sharing", SettingsDialog.DescribeShareState(true, null));
-        Assert.Equal("Not sharing", SettingsDialog.DescribeShareState(true, new DeviceHelperClient.ShareState(false, null, 0)));
-        Assert.Equal("Sharing “Fox Library”", SettingsDialog.DescribeShareState(true, new DeviceHelperClient.ShareState(true, "Fox Library", 7391)));
+        Assert.Equal("Not sharing", OrgZ.ViewModels.ServicesTabModel.DescribeShareState(true, null));
+        Assert.Equal("Not sharing", OrgZ.ViewModels.ServicesTabModel.DescribeShareState(true, new DeviceHelperClient.ShareState(false, null, 0)));
+        Assert.Equal("Sharing “Fox Library”", OrgZ.ViewModels.ServicesTabModel.DescribeShareState(true, new DeviceHelperClient.ShareState(true, "Fox Library", 7391)));
 
         // A share with no reported name still says something sensible.
-        Assert.Contains("This library", SettingsDialog.DescribeShareState(true, new DeviceHelperClient.ShareState(true, "  ", 7391)));
+        Assert.Contains("This library", OrgZ.ViewModels.ServicesTabModel.DescribeShareState(true, new DeviceHelperClient.ShareState(true, "  ", 7391)));
     }
 }
