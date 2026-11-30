@@ -1,6 +1,12 @@
 # Changelog
 
-## v0.17.91 (Current)
+## v0.17.92 (Current)
+
+### AirPlay
+
+- Fixed a saved speaker password with an accented or non-Latin character being wrong after a restart on macOS
+
+## v0.17.91
 
 ### Podcasts
 

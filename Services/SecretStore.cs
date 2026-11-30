@@ -69,7 +69,7 @@ internal static class SecretStore
             return Backend switch
             {
                 Platform.Windows => WindowsGet(key),
-                Platform.MacOs => Run("security", ["find-generic-password", "-a", key, "-s", ServiceName, "-w"], out var found) && found.Length > 0 ? found.TrimEnd('\n') : null,
+                Platform.MacOs => MacGet(key, keychain: null),
                 Platform.Linux => Run("secret-tool", ["lookup", "service", ServiceName, "account", key], out var secret) && secret.Length > 0 ? secret.TrimEnd('\n') : null,
                 _ => null,
             };
@@ -95,22 +95,7 @@ internal static class SecretStore
 
                 case Platform.MacOs:
                 {
-                    // -U updates in place; without it a second save fails as a duplicate.
-                    if (string.IsNullOrEmpty(secret))
-                    {
-                        Run("security", ["delete-generic-password", "-a", key, "-s", ServiceName], out _);
-                    }
-                    else
-                    {
-                        // Unlike the Linux branch below, the secret rides argv, where any process
-                        // running as this user can read it (KERN_PROCARGS2) for the lifetime of
-                        // the child. security(1) offers no stdin channel that survives both
-                        // launch contexts: `-w` with no value prompts through getpass(), which
-                        // reads /dev/tty whenever the process has one - so a terminal-launched
-                        // OrgZ would hang on the prompt instead of taking the pipe. Closing this
-                        // properly means P/Invoking SecItemAdd/SecItemUpdate.
-                        Run("security", ["add-generic-password", "-U", "-a", key, "-s", ServiceName, "-w", secret], out _);
-                    }
+                    MacSet(key, secret, keychain: null);
                 }
                 break;
 
@@ -242,6 +227,107 @@ internal static class SecretStore
             _log.Debug(ex, "Probing for {Tool} failed", tool);
             return false;
         }
+    }
+
+    /// <summary>
+    /// Stores or removes a secret in a macOS keychain. <paramref name="keychain"/> is the path
+    /// of a keychain file; null is the user's default keychain, which is what the app uses.
+    /// </summary>
+    internal static void MacSet(string key, string? secret, string? keychain)
+    {
+        // -U updates in place; without it a second save fails as a duplicate.
+        if (string.IsNullOrEmpty(secret))
+        {
+            Run("security", InKeychain(["delete-generic-password", "-a", key, "-s", ServiceName], keychain), out _);
+        }
+        else
+        {
+            // Unlike the Linux branch, the secret rides argv, where any process
+            // running as this user can read it (KERN_PROCARGS2) for the lifetime of
+            // the child. security(1) offers no stdin channel that survives both
+            // launch contexts: `-w` with no value prompts through getpass(), which
+            // reads /dev/tty whenever the process has one - so a terminal-launched
+            // OrgZ would hang on the prompt instead of taking the pipe. Closing this
+            // properly means P/Invoking SecItemAdd/SecItemUpdate.
+            Run("security", InKeychain(["add-generic-password", "-U", "-a", key, "-s", ServiceName, "-w", secret], keychain), out _);
+        }
+    }
+
+    /// <summary>
+    /// Reads a secret from a macOS keychain. Null when there is none.
+    ///
+    /// The read asks for <c>-g</c>, not <c>-w</c>. With <c>-w</c> the tool prints a password
+    /// that has a character outside printable ASCII as bare hex digits, with nothing to tell
+    /// them from a password that IS hex digits: "pässwörd" came back as "70c3a4737377c3b67264",
+    /// so a saved speaker password with an accent was wrong after every start. <c>-g</c>
+    /// marks the hex form (see <see cref="ParseKeychainPassword"/>).
+    /// </summary>
+    internal static string? MacGet(string key, string? keychain)
+    {
+        var result = Helpers.ToolProcess.Run("security", InKeychain(["find-generic-password", "-a", key, "-s", ServiceName, "-g"], keychain), TimeSpan.FromSeconds(5));
+
+        if (result.TimedOut)
+        {
+            _log.Warning("{Tool} did not answer in 5 seconds and was stopped", "security");
+        }
+
+        return result.Ok && ParseKeychainPassword(result.Error) is { Length: > 0 } secret ? secret : null;
+    }
+
+    private static string[] InKeychain(string[] arguments, string? keychain) => keychain is null ? arguments : [.. arguments, keychain];
+
+    /// <summary>
+    /// The password in what <c>security find-generic-password -g</c> writes to its error
+    /// stream. Two forms, both seen on macOS 26:
+    /// <code>
+    /// password: "plain-Pass 123"
+    /// password: 0x70C3A4737377C3B67264  "p\303\244ssw\303\266rd"
+    /// </code>
+    /// The second form is used for a password with a character outside printable ASCII, a
+    /// control character, a quote or a backslash. Its hex digits are the password's bytes;
+    /// the quoted text after them is a rendering for a person and is not read. Null when the
+    /// text has no password line or the line has neither form.
+    /// </summary>
+    internal static string? ParseKeychainPassword(string toolErrorOutput)
+    {
+        const string Label = "password: ";
+
+        foreach (var rawLine in toolErrorOutput.Split('\n'))
+        {
+            var line = rawLine.TrimEnd('\r');
+            if (!line.StartsWith(Label, StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            var value = line[Label.Length..];
+
+            if (value.StartsWith("0x", StringComparison.Ordinal))
+            {
+                var end = 2;
+                while (end < value.Length && Uri.IsHexDigit(value[end]))
+                {
+                    end++;
+                }
+
+                var digits = value[2..end];
+                if (digits.Length == 0 || digits.Length % 2 != 0)
+                {
+                    return null;
+                }
+
+                return System.Text.Encoding.UTF8.GetString(Convert.FromHexString(digits));
+            }
+
+            if (value.Length >= 2 && value[0] == '"' && value[^1] == '"')
+            {
+                return value[1..^1];
+            }
+
+            return null;
+        }
+
+        return null;
     }
 
     private static bool Run(string file, string[] arguments, out string output, string? stdin = null)
