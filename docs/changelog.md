@@ -1,6 +1,12 @@
 # Changelog
 
-## v0.17.94 (Current)
+## v0.17.95 (Current)
+
+### Installer
+
+- Windows download is about 90 MB smaller and the install about 195 MB smaller: it carried libVLC for two processor types that are never loaded
+
+## v0.17.94
 
 ### Playback
 

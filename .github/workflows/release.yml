@@ -107,6 +107,19 @@ jobs:
               ! -name "$keep_glob" ! -name 'unix' -exec rm -rf {} +
           fi
 
+      - name: Check libvlc is for this processor type only (Windows)
+        if: startsWith(matrix.rid, 'win-')
+        shell: bash
+        # The libVLC package copies every Windows processor type into an AnyCPU build unless
+        # the project says no (OrgZ.csproj does). The two that do not match are 196 MB that
+        # nothing loads; this stops a release that would carry them again.
+        run: |
+          found="$(ls publish/libvlc | tr '\n' ' ')"
+          if [ "$found" != "${{ matrix.rid }} " ]; then
+            echo "::error::publish/libvlc holds [$found], expected only ${{ matrix.rid }}"
+            exit 1
+          fi
+
       - name: Bundle libvlc (macOS)
         if: startsWith(matrix.rid, 'osx-')
         run: scripts/fetch-vlc-mac.sh publish ${{ matrix.rid == 'osx-arm64' && 'arm64' || 'intel64' }}

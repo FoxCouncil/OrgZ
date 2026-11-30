@@ -2,7 +2,7 @@
 	<PropertyGroup>
 		<OutputType>WinExe</OutputType>
 		<TargetFramework>net10.0</TargetFramework>
-		<Version>0.17.94</Version>
+		<Version>0.17.95</Version>
 		<AllowUnsafeBlocks>true</AllowUnsafeBlocks>
 		<Nullable>enable</Nullable>
 		<AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
@@ -15,6 +15,13 @@
 		<DefineConstants>$(DefineConstants);WINDOWS</DefineConstants>
 		<BuiltInComInteropSupport>true</BuiltInComInteropSupport>
 		<ApplicationManifest>app.manifest</ApplicationManifest>
+		<!-- The libVLC package copies its natives for all three Windows processor types into an
+		     AnyCPU build, and a release for win-x64 carried 196 MB of the other two. OrgZ is a
+		     64-bit program, so the 32-bit copy is never loaded; a build for one processor type
+		     takes only that type. A build with no type named (the dev loop) keeps x64 and arm64. -->
+		<VlcWindowsX86Enabled>false</VlcWindowsX86Enabled>
+		<VlcWindowsArm64Enabled Condition="'$(RuntimeIdentifier)' == 'win-x64'">false</VlcWindowsArm64Enabled>
+		<VlcWindowsX64Enabled Condition="'$(RuntimeIdentifier)' == 'win-arm64'">false</VlcWindowsX64Enabled>
 	</PropertyGroup>
 	<ItemGroup>
 		<AvaloniaResource Include="Assets\**" />
