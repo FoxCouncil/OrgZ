@@ -353,7 +353,7 @@ public class LibrarySharingTests
         Assert.Empty(MdnsAdvertiser.AnswersFor(questions, Published));
     }
 
-    [Fact]
+    [SkippableFact]
     public async Task An_advertiser_and_a_browser_find_each_other_over_real_sockets()
     {
         // The pair over real UDP, not the codec in memory - this is the test whose absence
@@ -378,6 +378,13 @@ public class LibrarySharingTests
                 .Where(s => s.Name == shareName)
                 .ToList();
         }
+
+        // GitHub's hosted macOS runner delivers no multicast between two sockets of one
+        // machine: the advertiser hears nothing at all, also not the browser's question
+        // ("heard 0 packets", its network 192.168.64.4/24, run of 2026-11-30). There the test
+        // can prove nothing. Only there: on every other machine a deaf advertiser is a failure.
+        Skip.If(found.Count == 0 && advertiser.PacketsHeard == 0 && OperatingSystem.IsMacOS() && Environment.GetEnvironmentVariable("GITHUB_ACTIONS") == "true",
+            $"This hosted build server delivers no multicast: the advertiser {advertiser.Diagnostics}.");
 
         // Says why when it finds nothing: no multicast on this machine reads "heard 0 packets";
         // a query the responder would not answer reads "ignored N queries".

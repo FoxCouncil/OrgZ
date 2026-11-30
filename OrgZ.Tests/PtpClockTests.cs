@@ -191,7 +191,10 @@ public sealed class PtpClockTests : IDisposable
         var last = followUps[11];
         var onTheWire = Stopwatch.GetElapsedTime(first.At, last.At).TotalMilliseconds;
         var inTheMessages = (TimeAt(last.Bytes, Header) - TimeAt(first.Bytes, Header)) / 1_000_000.0;
-        Assert.InRange(onTheWire, 1000, 1900);                       // ten steps of 125 ms, with the timer's slack
+        // Ten steps of 125 ms are 1250 ms. The low limit is firm: never faster than eight a
+        // second. The high limit has room for a loaded build server, where the timer came
+        // late (1988 ms on a hosted macOS runner), and is still under ten steps of 250 ms.
+        Assert.InRange(onTheWire, 1000, 2400);
         Assert.InRange(inTheMessages - onTheWire, -60, 60);          // the times in the messages advance as real time does
     }
 

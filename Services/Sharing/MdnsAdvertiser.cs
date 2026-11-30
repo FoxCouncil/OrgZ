@@ -454,6 +454,9 @@ public sealed class MdnsAdvertiser : IDisposable
     /// found: how many packets arrived, how many queries for its services it left unanswered as
     /// not from a local network, and the networks it takes as local.
     /// </summary>
+    /// <summary>How many packets came in on the multicast sockets since the start.</summary>
+    internal int PacketsHeard => Volatile.Read(ref _packetsHeard);
+
     internal string Diagnostics
         => $"heard {Volatile.Read(ref _packetsHeard)} packets and ignored {Volatile.Read(ref _queriesIgnoredOffLink)} queries as not from a local network"
             + (_lastIgnoredSource is { } last ? $" (the last from {last})" : "")
