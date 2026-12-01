@@ -110,6 +110,17 @@ public sealed partial class FfmpegSource : PlaybackSource
             // the sound ends at the break, which is the lesser fault. A server that says
             // nothing for 20 seconds ends the decode in place of a wait with no end.
             arguments.AddRange(["-user_agent", WebUserAgent, "-reconnect", "1", "-reconnect_on_network_error", "1", "-reconnect_delay_max", "5", "-rw_timeout", "20000000"]);
+
+            // A server whose certificate is not good is refused. Newer builds do that by
+            // themselves; the 7.1 build that ships for macOS takes any certificate unless
+            // told. Only for an https address: the decoder stops with an error at an option
+            // that nothing used, and a plain http connection uses no TLS. An address that
+            // starts as http has no protection to keep: whoever could forge the certificate
+            // at the end of its redirects could as well change the redirects.
+            if (input is not null && input.StartsWith("https:", StringComparison.OrdinalIgnoreCase))
+            {
+                arguments.AddRange(["-tls_verify", "1"]);
+            }
         }
 
         if (startMs > 0)
@@ -146,8 +157,37 @@ public sealed partial class FfmpegSource : PlaybackSource
             info.ArgumentList.Add(argument);
         }
 
+        if (_isWeb && OperatingSystem.IsLinux() && LinuxCertificateFile(Environment.GetEnvironmentVariable, File.Exists) is { } certificates)
+        {
+            info.Environment["SSL_CERT_FILE"] = certificates;
+        }
+
         var process = Process.Start(info) ?? throw new InvalidOperationException("The ffmpeg decoder did not start.");
         return new Reader(process, _pipe);
+    }
+
+    /// <summary>
+    /// The file with the certificate authorities this Linux system trusts, for the decoder.
+    /// Its own TLS library looks in /etc/ssl only, and not every distribution keeps them
+    /// there: it would refuse every https address. Null when the person has set where to
+    /// look, or when no known file is there; the decoder then looks where it always does.
+    /// </summary>
+    internal static string? LinuxCertificateFile(Func<string, string?> variable, Func<string, bool> exists)
+    {
+        if (!string.IsNullOrEmpty(variable("SSL_CERT_FILE")) || !string.IsNullOrEmpty(variable("SSL_CERT_DIR")))
+        {
+            return null;
+        }
+
+        string[] known =
+        [
+            "/etc/ssl/certs/ca-certificates.crt",                  // Debian, Ubuntu, Arch, Gentoo
+            "/etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem",   // Fedora, RHEL
+            "/etc/pki/tls/certs/ca-bundle.crt",                    // older Fedora, RHEL
+            "/etc/ssl/ca-bundle.pem",                              // openSUSE
+            "/etc/ssl/cert.pem",                                   // Alpine
+        ];
+        return known.FirstOrDefault(exists);
     }
 
     [GeneratedRegex(@"Duration: (\d+):(\d\d):(\d\d)\.(\d+)")]

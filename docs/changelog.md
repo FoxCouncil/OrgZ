@@ -8,11 +8,13 @@
 - Audio CDs play straight from the disc's sectors on Windows and Linux
 - Music, audiobooks, podcasts, shared libraries and radio all play through one ffmpeg engine
 - 24-bit files keep their full bit depth in every lossless format, not only FLAC
-- Seeking lands on the exact spot, VBR MP3 and Ogg included
+- Seeking is accurate in every format, VBR MP3 and Ogg included
 - The track length on the display is the one measured from the file
 - A track with a start time starts there instead of jumping to it
 - Skipping while paused no longer lets out a moment of the next track
 - A podcast or shared track whose connection drops picks up where it broke
+- Podcasts over https are refused when the server's certificate is bad, on macOS too
+- Podcasts over https play on Linux systems that keep their certificates outside /etc/ssl
 - Stopping a radio station closes its connection
 - The level meter drops to zero on pause every time
 

@@ -610,6 +610,102 @@ public sealed class PlaybackSourceTests : IDisposable
         Assert.Contains("404", reader.Failure);
     }
 
+    /// <summary>
+    /// A server on this computer that speaks TLS with a certificate nobody vouches for, and
+    /// would give a good sound file to a player that does not mind.
+    /// </summary>
+    [SkippableFact]
+    public async Task A_server_whose_certificate_nobody_vouches_for_is_refused_and_nothing_is_fetched_from_it()
+    {
+        NeedsFfmpeg();
+        var wav = File.ReadAllBytes(CountingWav("tls.wav", 48000, 16, channels: 2, frames: 4800));
+
+        using var key = System.Security.Cryptography.RSA.Create(2048);
+        var request = new System.Security.Cryptography.X509Certificates.CertificateRequest("CN=127.0.0.1", key, System.Security.Cryptography.HashAlgorithmName.SHA256, System.Security.Cryptography.RSASignaturePadding.Pkcs1);
+        var names = new System.Security.Cryptography.X509Certificates.SubjectAlternativeNameBuilder();
+        names.AddIpAddress(System.Net.IPAddress.Loopback);
+        request.CertificateExtensions.Add(names.Build());
+        using var made = request.CreateSelfSigned(DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow.AddDays(30));
+        using var certificate = System.Security.Cryptography.X509Certificates.X509CertificateLoader.LoadPkcs12(made.Export(System.Security.Cryptography.X509Certificates.X509ContentType.Pfx), null);
+
+        var listener = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
+        listener.Start();
+        var connections = 0;
+        var requests = 0;
+        var serving = Task.Run(async () =>
+        {
+            while (true)
+            {
+                System.Net.Sockets.TcpClient client;
+                try
+                {
+                    client = await listener.AcceptTcpClientAsync();
+                }
+                catch (Exception)
+                {
+                    return;   // the test is over
+                }
+
+                Interlocked.Increment(ref connections);
+                using (client)
+                {
+                    try
+                    {
+                        await using var tls = new System.Net.Security.SslStream(client.GetStream());
+                        await tls.AuthenticateAsServerAsync(certificate);
+                        if (await tls.ReadAsync(new byte[4096]) > 0)
+                        {
+                            Interlocked.Increment(ref requests);
+                            await tls.WriteAsync(System.Text.Encoding.ASCII.GetBytes($"HTTP/1.1 200 OK\r\nContent-Type: audio/wav\r\nContent-Length: {wav.Length}\r\nConnection: close\r\n\r\n"));
+                            await tls.WriteAsync(wav);
+                        }
+                    }
+                    catch (Exception)
+                    {
+                        // The player broke off at the certificate.
+                    }
+                }
+            }
+        });
+
+        try
+        {
+            var port = ((System.Net.IPEndPoint)listener.LocalEndpoint).Port;
+            using var reader = FfmpegSource.ForAddress($"https://127.0.0.1:{port}/file.wav", readAheadMs: 0).Open(0);
+
+            Assert.Empty(ReadAll(reader));
+            Assert.False(string.IsNullOrWhiteSpace(reader.Failure));
+        }
+        finally
+        {
+            listener.Stop();
+        }
+        await serving.WaitAsync(TimeSpan.FromSeconds(10));
+
+        Assert.True(Volatile.Read(ref connections) > 0, "the player did not connect: this test proved nothing");
+        Assert.Equal(0, Volatile.Read(ref requests));
+    }
+
+    [Theory]
+    [InlineData("/etc/ssl/certs/ca-certificates.crt", "/etc/ssl/certs/ca-certificates.crt")]
+    [InlineData("/etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem|/etc/pki/tls/certs/ca-bundle.crt", "/etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem")]
+    [InlineData("/etc/ssl/ca-bundle.pem", "/etc/ssl/ca-bundle.pem")]
+    [InlineData("/home/fox/certs.pem", null)]
+    public void The_decoder_is_given_the_certificate_file_of_the_distribution(string present, string? expected)
+    {
+        var files = present.Split('|');
+
+        Assert.Equal(expected, FfmpegSource.LinuxCertificateFile(_ => null, files.Contains));
+    }
+
+    [Theory]
+    [InlineData("SSL_CERT_FILE")]
+    [InlineData("SSL_CERT_DIR")]
+    public void Where_the_person_has_set_the_certificates_is_left_alone(string variable)
+    {
+        Assert.Null(FfmpegSource.LinuxCertificateFile(name => name == variable ? "/opt/company/certs" : null, _ => true));
+    }
+
     [Theory]
     [InlineData("file:///C:/Windows/win.ini")]
     [InlineData("ftp://example.invalid/a.mp3")]
