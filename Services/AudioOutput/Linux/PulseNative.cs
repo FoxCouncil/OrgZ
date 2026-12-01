@@ -28,6 +28,17 @@ internal static class PulseNative
         public byte channels;
     }
 
+    /// <summary>How much the server buffers, in bytes. All ones (<see cref="uint.MaxValue"/>) leaves a value to the server.</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    public struct pa_buffer_attr
+    {
+        public uint maxlength;
+        public uint tlength;
+        public uint prebuf;
+        public uint minreq;
+        public uint fragsize;
+    }
+
     [StructLayout(LayoutKind.Sequential)]
     public struct pa_sink_info
     {
@@ -50,7 +61,7 @@ internal static class PulseNative
     // -- simple API ----------------------------------------------------
 
     [DllImport("libpulse-simple.so.0", EntryPoint = "pa_simple_new")]
-    public static extern IntPtr pa_simple_new(IntPtr server, string name, int dir, string? dev, string stream_name, ref pa_sample_spec ss, IntPtr map, IntPtr attr, out int error);
+    public static extern IntPtr pa_simple_new(IntPtr server, string name, int dir, string? dev, string stream_name, ref pa_sample_spec ss, IntPtr map, ref pa_buffer_attr attr, out int error);
 
     [DllImport("libpulse-simple.so.0", EntryPoint = "pa_simple_write")]
     public static extern int pa_simple_write(IntPtr p, IntPtr data, UIntPtr bytes, out int error);

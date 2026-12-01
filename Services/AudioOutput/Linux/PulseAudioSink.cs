@@ -21,8 +21,12 @@ namespace OrgZ.Services.AudioOutput.Linux;
 /// <para>
 /// <c>pa_simple</c> writes are blocking - they return when PulseAudio has
 /// accepted the data into its buffer.  This is fine on our audio worker
-/// thread (the playback engine's pump) as long as it is not held up for long, and
-/// the buffer is sized for ~500ms so normal playback never sees a block.
+/// thread (the playback engine's pump): a full buffer is what makes this output the
+/// clock of playback. The buffer is <see cref="BufferMs"/> long.
+/// </para>
+/// <para>
+/// <c>pa_simple</c> has no pause. A pause here takes back what the server has not played
+/// yet and a resume writes it again, so the sink keeps the last sound it has written.
 /// </para>
 /// </remarks>
 internal sealed class PulseAudioSink : IAudioSink
@@ -41,6 +45,23 @@ internal sealed class PulseAudioSink : IAudioSink
     private bool _disposed;
     private byte[]? _scratch;
 
+    /// <summary>
+    /// How much the server is asked to buffer. Left to itself it takes up to two seconds,
+    /// and it does not say so before it is asked while it plays.
+    /// </summary>
+    internal const int BufferMs = 400;
+
+    /// <summary>How much of what was written is kept for a pause: all that the buffer can hold.</summary>
+    private const int RecentMs = BufferMs;
+
+    // What was written last, and when. No time: nothing was, or all of it has been played
+    // or dropped. Under the lock, like _held.
+    private RecentSound _recent = new(0);
+    private long? _lastWrite;
+
+    // From a pause until the resume: the sound to write then. Null while not paused.
+    private MemoryStream? _held;
+
     public PulseAudioSink(string qualifiedId, string displayName, string? deviceName)
     {
         Id = qualifiedId;
@@ -52,6 +73,9 @@ internal sealed class PulseAudioSink : IAudioSink
     public string DisplayName { get; }
     public AudioFormat? CurrentFormat { get; private set; }
     public bool IsOpen => _stream != IntPtr.Zero;
+
+    /// <summary>The buffer that was asked for, which is full while anything plays. A fixed figure: see IAudioSink.OutputLatency.</summary>
+    public TimeSpan OutputLatency => IsOpen ? TimeSpan.FromMilliseconds(BufferMs) : TimeSpan.Zero;
 
     public float Volume
     {
@@ -85,6 +109,15 @@ internal sealed class PulseAudioSink : IAudioSink
                 channels = (byte)format.Channels,
             };
 
+            var buffer = new PulseNative.pa_buffer_attr
+            {
+                maxlength = uint.MaxValue,
+                tlength = (uint)BytesFor(format, BufferMs),
+                prebuf = uint.MaxValue,
+                minreq = uint.MaxValue,
+                fragsize = uint.MaxValue,
+            };
+
             int err;
             _stream = PulseNative.pa_simple_new(
                 IntPtr.Zero,
@@ -94,7 +127,7 @@ internal sealed class PulseAudioSink : IAudioSink
                 "Music",
                 ref spec,
                 IntPtr.Zero,
-                IntPtr.Zero,
+                ref buffer,
                 out err);
 
             if (_stream == IntPtr.Zero)
@@ -103,8 +136,52 @@ internal sealed class PulseAudioSink : IAudioSink
             }
 
             CurrentFormat = format;
+            _recent = new RecentSound(BytesFor(format, RecentMs));
+            ForgetLocked();
             _log.Information("PulseAudioSink opened: device={Device} {Rate}Hz {Channels}ch", _deviceName ?? "default", format.SampleRate, format.Channels);
         }
+    }
+
+    /// <summary>The bytes of a time, in whole frames.</summary>
+    private static int BytesFor(AudioFormat format, double milliseconds)
+    {
+        var bytes = (int)(format.BytesPerSecond * milliseconds / 1000.0);
+        return bytes - (bytes % format.BytesPerFrame);
+    }
+
+    /// <summary>Nothing that was written is to be heard any more, and the sink is not paused.</summary>
+    private void ForgetLocked()
+    {
+        _recent.Clear();
+        _lastWrite = null;
+        _held = null;
+    }
+
+    /// <summary>
+    /// How much of what was written the server still holds, or null when it cannot say.
+    ///
+    /// Its latency figure counts the device behind it too. Sound that is already in a device
+    /// the server cannot take it back from (Bluetooth, a remote desktop) is played whatever
+    /// happens here, and a drain does not wait for it. So this is never more than the buffer
+    /// can still hold: all of it just after a write, and less by the time since. A stream
+    /// that stalled has played everything, whatever the device behind it adds.
+    /// </summary>
+    private TimeSpan? ServerQueueLocked()
+    {
+        if (_lastWrite is not { } lastWrite)
+        {
+            return TimeSpan.Zero;
+        }
+
+        var microseconds = PulseNative.pa_simple_get_latency(_stream, out var err);
+        if (microseconds == ulong.MaxValue)
+        {
+            _log.Warning("pa_simple_get_latency failed: pa error {Error}", err);
+            return null;
+        }
+
+        var most = Math.Max(0, BufferMs - System.Diagnostics.Stopwatch.GetElapsedTime(lastWrite).TotalMilliseconds);
+        return TimeSpan.FromMilliseconds(Math.Min(microseconds / 1000.0, most));
     }
 
     public void Write(ReadOnlySpan<byte> pcm)
@@ -150,30 +227,47 @@ internal sealed class PulseAudioSink : IAudioSink
                 output = _scratch.AsSpan(0, pcm.Length);
             }
 
-            unsafe
+            // A buffer that was on its way when the pause came: it plays after the resume.
+            if (_held is { } held)
             {
-                fixed (byte* p = output)
+                held.Write(output);
+                return;
+            }
+
+            WriteLocked(output);
+        }
+    }
+
+    private void WriteLocked(ReadOnlySpan<byte> output)
+    {
+        unsafe
+        {
+            fixed (byte* p = output)
+            {
+                int rc = PulseNative.pa_simple_write(_stream, (IntPtr)p, (UIntPtr)output.Length, out var err);
+                // A dead server (pulseaudio restart, pipewire crash) fails every write from
+                // here on while IsOpen stays true - without this check the sink plays
+                // nothing, silently, forever. Log the transition once, not per buffer.
+                if (rc < 0)
                 {
-                    int rc = PulseNative.pa_simple_write(_stream, (IntPtr)p, (UIntPtr)output.Length, out var err);
-                    // A dead server (pulseaudio restart, pipewire crash) fails every write from
-                    // here on while IsOpen stays true - without this check the sink plays
-                    // nothing, silently, forever. Log the transition once, not per buffer.
-                    if (rc < 0)
+                    if (!_writeFailing)
                     {
-                        if (!_writeFailing)
-                        {
-                            _writeFailing = true;
-                            _log.Warning("PulseAudioSink {Id}: pa_simple_write failed (err={Err}) — audio is not reaching the server", Id, err);
-                        }
+                        _writeFailing = true;
+                        _log.Warning("PulseAudioSink {Id}: pa_simple_write failed (err={Err}) — audio is not reaching the server", Id, err);
                     }
-                    else if (_writeFailing)
-                    {
-                        _writeFailing = false;
-                        _log.Information("PulseAudioSink {Id}: pa_simple_write recovered", Id);
-                    }
+                    return;
+                }
+
+                if (_writeFailing)
+                {
+                    _writeFailing = false;
+                    _log.Information("PulseAudioSink {Id}: pa_simple_write recovered", Id);
                 }
             }
         }
+
+        _recent.Write(output);
+        _lastWrite = System.Diagnostics.Stopwatch.GetTimestamp();
     }
 
     // Read by the bus from the audio thread and by the UI through IsDeviceLost.
@@ -188,25 +282,39 @@ internal sealed class PulseAudioSink : IAudioSink
 
     public void Pause()
     {
-        // pa_simple doesn't expose cork/pause. Drop whatever is queued in the
-        // server-side buffer so the listener doesn't hear the next ~50ms after
-        // they hit pause. The engine also stops writing until Resume,
-        // so flushing is sufficient - we don't need a "paused" flag that gates
-        // Write (the old design did, and a missed Resume left audio stuck off).
+        // pa_simple doesn't expose cork/pause. What the server has not played yet is dropped
+        // there, so the pause is heard at once, and kept here for the resume.
         lock (_lifecycle)
         {
-            if (_stream != IntPtr.Zero)
+            if (_stream == IntPtr.Zero || _held is not null || CurrentFormat is not { } format)
             {
-                PulseNative.pa_simple_flush(_stream, out _);
+                return;
             }
+
+            var unheard = _recent.Last(BytesFor(format, (ServerQueueLocked() ?? TimeSpan.Zero).TotalMilliseconds));
+            PulseNative.pa_simple_flush(_stream, out _);
+
+            ForgetLocked();
+            _held = new MemoryStream();
+            _held.Write(unheard);
         }
     }
 
     public void Resume()
     {
-        // No-op: Pause() flushes the queue, and the engine goes on
-        // writing on its own. Kept on the interface for parity with other
-        // sinks (Core Audio, WaveOut) where Resume does real work.
+        lock (_lifecycle)
+        {
+            if (_stream == IntPtr.Zero || _held is not { } held)
+            {
+                return;
+            }
+
+            _held = null;
+            if (held.Length > 0)
+            {
+                WriteLocked(held.GetBuffer().AsSpan(0, (int)held.Length));
+            }
+        }
     }
 
     public void Flush()
@@ -224,6 +332,10 @@ internal sealed class PulseAudioSink : IAudioSink
                 return;
             }
 
+            // Also ends a pause: a stop or a new track comes with no resume, and what is
+            // written next must be heard. A seek while paused pauses again by itself.
+            ForgetLocked();
+
             if (PulseNative.pa_simple_flush(_stream, out var err) < 0)
             {
                 _log.Warning("pa_simple_flush failed: pa error {Error}", err);
@@ -232,8 +344,7 @@ internal sealed class PulseAudioSink : IAudioSink
     }
 
     /// <summary>
-    /// What the sound server says it still has to play. It decides the size of its buffer
-    /// itself (up to two seconds), so nothing here can know it without asking.
+    /// What the sound server still holds. While paused: what is kept for the resume.
     /// </summary>
     public TimeSpan QueueDepth
     {
@@ -246,15 +357,12 @@ internal sealed class PulseAudioSink : IAudioSink
                     return TimeSpan.Zero;
                 }
 
-                var microseconds = PulseNative.pa_simple_get_latency(_stream, out var err);
-                if (microseconds == ulong.MaxValue)
+                if (_held is { } held && CurrentFormat is { BytesPerSecond: > 0 } format)
                 {
-                    _log.Warning("pa_simple_get_latency failed: pa error {Error}", err);
-                    return TimeSpan.Zero;
+                    return TimeSpan.FromSeconds((double)held.Length / format.BytesPerSecond);
                 }
 
-                // More than any buffer holds is a wrong answer, and the display would wait for it.
-                return TimeSpan.FromMilliseconds(Math.Min(microseconds / 1000.0, 5000));
+                return ServerQueueLocked() ?? TimeSpan.Zero;
             }
         }
     }
@@ -266,7 +374,8 @@ internal sealed class PulseAudioSink : IAudioSink
         // same freed-stream race as Write.
         lock (_lifecycle)
         {
-            if (_disposed || _stream == IntPtr.Zero)
+            // Paused: nothing plays, so there is nothing to wait for.
+            if (_disposed || _stream == IntPtr.Zero || _held is not null)
             {
                 return;
             }
@@ -275,6 +384,9 @@ internal sealed class PulseAudioSink : IAudioSink
             {
                 _log.Warning("pa_simple_drain failed: pa error {Error}", err);
             }
+
+            // All of it has been played: a pause after this has nothing to keep.
+            ForgetLocked();
         }
     }
 

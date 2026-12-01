@@ -229,6 +229,107 @@ public sealed class SystemAudioOutputTests
     }
 
     [SkippableFact]
+    public void After_a_pause_with_a_full_queue_all_of_it_still_plays()
+    {
+        using var sink = DefaultOutput();
+        sink.Open(Cd);
+        WriteSilence(sink, Cd, TimeSpan.FromSeconds(4));   // more than any output holds: its queue is full
+        var held = sink.QueueDepth;
+
+        sink.Pause();
+        Thread.Sleep(600);
+        sink.Resume();
+        var clock = Stopwatch.StartNew();
+        sink.Drain();
+
+        Assert.InRange(held.TotalMilliseconds, 20, 3000);
+        Assert.True((held - clock.Elapsed).Duration() < TimeSpan.FromMilliseconds(400), $"The output held {held.TotalMilliseconds:0} ms at the pause, and played {clock.Elapsed.TotalMilliseconds:0} ms after the resume");
+        Assert.True(clock.Elapsed > held / 2, $"The output held {held.TotalMilliseconds:0} ms at the pause, and played only {clock.Elapsed.TotalMilliseconds:0} ms after the resume");
+    }
+
+    /// <summary>A buffer that was on its way when the pause came.</summary>
+    [SkippableFact]
+    public void A_sound_that_is_written_while_paused_plays_after_the_resume()
+    {
+        using var sink = DefaultOutput();
+        sink.Open(Cd);
+        WriteSilence(sink, Cd, TimeSpan.FromMilliseconds(200));
+        sink.Drain();
+
+        sink.Pause();
+        WriteSilence(sink, Cd, TimeSpan.FromMilliseconds(150));
+        Thread.Sleep(600);
+
+        // The Linux output keeps the sound of a pause itself. All of it must be there: a
+        // piece that went to the server by itself would play before what was kept.
+        if (OperatingSystem.IsLinux())
+        {
+            Assert.Equal(150, sink.QueueDepth.TotalMilliseconds, 1.0);
+        }
+
+        sink.Resume();
+        var clock = Stopwatch.StartNew();
+        sink.Drain();
+
+        Assert.InRange(clock.Elapsed.TotalMilliseconds, 60, 1500);
+    }
+
+    /// <summary>The end of a sound, or a stream that stalled: what has been played must not be played a second time.</summary>
+    [SkippableTheory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_pause_after_all_sound_has_played_brings_none_of_it_back(bool drained)
+    {
+        using var sink = DefaultOutput();
+        sink.Open(Cd);
+        if (drained)
+        {
+            // Short: the pause comes sooner after the last write than a full queue takes to play.
+            WriteSilence(sink, Cd, TimeSpan.FromMilliseconds(100));
+            sink.Drain();
+        }
+        else
+        {
+            WriteSilence(sink, Cd, TimeSpan.FromSeconds(2));
+            Thread.Sleep(sink.OutputLatency + TimeSpan.FromMilliseconds(800));
+        }
+
+        sink.Pause();
+
+        // The Linux output keeps the sound of a pause itself, and must have kept none. The
+        // sound server still reports a delay here: that of the device behind it, which
+        // changes from one moment to the next. A time that is measured can miss that.
+        if (OperatingSystem.IsLinux())
+        {
+            Assert.Equal(TimeSpan.Zero, sink.QueueDepth);
+        }
+
+        Thread.Sleep(100);
+        sink.Resume();
+        var clock = Stopwatch.StartNew();
+        sink.Drain();
+
+        Assert.True(clock.Elapsed < TimeSpan.FromMilliseconds(150), $"{clock.Elapsed.TotalMilliseconds:0} ms played after the resume, and all sound had played before the pause");
+    }
+
+    /// <summary>A stop while paused and then another track: the engine empties the outputs and writes, and there is no resume.</summary>
+    [SkippableFact]
+    public void After_a_pause_and_a_flush_new_sound_plays_with_no_resume()
+    {
+        using var sink = DefaultOutput();
+        sink.Open(Cd);
+        WriteSilence(sink, Cd, TimeSpan.FromMilliseconds(300));
+
+        sink.Pause();
+        sink.Flush();
+        var clock = Stopwatch.StartNew();
+        WriteSilence(sink, Cd, TimeSpan.FromSeconds(2));
+        sink.Drain();
+
+        Assert.InRange(clock.Elapsed.TotalMilliseconds, 1700, 3500);
+    }
+
+    [SkippableFact]
     public void A_volume_change_from_the_window_does_not_wait_for_the_sound_thread()
     {
         using var sink = DefaultOutput();

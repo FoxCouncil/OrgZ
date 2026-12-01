@@ -22,6 +22,8 @@
 - Skipping between CD tracks while paused keeps the play button right
 - Stopping a radio station closes its connection
 - The level meter drops to zero on pause every time
+- On Linux, pausing no longer skips the moment of sound that was already queued
+- On Linux, OrgZ accounts for the delay of local speakers when AirPlay speakers play too
 
 ### Installer
 
