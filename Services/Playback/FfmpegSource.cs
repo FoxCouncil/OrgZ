@@ -76,6 +76,9 @@ public sealed partial class FfmpegSource : PlaybackSource
 
     public override int ReadAheadMs => _readAheadMs;
 
+    /// <summary>A file that asks for read-ahead is on a disc (macOS plays a CD's tracks that way): opened as late as <see cref="CdSource"/> is, for the same reason.</summary>
+    public override int OpenAheadMs => !_isWeb && _readAheadMs > 0 ? Math.Min(_readAheadMs * 2 / 3, base.OpenAheadMs) : base.OpenAheadMs;
+
     /// <summary>
     /// A live stream waits for its whole read-ahead: what it holds at the start is all it
     /// will ever hold, because the rest comes no faster than it plays. A station that sends

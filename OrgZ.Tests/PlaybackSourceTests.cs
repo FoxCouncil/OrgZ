@@ -3,6 +3,7 @@
 using System.Buffers.Binary;
 using FoxRedbook;
 using OrgZ.Services.AudioOutput;
+using OrgZ.Services.AudioVisualization;
 
 namespace OrgZ.Tests;
 
@@ -38,9 +39,9 @@ public sealed class PlaybackSourceTests : IDisposable
     // ── A track of a CD ───────────────────────────────────────
 
     /// <summary>A drive whose sector n is filled with the bytes of n, over and over.</summary>
-    private sealed class NumberedDisc : IOpticalDrive
+    private sealed class NumberedDisc(List<(long Lba, int Count)>? reads = null) : IOpticalDrive
     {
-        public List<(long Lba, int Count)> Reads { get; } = [];
+        public List<(long Lba, int Count)> Reads { get; } = reads ?? [];
         public long FailAtLba = -1;
         public bool Disposed { get; private set; }
 
@@ -174,6 +175,164 @@ public sealed class PlaybackSourceTests : IDisposable
         reader.Dispose();
 
         Assert.True(disc.Disposed);
+    }
+
+    [Fact]
+    public void The_drive_is_given_back_when_the_last_sector_is_read_and_the_rest_still_comes()
+    {
+        var disc = new NumberedDisc();
+        using var reader = new CdSource(() => disc, "test", startLba: 500, sectorCount: 20).Open(0);
+        var first = new byte[15 * CdConstants.SectorSize];
+        for (var at = 0; at < first.Length;)
+        {
+            at += reader.Read(first.AsSpan(at));
+        }
+        Assert.False(disc.Disposed);
+
+        var next = new byte[100];
+        Assert.Equal(next.Length, reader.Read(next));
+        Assert.True(disc.Disposed);
+
+        byte[] all = [.. first, .. next, .. ReadAll(reader)];
+        Assert.Equal(Sectors(500, 20), all);
+        Assert.Null(reader.Failure);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(10_000)]
+    public void A_CD_track_tells_the_length_of_the_whole_track_wherever_it_is_opened(long positionMs)
+    {
+        using var reader = new CdSource(() => new NumberedDisc(), "test", startLba: 1000, sectorCount: (75 * 60) + 30).Open(positionMs);
+
+        Assert.Equal(60_400, reader.DurationMs);
+        Assert.False(reader.DurationIsEstimate);
+    }
+
+    /// <summary>An output that keeps every byte and makes no sound. It is no clock: the bus keeps real time.</summary>
+    private sealed class ByteSink : IAudioSink
+    {
+        private readonly MemoryStream _all = new();
+
+        public string Id => "bytes";
+        public string DisplayName => "Bytes";
+        public AudioFormat? CurrentFormat { get; private set; }
+        public float Volume { get; set; } = 1f;
+        public bool IsMuted { get; set; }
+        public bool IsOpen => CurrentFormat.HasValue;
+        public bool ProvidesClock => false;
+
+        public byte[] All()
+        {
+            lock (_all)
+            {
+                return _all.ToArray();
+            }
+        }
+
+        public void Open(AudioFormat format) => CurrentFormat = format;
+
+        public void Close() => CurrentFormat = null;
+
+        public void Write(ReadOnlySpan<byte> pcm)
+        {
+            lock (_all)
+            {
+                _all.Write(pcm);
+            }
+        }
+
+        public void Pause()
+        {
+        }
+
+        public void Resume()
+        {
+        }
+
+        public void Flush()
+        {
+        }
+
+        public void Drain()
+        {
+        }
+
+        public void Dispose() => Close();
+    }
+
+    /// <summary>
+    /// Two tracks of a disc that run into each other, from a drive that only one at a time
+    /// can have open, as some systems have it. The drive reads on from the last sector of
+    /// the first to the first sector of the second and never goes back.
+    /// </summary>
+    [Fact]
+    public void Two_tracks_of_a_disc_follow_each_other_sector_by_sector_from_a_drive_only_one_can_open()
+    {
+        const int FirstTrack = 75 * 5;
+        const int SecondTrack = 75;
+        var reads = new List<(long Lba, int Count)>();
+        NumberedDisc? open = null;
+        var refused = 0;
+
+        IOpticalDrive OpenDrive()
+        {
+            lock (reads)
+            {
+                if (open is { Disposed: false })
+                {
+                    refused++;
+                    throw new OpticalDriveException("The drive is in use.");
+                }
+                return open = new NumberedDisc(reads);
+            }
+        }
+
+        using var bus = new AudioSinkBus();
+        var sink = new ByteSink();
+        bus.Add(sink);
+        using var tap = new AudioTap(bus);
+        using var engine = new PcmPlaybackEngine(bus, tap);
+        using var ended = new ManualResetEventSlim();
+        var started = 0;
+        string? error = null;
+        engine.NextStarted += (_, _) => started++;
+        engine.EndReached += _ => ended.Set();
+        engine.EncounteredError += (_, message) =>
+        {
+            error = message;
+            ended.Set();
+        };
+
+        var first = new CdSource(OpenDrive, "test", startLba: 15000, sectorCount: FirstTrack);
+        engine.Play(first);
+        Assert.True(engine.SetNext(first, new CdSource(OpenDrive, "test", startLba: 15000 + FirstTrack, sectorCount: SecondTrack)));
+        Assert.True(ended.Wait(TimeSpan.FromSeconds(20)), "the disc did not end");
+
+        Assert.Null(error);
+        Assert.Equal(1, started);
+        Assert.Equal(0, refused);
+        Assert.Equal(Sectors(15000, FirstTrack + SecondTrack), sink.All());
+        var position = 15000L;
+        foreach (var (lba, count) in reads)
+        {
+            Assert.Equal(position, lba);
+            position += count;
+        }
+    }
+
+    [Fact]
+    public void A_disc_track_is_opened_after_the_one_before_it_has_been_read_and_anything_else_well_before()
+    {
+        var disc = new CdSource(() => new NumberedDisc(), "test", 0, 100);
+        Assert.InRange(disc.OpenAheadMs, 1000, disc.ReadAheadMs - 500);
+
+        // macOS plays a disc's tracks as files, with the same read-ahead.
+        var discFile = FfmpegSource.ForFile("1 Audio Track.aiff", readAheadMs: CdSource.ReadAhead);
+        Assert.Equal(disc.OpenAheadMs, discFile.OpenAheadMs);
+
+        Assert.Equal(10_000, FfmpegSource.ForFile("song.flac").OpenAheadMs);
+        Assert.Equal(10_000, FfmpegSource.ForAddress("http://127.0.0.1:7391/stream/1", readAheadMs: 1500).OpenAheadMs);
     }
 
     [Theory]

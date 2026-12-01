@@ -16,6 +16,13 @@ namespace OrgZ.Services;
 /// pauses the outputs. At the <b>end</b> the outputs play out what they hold, then
 /// <see cref="EndReached"/> is raised.
 ///
+/// <b>No gap:</b> a caller that knows what follows names it with <see cref="SetNext"/>. The
+/// pump then goes from the last frame of one sound to the first frame of the next in one
+/// stream. The outputs still hold the end of the old sound at that moment, so the change is
+/// told (<see cref="NextStarted"/>) when they have played it. Until then the old source is
+/// <see cref="Source"/>, and a seek goes to a place in it. Two sounds in different formats
+/// cannot be one stream: the outputs play out the first, and open again for the second.
+///
 /// The engine feeds the shared <see cref="AudioTap"/>, so the level meter and the
 /// visualizers see the same sound. Events are raised on the pump thread; a caller that
 /// touches the window goes to the UI thread itself. Each event names the source it is of:
@@ -25,24 +32,45 @@ public sealed class PcmPlaybackEngine : IDisposable
 {
     private static readonly ILogger _log = Logging.For("PcmPlaybackEngine");
 
+    /// <summary>
+    /// How long the end of a sound waits for a next one that is not open yet. It is opened
+    /// well before the end when the length is known, so this wait is for the rest: a file
+    /// whose length was guessed too long, or one shorter than a decoder takes to start.
+    /// </summary>
+    private const int NextOpenLimitMs = 1000;
+
+    /// <summary>Where a sound is: the place it was opened at, plus the frames handed to the bus since.</summary>
+    private sealed record Clock(long BaseMs, int Rate, long Frames)
+    {
+        public long Ms => BaseMs + (Rate > 0 ? Frames * 1000 / Rate : 0);
+    }
+
     private readonly AudioSinkBus _bus;
     private readonly AudioTap _tap;
     private readonly object _lifecycle = new();
     private readonly ManualResetEventSlim _resumeGate = new(initialState: true);
 
-    private PlaybackSource? _source;
+    private volatile PlaybackSource? _source;
     private TrackSound _sound = TrackSound.Plain;
     private PcmReader? _reader;
     private Thread? _pumpThread;
     private CancellationTokenSource? _pumpCts;
     private int _sessionId;
 
-    private int _sampleRate;
-    private long _baseMs;
-    private long _framesDelivered;
+    // What follows the source. Changed under the lock; the pump also looks at it without.
+    private volatile NextSound? _next;
+
+    // The sound the pump has gone on to, from its first frame at the bus until the outputs
+    // have played out the old one and the change is told. Null at all other times. While it
+    // is set, _source, _sound and _clock are still those of the old sound.
+    private NextSound? _joined;
+
+    private volatile Clock _clock = new(0, 0, 0);
     private volatile bool _isPlaying;
     private volatile bool _isPaused;
-    private bool _tapSessionOpen;
+
+    // The format the tap listens in, or null while it has no session.
+    private AudioFormat? _tapFormat;
 
     public PcmPlaybackEngine(AudioSinkBus bus, AudioTap tap)
     {
@@ -60,21 +88,27 @@ public sealed class PcmPlaybackEngine : IDisposable
 
     public bool IsPaused => _isPaused;
 
+    /// <summary>
+    /// The source that was played last, also after its end. Null after a stop. A next sound
+    /// becomes it when <see cref="NextStarted"/> is raised.
+    /// </summary>
+    public PlaybackSource? Source => _source;
+
     /// <summary>The position in milliseconds: where the source was opened, plus what has been handed to the bus since.</summary>
-    public long TimeMs
-    {
-        get
-        {
-            var rate = Volatile.Read(ref _sampleRate);
-            return Interlocked.Read(ref _baseMs) + (rate > 0 ? Interlocked.Read(ref _framesDelivered) * 1000 / rate : 0);
-        }
-    }
+    public long TimeMs => _clock.Ms;
 
     /// <summary>Raised about four times a second from the pump thread with the position.</summary>
     public event Action<PlaybackSource, long>? TimeChanged;
 
     /// <summary>Raised after the source reached its end and the outputs have played it out.</summary>
     public event Action<PlaybackSource>? EndReached;
+
+    /// <summary>
+    /// Raised when the engine has gone from a source (the first) to the one that was named
+    /// to follow it (the second), and the outputs have played out the first. There is no
+    /// <see cref="EndReached"/> for the first then: its end and this are one moment.
+    /// </summary>
+    public event Action<PlaybackSource, PlaybackSource>? NextStarted;
 
     /// <summary>Raised when the source could not be opened, or stopped early. Playback has ended.</summary>
     public event Action<PlaybackSource, string>? EncounteredError;
@@ -90,8 +124,9 @@ public sealed class PcmPlaybackEngine : IDisposable
     public bool CanSeek => _source is { CanSeek: true };
 
     /// <summary>
-    /// Starts a source. What played before is stopped and dropped from the outputs.
-    /// <paramref name="sound"/> is how this source is to sound; null plays it as it is.
+    /// Starts a source. What played before is stopped and dropped from the outputs, and so
+    /// is what was to follow it. <paramref name="sound"/> is how this source is to sound;
+    /// null plays it as it is.
     /// </summary>
     public void Play(PlaybackSource source, long startMs = 0, TrackSound? sound = null)
     {
@@ -113,7 +148,40 @@ public sealed class PcmPlaybackEngine : IDisposable
         }
     }
 
-    /// <summary>Changes how a source is to sound while it plays. Nothing happens when that source is not the one that is loaded.</summary>
+    /// <summary>
+    /// Names the source that follows <paramref name="current"/> with no gap, or with null
+    /// that nothing does. It takes the place of one that was named before. A source is
+    /// played once: name a new one each time, also to play the same file again.
+    ///
+    /// False, and nothing changes, when it is too late or not the moment:
+    /// <paramref name="current"/> is not <see cref="Source"/>, it has ended, or the engine
+    /// has already gone on to the next one and is about to tell so.
+    /// </summary>
+    public bool SetNext(PlaybackSource current, PlaybackSource? next, long startMs = 0, TrackSound? sound = null)
+    {
+        ArgumentNullException.ThrowIfNull(current);
+
+        NextSound? dropped;
+        lock (_lifecycle)
+        {
+            if (!_isPlaying || _joined is not null || !ReferenceEquals(current, _source))
+            {
+                return false;
+            }
+
+            dropped = _next;
+            _next = next is null ? null : new NextSound(next, Math.Max(0, startMs), sound ?? TrackSound.Plain);
+        }
+
+        dropped?.Dispose();
+        return true;
+    }
+
+    /// <summary>
+    /// Changes how a source is to sound: at once for the one whose sound goes to the
+    /// outputs, and from its first frame for the one that follows. Nothing happens for any
+    /// other source.
+    /// </summary>
     public void SetSound(PlaybackSource source, TrackSound sound)
     {
         ArgumentNullException.ThrowIfNull(source);
@@ -121,10 +189,22 @@ public sealed class PcmPlaybackEngine : IDisposable
 
         lock (_lifecycle)
         {
-            if (ReferenceEquals(source, _source))
+            if (_joined is { } joined && ReferenceEquals(source, joined.Source))
+            {
+                joined.Sound = sound;
+                _bus.Sound = sound;
+            }
+            else if (_next is { } next && ReferenceEquals(source, next.Source))
+            {
+                next.Sound = sound;
+            }
+            else if (ReferenceEquals(source, _source))
             {
                 _sound = sound;
-                _bus.Sound = sound;
+                if (_joined is null)
+                {
+                    _bus.Sound = sound;
+                }
             }
         }
     }
@@ -161,7 +241,7 @@ public sealed class PcmPlaybackEngine : IDisposable
         }
     }
 
-    /// <summary>Goes to a position: the source is opened again there. Stays paused when it was paused.</summary>
+    /// <summary>Goes to a position in <see cref="Source"/>: it is opened again there. Stays paused when it was paused.</summary>
     public void SeekMs(long ms)
     {
         lock (_lifecycle)
@@ -172,6 +252,18 @@ public sealed class PcmPlaybackEngine : IDisposable
             }
 
             KillPumpLocked();
+
+            // What follows still follows. When the pump had gone on to it already, that is
+            // taken back: the listener hears the old sound, and the seek is in that one. When
+            // it was only open, it is closed, because its turn can be a whole track away now.
+            if ((_joined ?? _next) is { } follows)
+            {
+                _joined = null;
+                _next = new NextSound(follows.Source, follows.StartMs, follows.Sound);
+                _bus.Sound = _sound;
+                follows.Dispose();
+            }
+
             StartPumpLocked(Math.Max(0, ms));
 
             if (_isPaused)
@@ -198,6 +290,10 @@ public sealed class PcmPlaybackEngine : IDisposable
             KillPumpLocked();
         }
 
+        _next?.Dispose();
+        _next = null;
+        _joined = null;
+
         EndTapSessionLocked();
         _isPlaying = false;
         _isPaused = false;
@@ -207,17 +303,16 @@ public sealed class PcmPlaybackEngine : IDisposable
 
     private void EndTapSessionLocked()
     {
-        if (_tapSessionOpen)
+        if (_tapFormat is not null)
         {
-            _tapSessionOpen = false;
+            _tapFormat = null;
             _tap.EndSession();
         }
     }
 
     private void StartPumpLocked(long startMs)
     {
-        Interlocked.Exchange(ref _baseMs, startMs);
-        Interlocked.Exchange(ref _framesDelivered, 0);
+        _clock = new Clock(startMs, 0, 0);
 
         _pumpCts = new CancellationTokenSource();
         var token = _pumpCts.Token;
@@ -271,6 +366,7 @@ public sealed class PcmPlaybackEngine : IDisposable
     private void Pump(PlaybackSource source, long startMs, int session, CancellationToken token)
     {
         PcmReader? reader = null;
+        var clock = new Clock(startMs, 0, 0);
         try
         {
             // The thread that carries the sound asks the system for the top of the
@@ -278,44 +374,33 @@ public sealed class PcmPlaybackEngine : IDisposable
             // far less likely to hold it up.
             ThreadQos.BumpToUserInteractive(_log);
 
-            reader = source.Open(startMs);
-            if (source.ReadAheadMs > 0)
-            {
-                reader = new ReadAheadReader(reader, source.ReadAheadMs, source.PrerollMs);
-            }
+            reader = source.OpenWithReadAhead(startMs);
 
             // Registered under the lock before the first read, so a stop that comes while the
             // source still waits for its first sound (a connect, a disc that spins up) finds
             // the reader and closes it, and that ends the wait.
-            if (!Enter(token))
+            if (!Enter(session, token))
             {
                 reader.Dispose();
                 return;
             }
 
-            try
-            {
-                if (session != _sessionId)
-                {
-                    reader.Dispose();
-                    return;
-                }
-
-                _reader = reader;
-            }
-            finally
-            {
-                Monitor.Exit(_lifecycle);
-            }
+            _reader = reader;
+            Monitor.Exit(_lifecycle);
 
             // The format is the source's to tell, and some sources know it only when their
             // first sound is there. So the outputs are set up at the first sound, not before:
             // a source that never gives any leaves them as they were.
+            var format = default(AudioFormat);
             var buffer = new byte[4096];
             var frameBytes = 0;
             var filled = 0;
             long lastTimeRaise = 0;
             var durationTold = false;
+
+            // How many frames of a joined sound the bus must have before the outputs have
+            // played out the sound before it. Null when there is no change to tell.
+            long? tellAtFrame = null;
 
             while (!token.IsCancellationRequested)
             {
@@ -324,6 +409,34 @@ public sealed class PcmPlaybackEngine : IDisposable
                 var read = reader.Read(buffer.AsSpan(filled));
                 if (read <= 0)
                 {
+                    // A sound that broke off is told as an error, and nothing follows it. A
+                    // sound that was joined and is over before its start was told is too
+                    // short for a third to be named: there is none then.
+                    if (frameBytes > 0 && reader.Failure is null && Join(format, session, token, out var joined) is { } next)
+                    {
+                        reader.Dispose();
+                        reader = next;
+                        source = joined.Source;
+
+                        // In one stream, the outputs still hold the old sound: what they hold
+                        // now is what must be written before its last frame is heard.
+                        tellAtFrame = joined.Format == format ? (long)(_bus.QueueDepth.TotalSeconds * format.SampleRate) : 0;
+
+                        if (joined.Format != format)
+                        {
+                            format = joined.Format;
+                            frameBytes = format.BytesPerFrame;
+                            buffer = new byte[ReadSize(format)];
+                        }
+
+                        clock = new Clock(joined.StartMs, format.SampleRate, 0);
+                        filled = 0;
+                        lastTimeRaise = 0;
+                        durationTold = false;
+                        _log.Information("Playback goes on with {Source} at {Ms} ms, {Rate} Hz {Bits}-bit", source.Describe(), joined.StartMs, format.SampleRate, format.BitsPerSample);
+                        continue;
+                    }
+
                     break;
                 }
 
@@ -331,28 +444,15 @@ public sealed class PcmPlaybackEngine : IDisposable
 
                 if (frameBytes == 0)
                 {
-                    if (!Enter(token))
+                    if (!Enter(session, token))
                     {
                         return;
                     }
 
-                    AudioFormat format;
                     try
                     {
-                        if (session != _sessionId)
-                        {
-                            return;
-                        }
-
                         format = reader.Format;
-                        Volatile.Write(ref _sampleRate, format.SampleRate);
-                        _bus.SetFormat(format);
-
-                        if (!_tapSessionOpen)
-                        {
-                            _tapSessionOpen = true;
-                            _tap.BeginSession(format);
-                        }
+                        SetUpOutputsLocked(format);
                     }
                     finally
                     {
@@ -363,15 +463,10 @@ public sealed class PcmPlaybackEngine : IDisposable
 
                     // About 50 ms of sound per read from here on, in whole frames.
                     frameBytes = format.BytesPerFrame;
-                    var grown = new byte[Math.Max(filled, Math.Max(frameBytes, format.SampleRate / 20 * frameBytes))];
+                    clock = clock with { Rate = format.SampleRate };
+                    var grown = new byte[Math.Max(filled, ReadSize(format))];
                     Array.Copy(buffer, grown, filled);
                     buffer = grown;
-                }
-
-                if (!durationTold && reader.DurationMs is { } duration)
-                {
-                    durationTold = true;
-                    DurationKnown?.Invoke(source, duration, reader.DurationIsEstimate);
                 }
 
                 var whole = filled - (filled % frameBytes);
@@ -388,10 +483,9 @@ public sealed class PcmPlaybackEngine : IDisposable
                 }
 
                 var chunk = buffer.AsSpan(0, whole);
-                var pts = TimeMs * 1000;
                 _bus.Write(chunk);
-                _tap.OnAudio(chunk, pts);
-                Interlocked.Add(ref _framesDelivered, whole / frameBytes);
+                _tap.OnAudio(chunk, clock.Ms * 1000);
+                clock = clock with { Frames = clock.Frames + (whole / frameBytes) };
 
                 filled -= whole;
                 if (filled > 0)
@@ -399,11 +493,39 @@ public sealed class PcmPlaybackEngine : IDisposable
                     Array.Copy(buffer, whole, buffer, 0, filled);
                 }
 
+                if (tellAtFrame is { } due)
+                {
+                    if (clock.Frames < due)
+                    {
+                        continue;
+                    }
+
+                    tellAtFrame = null;
+                    if (!TellJoined(clock, session, token))
+                    {
+                        return;
+                    }
+                }
+
+                _clock = clock;
+
+                var length = reader.DurationMs;
+                if (!durationTold && length is { } duration)
+                {
+                    durationTold = true;
+                    DurationKnown?.Invoke(source, duration, reader.DurationIsEstimate);
+                }
+
+                if (_next is { } upcoming && length - clock.Ms <= upcoming.Source.OpenAheadMs)
+                {
+                    upcoming.BeginOpen();
+                }
+
                 var now = Environment.TickCount64;
                 if (now - lastTimeRaise >= 250)
                 {
                     lastTimeRaise = now;
-                    TimeChanged?.Invoke(source, TimeMs);
+                    TimeChanged?.Invoke(source, clock.Ms);
                 }
             }
 
@@ -418,32 +540,16 @@ public sealed class PcmPlaybackEngine : IDisposable
             var failure = reader.Failure;
             _bus.DrainAll();
 
-            if (!Enter(token))
+            if (!TellJoined(clock, session, token) || !End(session, token))
             {
                 return;
             }
 
-            try
-            {
-                if (session != _sessionId)
-                {
-                    return;
-                }
-
-                _reader = null;
-                reader.Dispose();
-                _isPlaying = false;
-                _isPaused = false;
-                EndTapSessionLocked();
-            }
-            finally
-            {
-                Monitor.Exit(_lifecycle);
-            }
+            reader.Dispose();
 
             if (failure is null)
             {
-                TimeChanged?.Invoke(source, TimeMs);
+                TimeChanged?.Invoke(source, clock.Ms);
                 EndReached?.Invoke(source);
             }
             else
@@ -460,41 +566,180 @@ public sealed class PcmPlaybackEngine : IDisposable
         {
             // A reader closed under its read by a stop or a seek fails here too; then this
             // pump is no longer the session and has nothing to say.
-            if (session != _sessionId || token.IsCancellationRequested)
+            reader?.Dispose();
+            if (!TellJoined(clock, session, token) || !End(session, token))
             {
                 return;
             }
 
             _log.Error(ex, "Playback of {Source} failed", source.Describe());
-
-            if (Enter(token))
-            {
-                try
-                {
-                    if (session == _sessionId)
-                    {
-                        _reader = null;
-                        _isPlaying = false;
-                        _isPaused = false;
-                        EndTapSessionLocked();
-                    }
-                }
-                finally
-                {
-                    Monitor.Exit(_lifecycle);
-                }
-            }
-
-            reader?.Dispose();
             EncounteredError?.Invoke(source, ex.Message);
         }
     }
 
+    /// <summary>About 50 ms of sound, in whole frames.</summary>
+    private static int ReadSize(AudioFormat format) => Math.Max(1, format.SampleRate / 20) * format.BytesPerFrame;
+
+    private void SetUpOutputsLocked(AudioFormat format)
+    {
+        _bus.SetFormat(format);
+
+        if (_tapFormat != format)
+        {
+            _tapFormat = format;
+            _tap.BeginSession(format);
+        }
+    }
+
     /// <summary>
-    /// Takes the lifecycle lock for the pump. A stop or a seek holds that lock while it waits
-    /// for the pump to end, so the pump asks in short tries and gives up when it is cancelled.
+    /// Goes on to the sound that was named to follow. Returns its reader when the next write
+    /// to the bus is to be that sound's first frame, with the outputs, the meter and the way
+    /// it sounds set for it. Null when nothing follows, or it cannot be played: the sound
+    /// that plays then ends as if it were the last, and whoever starts the next one the
+    /// plain way is told why it fails.
     /// </summary>
-    private bool Enter(CancellationToken token)
+    private PcmReader? Join(AudioFormat format, int session, CancellationToken token, out NextSound joined)
+    {
+        joined = null!;
+
+        while (!token.IsCancellationRequested && _next is { } next)
+        {
+            next.BeginOpen();
+            if (!next.WaitUntilOpen(0, token))
+            {
+                // The outputs go on with the last piece of the old sound while this waits.
+                // Held back until the next sound is there, it would be heard after a hole.
+                _bus.WriteTail();
+                if (!next.WaitUntilOpen(NextOpenLimitMs, token))
+                {
+                    if (ReferenceEquals(next, _next))
+                    {
+                        return null;
+                    }
+
+                    // Another one was named meanwhile.
+                    continue;
+                }
+            }
+
+            // Every frame that is already at the bus belongs to the old sound. It must not
+            // be held there when the next one is in another format or is to sound different.
+            if (next.Format != format)
+            {
+                _bus.DrainAll();
+            }
+            else if (next.Sound != _sound)
+            {
+                _bus.WriteTail();
+            }
+
+            if (!Enter(session, token))
+            {
+                return null;
+            }
+
+            try
+            {
+                if (!ReferenceEquals(next, _next) || next.Take() is not { } reader)
+                {
+                    continue;
+                }
+
+                _next = null;
+                _joined = next;
+                _reader = reader;
+                _bus.Sound = next.Sound;
+
+                // In the same format nothing is set up again: that would break the stream.
+                if (next.Format != format)
+                {
+                    SetUpOutputsLocked(next.Format);
+                }
+
+                joined = next;
+                return reader;
+            }
+            finally
+            {
+                Monitor.Exit(_lifecycle);
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// The outputs have played out the old sound: the joined one is the source from here,
+    /// and that is told. Nothing happens when there is no joined sound. False when this pump
+    /// is no longer the one that plays.
+    /// </summary>
+    private bool TellJoined(Clock clock, int session, CancellationToken token)
+    {
+        if (!Enter(session, token))
+        {
+            return false;
+        }
+
+        PlaybackSource ended;
+        PlaybackSource started;
+        try
+        {
+            if (_joined is not { } joined)
+            {
+                return true;
+            }
+
+            ended = _source!;
+            started = joined.Source;
+            _source = started;
+            _sound = joined.Sound;
+            _clock = clock;
+            _joined = null;
+        }
+        finally
+        {
+            Monitor.Exit(_lifecycle);
+        }
+
+        NextStarted?.Invoke(ended, started);
+        return true;
+    }
+
+    /// <summary>Playback is over, at an end or with an error. False when this pump is no longer the one that plays.</summary>
+    private bool End(int session, CancellationToken token)
+    {
+        if (!Enter(session, token))
+        {
+            return false;
+        }
+
+        NextSound? unused;
+        try
+        {
+            unused = _next;
+            _next = null;
+            _reader = null;
+            _isPlaying = false;
+            _isPaused = false;
+            EndTapSessionLocked();
+        }
+        finally
+        {
+            Monitor.Exit(_lifecycle);
+        }
+
+        // Before the end is told: whoever starts the next sound may need the same drive.
+        unused?.Dispose();
+        return true;
+    }
+
+    /// <summary>
+    /// Takes the lifecycle lock for the pump of <paramref name="session"/>. A stop or a seek
+    /// holds that lock while it waits for the pump to end, so the pump asks in short tries
+    /// and gives up when it is cancelled or is no longer the session. The caller gives the
+    /// lock back when this is true.
+    /// </summary>
+    private bool Enter(int session, CancellationToken token)
     {
         while (!Monitor.TryEnter(_lifecycle, 20))
         {
@@ -504,7 +749,7 @@ public sealed class PcmPlaybackEngine : IDisposable
             }
         }
 
-        if (token.IsCancellationRequested)
+        if (token.IsCancellationRequested || session != _sessionId)
         {
             Monitor.Exit(_lifecycle);
             return false;

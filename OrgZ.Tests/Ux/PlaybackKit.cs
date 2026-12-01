@@ -36,6 +36,14 @@ internal sealed class HeardSink : IAudioSink
 
     public int Flushes { get; private set; }
 
+    /// <summary>How often it was waited for until it had played everything out.</summary>
+    public int Drains { get; private set; }
+
+    /// <summary>How much sound it says it holds.</summary>
+    public TimeSpan Depth { get; set; }
+
+    public TimeSpan QueueDepth => Depth;
+
     /// <summary>The left samples since the outputs were last emptied (a stop, a seek, a new sound).</summary>
     public List<int> SinceFlush()
     {
@@ -102,9 +110,7 @@ internal sealed class HeardSink : IAudioSink
         }
     }
 
-    public void Drain()
-    {
-    }
+    public void Drain() => Drains++;
 
     public void Dispose() => Close();
 }

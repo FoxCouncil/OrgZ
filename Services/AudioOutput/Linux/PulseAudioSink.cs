@@ -231,6 +231,34 @@ internal sealed class PulseAudioSink : IAudioSink
         }
     }
 
+    /// <summary>
+    /// What the sound server says it still has to play. It decides the size of its buffer
+    /// itself (up to two seconds), so nothing here can know it without asking.
+    /// </summary>
+    public TimeSpan QueueDepth
+    {
+        get
+        {
+            lock (_lifecycle)
+            {
+                if (_disposed || _stream == IntPtr.Zero)
+                {
+                    return TimeSpan.Zero;
+                }
+
+                var microseconds = PulseNative.pa_simple_get_latency(_stream, out var err);
+                if (microseconds == ulong.MaxValue)
+                {
+                    _log.Warning("pa_simple_get_latency failed: pa error {Error}", err);
+                    return TimeSpan.Zero;
+                }
+
+                // More than any buffer holds is a wrong answer, and the display would wait for it.
+                return TimeSpan.FromMilliseconds(Math.Min(microseconds / 1000.0, 5000));
+            }
+        }
+    }
+
     public void Drain()
     {
         // pa_simple_drain blocks until the server has played everything we

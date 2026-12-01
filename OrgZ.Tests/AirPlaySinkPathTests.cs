@@ -159,6 +159,43 @@ public class AirPlaySinkPathTests : IClassFixture<AirPlaySenderFixture>
     }
 
     /// <summary>
+    /// When one track follows another with no gap, the new one is announced to the speaker
+    /// when its first packet is sent. The sink says how long that is: the packets in its
+    /// own queue, and not the two seconds the speaker holds.
+    /// </summary>
+    [Fact]
+    public async Task Sink_reports_the_sound_it_has_not_sent_yet_which_is_not_what_the_receiver_holds()
+    {
+        using var fake = new FakeAirPlayReceiver();
+        using var sink = new AirPlaySink(Device, fake.Host, fake.Port, null, null);
+        IAudioSink output = sink;
+
+        string? failure = null;
+        sink.ConnectFailed += (_, reason) => failure = reason;
+        Assert.Equal(TimeSpan.Zero, output.QueueDepth);
+
+        sink.Open(AudioFormat.CdDaStereo16);
+        await WaitAsync(() => sink.ProvidesClock || failure is not null, "the sink to start streaming");
+        Assert.Null(failure);
+
+        // More than the queue holds, written as fast as it is taken: it is full after this.
+        var written = TimeSpan.Zero;
+        while (written < TimeSpan.FromSeconds(3))
+        {
+            var tone = Tone();
+            sink.Write(tone);
+            written += TimeSpan.FromSeconds((double)tone.Length / AudioFormat.CdDaStereo16.BytesPerSecond);
+        }
+
+        Assert.InRange(output.QueueDepth.TotalSeconds, 0.5, 1.1);
+        Assert.True(output.OutputLatency > TimeSpan.FromSeconds(2));
+
+        // It runs empty as the packets go out, and that is when a drain comes back.
+        sink.Drain();
+        Assert.InRange(output.QueueDepth.TotalSeconds, 0, 0.1);
+    }
+
+    /// <summary>
     /// Quitting the app. The exit path disposes the bus and the process ends right after it,
     /// so a goodbye that is still waiting its turn on another thread is a goodbye the speaker
     /// never gets, and a speaker left holding a session stops answering the next one.

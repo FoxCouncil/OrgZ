@@ -145,6 +145,15 @@ internal sealed class AirPlaySink : IAudioSink, IRemoteControllableSink
     public TimeSpan OutputLatency => IsOpen ? TimeSpan.FromSeconds(2) + TimeSpan.FromSeconds((double)QueuePackets * RaopAlac.FramesPerPacket / 44100) : TimeSpan.Zero;
 
     /// <summary>
+    /// Only the packets that are not sent yet, which is what <see cref="Drain"/> waits for.
+    /// A track is announced on the timeline of the packet that is sent at that moment, so
+    /// the announcement has to come when the new track's first packet goes out.
+    /// </summary>
+    public TimeSpan QueueDepth => IsOpen && _streaming && !_paused && _queue is { } queue
+        ? TimeSpan.FromSeconds((double)queue.Reader.Count * RaopAlac.FramesPerPacket / 44100)
+        : TimeSpan.Zero;
+
+    /// <summary>
     /// What the room is hearing, which is seconds behind what the decoder has produced -
     /// the session knows the difference, and the app's timeline follows this one.
     /// </summary>

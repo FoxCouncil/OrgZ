@@ -53,6 +53,15 @@ public sealed class CdSource : PlaybackSource
 
     public override int ReadAheadMs => ReadAhead;
 
+    /// <summary>
+    /// For a track that follows another one of a disc. Later than the read-ahead is deep: by
+    /// then the drive has read the track that plays to its end, so it goes on from there to
+    /// this one and does not move to and fro between the two.
+    /// </summary>
+    internal const int OpenAhead = ReadAhead * 2 / 3;
+
+    public override int OpenAheadMs => OpenAhead;
+
     private const string Scheme = "cdtrack:";
 
     /// <summary>
@@ -103,7 +112,7 @@ public sealed class CdSource : PlaybackSource
     public override PcmReader Open(long startMs)
     {
         var skip = SectorAt(Math.Max(0, startMs), _sectorCount);
-        return new Reader(_openDrive(), _startLba + skip, _sectorCount - (int)skip);
+        return new Reader(_openDrive(), _startLba + skip, _sectorCount - (int)skip, _sectorCount * 1000L / CdConstants.SectorsPerSecond);
     }
 
     private sealed class Reader : PcmReader
@@ -111,16 +120,18 @@ public sealed class CdSource : PlaybackSource
         private readonly IOpticalDrive _drive;
         private readonly CancellationTokenSource _stop = new();
         private readonly byte[] _sectors = new byte[SectorsPerRead * CdConstants.SectorSize];
+        private readonly long _durationMs;
         private long _lba;
         private int _left;
         private int _buffered;
         private int _bufferAt;
         private string? _failure;
-        private bool _disposed;
+        private int _driveClosed;
 
-        public Reader(IOpticalDrive drive, long lba, int sectors)
+        public Reader(IOpticalDrive drive, long lba, int sectors, long durationMs)
         {
             _drive = drive;
+            _durationMs = durationMs;
             _lba = lba;
             _left = sectors;
         }
@@ -128,6 +139,8 @@ public sealed class CdSource : PlaybackSource
         public override AudioFormat Format => AudioFormat.CdDaStereo16;
 
         public override string? Failure => _failure;
+
+        public override long? DurationMs => _durationMs;
 
         public override int Read(Span<byte> buffer)
         {
@@ -152,6 +165,13 @@ public sealed class CdSource : PlaybackSource
                     _left -= read;
                     _buffered = read * CdConstants.SectorSize;
                     _bufferAt = 0;
+
+                    // The last sector is here: the track that follows may open the drive
+                    // while this one still plays.
+                    if (_left <= 0)
+                    {
+                        CloseDrive();
+                    }
                 }
                 catch (OperationCanceledException)
                 {
@@ -178,13 +198,19 @@ public sealed class CdSource : PlaybackSource
 
         public override void Dispose()
         {
-            if (_disposed)
+            _stop.Cancel();
+            CloseDrive();
+
+            // The token source is not disposed: a read on the pump thread can still hold its token.
+        }
+
+        private void CloseDrive()
+        {
+            if (Interlocked.Exchange(ref _driveClosed, 1) != 0)
             {
                 return;
             }
-            _disposed = true;
 
-            _stop.Cancel();
             try
             {
                 (_drive as IDisposable)?.Dispose();
@@ -193,8 +219,6 @@ public sealed class CdSource : PlaybackSource
             {
                 // The handle is gone either way.
             }
-
-            // The token source is not disposed: a read on the pump thread can still hold its token.
         }
     }
 }

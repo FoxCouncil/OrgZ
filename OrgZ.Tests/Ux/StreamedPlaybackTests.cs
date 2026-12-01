@@ -191,6 +191,40 @@ public sealed class StreamedPlaybackTests : IDisposable
     // ── A track of a shared library ───────────────────────────
 
     [SkippableFact]
+    public async Task The_tracks_of_a_shared_library_follow_each_other_with_no_gap()
+    {
+        NeedsFfmpeg();
+        using var one = new LoopbackMediaSite(CountingSound.Wav(seconds: 1), "audio/wav");
+        using var two = new LoopbackMediaSite(CountingSound.Wav(seconds: 1, first: 1_000_000), "audio/wav");
+        static MediaItem Shared(LoopbackMediaSite site, string title) => new()
+        {
+            Id = $"share:127.0.0.1:{site.Port}:t1",
+            Kind = MediaKind.Music,
+            Source = $"share:127.0.0.1:{site.Port}",
+            Title = title,
+            Artist = "Night Drive",
+            Album = "Akina Pass",
+            StreamUrl = site.Url("/file"),
+            Duration = TimeSpan.FromSeconds(1),
+        };
+        var first = Shared(one, "Downhill");
+        var second = Shared(two, "Uphill");
+
+        await PlaybackWindow.RunAsync(_session, [first, second], "Music", app =>
+        {
+            app.Vm.PlayMusicItem(first);
+            app.Until(() => app.Sink.Count > 0, "the first sound");
+            app.Vm.PlayNext(second);
+            app.Until(() => app.Shows("Uphill"), "the second title");
+            Assert.False(app.Vm.IsPlaybackLoading);
+            app.Until(() => app.Status == "Finished", "the end of the list");
+
+            Assert.Equal([.. CountingSound.AsHeard(0, Rate), .. CountingSound.AsHeard(1_000_000, Rate)], app.Sink.Everything());
+            Assert.Equal(1, app.Sink.Drains);
+        });
+    }
+
+    [SkippableFact]
     public async Task A_track_of_a_shared_library_is_fetched_from_its_host_and_goes_to_a_place_by_asking_for_a_part()
     {
         NeedsFfmpeg();

@@ -7,6 +7,7 @@
 - Equalizer presets are OrgZ's own equalizer now and work on every track; a FLAC track with a preset keeps its full bit depth
 - Audio CDs play straight from the disc's sectors on Windows and Linux
 - Music, audiobooks, podcasts, shared libraries and radio all play through one ffmpeg engine
+- Gapless playback: tracks of the same sample rate and bit depth follow each other with no gap, from files, CDs, devices and shared libraries
 - 24-bit files keep their full bit depth in every lossless format, not only FLAC
 - Seeking is accurate in every format, VBR MP3 and Ogg included
 - The track length on the display is the one measured from the file

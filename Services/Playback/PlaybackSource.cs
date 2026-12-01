@@ -37,8 +37,22 @@ public abstract class PlaybackSource
     /// </summary>
     public virtual int PrerollMs => Math.Min(ReadAheadMs, 300);
 
+    /// <summary>
+    /// How long before the end of the sound that plays this source is opened when it is the
+    /// next one, in milliseconds. Long enough for a disk that has to spin up or a server
+    /// that has to be reached.
+    /// </summary>
+    public virtual int OpenAheadMs => 10_000;
+
     /// <summary>A short name for the log.</summary>
     public abstract string Describe();
+
+    /// <summary>Opens the sound the way the engine reads it: with the read-ahead the source asks for.</summary>
+    internal PcmReader OpenWithReadAhead(long startMs)
+    {
+        var reader = Open(startMs);
+        return ReadAheadMs > 0 ? new ReadAheadReader(reader, ReadAheadMs, PrerollMs) : reader;
+    }
 }
 
 /// <summary>

@@ -28,6 +28,10 @@ public class AudioSinkBusTests
         public bool DeviceLost { get; set; }
         public bool IsDeviceLost => DeviceLost;
 
+        /// <summary>How much sound it says it holds. Null: it cannot say, and throws.</summary>
+        public TimeSpan? Depth { get; set; } = TimeSpan.Zero;
+        public TimeSpan QueueDepth => Depth ?? throw new InvalidOperationException("the sound server is gone");
+
         public int PauseCount { get; private set; }
         public int ResumeCount { get; private set; }
         public int FlushCount { get; private set; }
@@ -556,6 +560,49 @@ public class AudioSinkBusTests
         bus.Write(source);
 
         Assert.Equal(source, sink.Writes[0]);
+    }
+
+    [Fact]
+    public void The_depth_of_the_outputs_is_that_of_the_deepest_one_in_use()
+    {
+        using var bus = new AudioSinkBus();
+        Assert.Equal(TimeSpan.Zero, bus.QueueDepth);
+
+        var shallow = new FakeSink("shallow") { Depth = TimeSpan.FromMilliseconds(200) };
+        var deep = new FakeSink("deep") { Depth = TimeSpan.FromMilliseconds(1200) };
+        var broken = new FakeSink("broken") { Depth = null };
+        bus.Add(broken);
+        bus.Add(deep);
+        bus.Add(shallow);
+
+        // None of them is open: they hold nothing.
+        Assert.Equal(TimeSpan.Zero, bus.QueueDepth);
+
+        bus.SetFormat(AudioFormat.CdDaStereo16);
+        Assert.Equal(TimeSpan.FromMilliseconds(1200), bus.QueueDepth);
+
+        // Unplugged: nobody will hear what it holds.
+        deep.DeviceLost = true;
+        Assert.Equal(TimeSpan.FromMilliseconds(200), bus.QueueDepth);
+    }
+
+    [Fact]
+    public void The_tail_goes_to_the_outputs_once_and_is_not_waited_for()
+    {
+        using var bus = new AudioSinkBus();
+        var sink = new FakeSink("tail");
+        bus.SetFormat(AudioFormat.CdDaStereo16);
+        bus.Add(sink);
+        var pcm = PatternedPcm(TargetBytes / 4);
+
+        bus.Write(pcm);
+        Assert.Empty(sink.Writes);
+
+        bus.WriteTail();
+        bus.WriteTail();
+
+        Assert.Equal(pcm, Assert.Single(sink.Writes));
+        Assert.Equal(0, sink.DrainCount);
     }
 
     [Fact]

@@ -27,6 +27,16 @@ When you start playing a track, OrgZ captures a snapshot of the current filtered
 
 ![The play queue](../assets/screenshots/queue.png)
 
+## Gapless Playback
+
+Tracks that play one after the other have no gap between them, so live albums and mixes run through as they were made. It works for library files, device tracks, shared libraries, audiobook chapters and CD tracks, and needs no setting. It also works with shuffle and repeat.
+
+- OrgZ opens the next track a few seconds before the current one ends. You can still change the queue until the end of the track.
+- Each track's volume adjustment, equalizer preset and Sound Check level change exactly where the next track starts.
+- Two tracks with a different sample rate or bit depth still have a short gap: the output has to open again in the new format. In a lossless file every sample is played.
+- Next, Previous and a track's stop time end a track early, so there is no join to hide.
+- On macOS, AAC tracks can end with up to 23 ms of silence, because the decoder there doesn't remove the padding that AAC adds. Other formats aren't affected, and neither are Windows and Linux.
+
 ## Live Streams
 
 Radio streams show a "LIVE" duration and an animated progress indicator instead of a seek bar. The track info display follows what the station plays, from ICY metadata or from an Ogg stream's own tags and cover.

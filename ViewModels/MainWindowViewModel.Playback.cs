@@ -46,6 +46,14 @@ internal partial class MainWindowViewModel : ObservableObject, IDisposable
     // with. Null for a podcast episode from a feed, which has none of them.
     private MediaItem? _soundItem;
 
+    /// <summary>
+    /// What the engine was told to go on with, with no gap, after the loaded source. The
+    /// source is null when the item has no location that can be played.
+    /// </summary>
+    private sealed record NextUp(MediaItem Item, string? Location, long StartMs, PlaybackSource? Source);
+
+    private NextUp? _nextUp;
+
     // Monotonic playback "epoch". Bumped at the start of every playback (and on stop) so
     // in-flight async work for a superseded playback - chiefly a streamed podcast's redirect
     // resolve - can detect it's stale and bail instead of yanking the user off whatever they
@@ -350,6 +358,14 @@ internal partial class MainWindowViewModel : ObservableObject, IDisposable
             if (ReferenceEquals(source, _loadedSource))
             {
                 HandlePlaybackTime(ms, CurrentTrackDurationNumber);
+                UpdateNextUp();
+            }
+        });
+        engine.NextStarted += (ended, started) => UI(() =>
+        {
+            if (ReferenceEquals(ended, _loadedSource))
+            {
+                HandleNextStarted(started);
             }
         });
         engine.EndReached += source => UI(() =>
@@ -440,11 +456,117 @@ internal partial class MainWindowViewModel : ObservableObject, IDisposable
     /// </summary>
     private void StartEngine(PlaybackSource source, MediaItem? item, long startMs = 0)
     {
-        _loadedSource = source;
-        _soundItem = item;
-        WarnOfUnknownPreset(item);
+        SetLoaded(source, item);
         _engine!.Play(source, startMs, SoundOf(item));
         UiShowPlaying();
+        UpdateNextUp();
+    }
+
+    /// <summary>
+    /// The same for a source the engine went on to by itself. It plays already (or is
+    /// paused, when the pause came just after the change), and nothing about it is touched
+    /// but what was set for the item since the engine was told.
+    /// </summary>
+    private void TakeOverStarted(PlaybackSource source, MediaItem item)
+    {
+        SetLoaded(source, item);
+        UpdateSound();
+        if (!IsPausedNow)
+        {
+            UiShowPlaying();
+        }
+        UpdateNextUp();
+    }
+
+    private void SetLoaded(PlaybackSource source, MediaItem? item)
+    {
+        _loadedSource = source;
+        _soundItem = item;
+        _nextUp = null;
+        WarnOfUnknownPreset(item);
+    }
+
+    /// <summary>
+    /// The item that follows the one that plays with no gap, or null for none: the end of
+    /// the queue, Auto-advance off, a stream, or a disc track while the drive is busy.
+    /// </summary>
+    private MediaItem? NextWithNoGap()
+    {
+        if (CurrentStation != null || _currentPodcastStream != null || !Settings.Get("OrgZ.AutoAdvance", true))
+        {
+            return null;
+        }
+
+        return _playbackContext?.PeekNext() is { } next && next.Kind != MediaKind.Radio && !(next.Source == "cdda" && IsBusy) ? next : null;
+    }
+
+    /// <summary>
+    /// Keeps the engine's idea of what follows the same as the queue's. It runs when a
+    /// source starts and at each report of the position, four times a second. So nothing
+    /// that changes the queue, its order, the ticks, a track's options or the settings has
+    /// to know about this. What changes in the last moment before the engine goes on is
+    /// seen in <see cref="HandleNextStarted"/>.
+    /// </summary>
+    private void UpdateNextUp()
+    {
+        if (_engine is not { IsActive: true } engine || _loadedSource is not { } loaded)
+        {
+            return;
+        }
+
+        if (NextWithNoGap() is not { } item)
+        {
+            if (_nextUp is not null && engine.SetNext(loaded, null))
+            {
+                _nextUp = null;
+            }
+            return;
+        }
+
+        // A book that follows itself (repeat) starts from its top: its saved place is the
+        // one that is being listened to now, and the end of the book clears it.
+        var startMs = item.Kind == MediaKind.Audiobook && ReferenceEquals(item, CurrentPlayingItem) ? OwnStartMs(item) : StartPositionMs(item);
+        var location = LocationOf(item);
+
+        if (_nextUp is { } told && ReferenceEquals(told.Item, item) && told.Location == location && told.StartMs == startMs)
+        {
+            if (told.Source is { } source)
+            {
+                engine.SetSound(source, SoundOf(item));
+            }
+            return;
+        }
+
+        var next = new NextUp(item, location, startMs, SourceOf(item));
+        if (engine.SetNext(loaded, next.Source, startMs, SoundOf(item)))
+        {
+            _nextUp = next;
+        }
+    }
+
+    /// <summary>
+    /// The engine went on to the next track with no gap, and the outputs have played out the
+    /// old one: the window follows. When the queue changed after the engine had gone on,
+    /// what plays now is not what follows any more; then this is the plain end of a track,
+    /// and the queue as it is now says what happens.
+    /// </summary>
+    private void HandleNextStarted(PlaybackSource started)
+    {
+        // Something else was started, or playback was stopped, before this could be handled.
+        if (!ReferenceEquals(_engine?.Source, started))
+        {
+            return;
+        }
+
+        if (_nextUp is not { } next || !ReferenceEquals(next.Source, started) || !ReferenceEquals(NextWithNoGap(), next.Item))
+        {
+            HandlePlaybackEnded();
+            return;
+        }
+
+        FinishAudiobook();
+        _playbackContext!.MoveNext();
+        ExecutePlayItem(next.Item, started);
     }
 
     /// <summary>
@@ -459,8 +581,12 @@ internal partial class MainWindowViewModel : ObservableObject, IDisposable
             return item.LastPositionMs;
         }
 
-        return item.UseStartTime && item.StartTime is { } start ? Math.Max(0, (long)start.TotalMilliseconds) : 0;
+        return OwnStartMs(item);
     }
+
+    /// <summary>The start time Get Info gave the track, or its top.</summary>
+    private static long OwnStartMs(MediaItem item)
+        => item.UseStartTime && item.StartTime is { } start ? Math.Max(0, (long)start.TotalMilliseconds) : 0;
 
     /// <summary>
     /// Routes an OS now-playing backend's transport events to the player, marshalling each onto
@@ -710,19 +836,24 @@ internal partial class MainWindowViewModel : ObservableObject, IDisposable
         }
     }
 
-    private void ExecutePlayItem(MediaItem item)
+    /// <summary>
+    /// Plays an item. <paramref name="started"/> is its source when the engine plays it
+    /// already (<see cref="HandleNextStarted"/>): the window then does everything it does
+    /// for a start, except for stopping and starting the engine.
+    /// </summary>
+    private void ExecutePlayItem(MediaItem item, PlaybackSource? started = null)
     {
         // CD tracks are MediaKind.Music but use StreamUrl instead of FilePath
         if (item.Source == "cdda")
         {
-            ExecutePlayCd(item);
+            ExecutePlayCd(item, started);
             return;
         }
 
         // Device tracks (iPod/Rockbox) are MediaKind.Music with Source="device:{mountPath}"
         if (item.Source?.StartsWith("device:") == true)
         {
-            ExecutePlayDeviceTrack(item);
+            ExecutePlayDeviceTrack(item, started);
             return;
         }
 
@@ -734,7 +865,7 @@ internal partial class MainWindowViewModel : ObservableObject, IDisposable
             case MediaKind.Podcast:
             case MediaKind.Audiobook:
             {
-                ExecutePlayMusic(item);
+                ExecutePlayMusic(item, started);
                 break;
             }
 
@@ -751,16 +882,62 @@ internal partial class MainWindowViewModel : ObservableObject, IDisposable
     /// ExecutePlayMusic for the actual playback - the MediaChanged handler detects
     /// device sources and appends the device label to Line2.
     /// </summary>
-    private void ExecutePlayDeviceTrack(MediaItem item)
+    private void ExecutePlayDeviceTrack(MediaItem item, PlaybackSource? started = null)
     {
-        ExecutePlayMusic(item);
+        ExecutePlayMusic(item, started);
     }
 
-    private void ExecutePlayCd(MediaItem track)
+    /// <summary>What <see cref="SourceOf"/> opens: the address of a disc track, or where any other track is.</summary>
+    private static string? LocationOf(MediaItem item) => item.Source == "cdda" ? item.StreamUrl : PlayableLocation(item);
+
+    /// <summary>
+    /// The source that plays a library, device, share or disc track, or null when the item
+    /// has no location that can be played. A source is played once, so each call makes one.
+    /// </summary>
+    private static PlaybackSource? SourceOf(MediaItem item)
+    {
+        if (LocationOf(item) is not { } location)
+        {
+            return null;
+        }
+
+        try
+        {
+            if (item.Source == "cdda")
+            {
+                // Windows and Linux: the track's sectors, read from the drive by the engine.
+                // macOS: the track is an AIFF file of the mounted disc. Either way the sound
+                // comes off the disc at about the speed it plays, with seeks on top, so it is
+                // read a few seconds ahead: without that the playback stalls between refills.
+                if (CdSource.FromAddress(location) is { } disc)
+                {
+                    return disc;
+                }
+
+                return Uri.TryCreate(location, UriKind.Absolute, out var discFile) && discFile.IsFile
+                    ? FfmpegSource.ForFile(discFile.LocalPath, readAheadMs: CdSource.ReadAhead)
+                    : null;
+            }
+
+            // A share's tracks live on another machine: the decoder opens the HTTP location
+            // rather than a path, and keeps real read-ahead - a LAN hop is not a disk read, and
+            // a busy host or a wifi dip must not stutter the track.
+            return Services.Sharing.ShareDiscovery.IsShareItem(item)
+                ? FfmpegSource.ForAddress(location, (int)StreamingBufferMs(1500))
+                : FfmpegSource.ForFile(location);
+        }
+        catch (ArgumentException)
+        {
+            // A share that gave something other than a web address.
+            return null;
+        }
+    }
+
+    private void ExecutePlayCd(MediaItem track, PlaybackSource? started = null)
     {
         // The optical drive is held exclusively by the elevated rip helper during a
         // rip - don't try to play off it, and let the rip status own the play column.
-        if (IsBusy)
+        if (IsBusy && started is null)
         {
             UpdateMainStatus("Can't play the CD while it's being imported.");
             return;
@@ -776,16 +953,7 @@ internal partial class MainWindowViewModel : ObservableObject, IDisposable
 
         PushNowPlaying(new NowPlayingMetadata(track.Title, track.Artist, track.Album, Duration: track.Duration, ArtBytes: _cdCoverArtBytes));
 
-        // Windows and Linux: the track's sectors, read from the drive by the engine. macOS:
-        // the track is an AIFF file of the mounted disc. Either way the sound comes off the
-        // disc at about the speed it plays, with seeks on top, so it is read a few seconds
-        // ahead: without that the playback stalls between refills.
-        PlaybackSource? disc = CdSource.FromAddress(track.StreamUrl);
-        if (disc is null && Uri.TryCreate(track.StreamUrl, UriKind.Absolute, out var discFile) && discFile.IsFile)
-        {
-            disc = FfmpegSource.ForFile(discFile.LocalPath, readAheadMs: CdSource.ReadAhead);
-        }
-
+        var disc = started ?? SourceOf(track);
         if (disc is null || _engine is null)
         {
             _log.Error("The CD track {Title} has no address that can be played: {Address}", track.Title, track.StreamUrl);
@@ -793,7 +961,15 @@ internal partial class MainWindowViewModel : ObservableObject, IDisposable
         }
 
         NewPlaybackEpoch();
-        BeginPlayback();
+        if (started is null)
+        {
+            BeginPlayback();
+        }
+        else
+        {
+            ResetTimeTiles();
+        }
+
         // CD track duration comes from the TOC, not the decoder - restore it
         // after BeginPlayback clears the LCD time labels so the total time
         // shows up immediately instead of waiting on MediaChanged.
@@ -808,7 +984,14 @@ internal partial class MainWindowViewModel : ObservableObject, IDisposable
             CurrentTrackTimeNumber = 0;
         }
 
-        StartEngine(disc, track);
+        if (started is null)
+        {
+            StartEngine(disc, track);
+        }
+        else
+        {
+            TakeOverStarted(started, track);
+        }
 
         IsSeekEnabled = true;
         UpdateNavigationButtons();
@@ -1028,7 +1211,7 @@ internal partial class MainWindowViewModel : ObservableObject, IDisposable
         return (float)Math.Pow(10.0, Math.Min(db, 6.0) / 20.0);
     }
 
-    private void ExecutePlayMusic(MediaItem file)
+    private void ExecutePlayMusic(MediaItem file, PlaybackSource? started = null)
     {
         SelectedItem = file;
 
@@ -1053,20 +1236,10 @@ internal partial class MainWindowViewModel : ObservableObject, IDisposable
 
         MeasureMissingGain(file);
 
-        // A share's tracks live on another machine: the decoder opens the HTTP location
-        // rather than a path, and keeps real read-ahead - a LAN hop is not a disk read, and
-        // a busy host or a wifi dip must not stutter the track.
         var fromShare = Services.Sharing.ShareDiscovery.IsShareItem(file);
-        PlaybackSource source;
-        try
+        if ((started ?? SourceOf(file)) is not { } source)
         {
-            source = fromShare
-                ? FfmpegSource.ForAddress(file.StreamUrl!, (int)StreamingBufferMs(1500))
-                : FfmpegSource.ForFile(file.FilePath!);
-        }
-        catch (ArgumentException ex)
-        {
-            _log.Warning(ex, "Not a location that can be played for {Title}", file.Title);
+            _log.Warning("Not a location that can be played for {Title}", file.Title);
             UpdateMainStatus("Couldn't play this — the media source couldn't be opened.");
             return;
         }
@@ -1074,7 +1247,14 @@ internal partial class MainWindowViewModel : ObservableObject, IDisposable
         // Local file - opens instantly, so skip the barber pole. A share has to
         // reach across the LAN first, so it earns one.
         var epoch = NewPlaybackEpoch();
-        BeginPlayback(showLoading: fromShare);
+        if (started is null)
+        {
+            BeginPlayback(showLoading: fromShare);
+        }
+        else
+        {
+            ResetTimeTiles();
+        }
 
         if (fromShare)
         {
@@ -1102,8 +1282,15 @@ internal partial class MainWindowViewModel : ObservableObject, IDisposable
         }
         CurrentTrackLine2 = line2;
 
-        // An audiobook goes on where the listener left it; a track with a start time starts there.
-        StartEngine(source, file, StartPositionMs(file));
+        if (started is null)
+        {
+            // An audiobook goes on where the listener left it; a track with a start time starts there.
+            StartEngine(source, file, StartPositionMs(file));
+        }
+        else
+        {
+            TakeOverStarted(started, file);
+        }
 
         file.LastPlayed = DateTime.UtcNow;
         file.PlayCount++;
@@ -1144,26 +1331,35 @@ internal partial class MainWindowViewModel : ObservableObject, IDisposable
     /// </summary>
     private void BeginPlayback(bool showLoading = true)
     {
-        // Seed the time tiles at 0:00 rather than blanking them - the known total (music,
-        // CD) or the decoder's measured one overwrites the total a beat later, but the
-        // tiles never flash empty in between.
-        CurrentTrackTime = FormatHelper.FormatDurationCompact(0);
-        CurrentTrackDuration = FormatHelper.FormatDurationCompact(0);
-        CurrentTrackTimeNumber = 0;
-        CurrentTrackDurationNumber = 0;
+        ResetTimeTiles();
+
         // The barber pole is only worth showing for high-latency sources - remote streams
         // (radio, streamed podcasts) and CD spin-up. Local files (library music, iPod tracks
         // over USB, downloaded podcasts) open effectively instantly, so the pole would just
         // flicker; those callers pass showLoading: false.
         IsPlaybackLoading = showLoading;
-        // A total that was waiting for a playback that never got to sound is not this one's.
-        _pendingDurationMs = null;
         _audioTap?.ResetAudioStartTracking();
         // Whatever starts next owns the audio path. The engine stops first and the station's
         // connection closes after it: the other way round, the end of the station's bytes
         // would reach the decoder and be told as the end of a stream.
         _engine?.Stop();
         CloseRadioStream();
+    }
+
+    /// <summary>
+    /// Seeds the time tiles at 0:00 rather than blanking them - the known total (music, CD)
+    /// or the decoder's measured one overwrites the total a beat later, but the tiles never
+    /// flash empty in between.
+    /// </summary>
+    private void ResetTimeTiles()
+    {
+        CurrentTrackTime = FormatHelper.FormatDurationCompact(0);
+        CurrentTrackDuration = FormatHelper.FormatDurationCompact(0);
+        CurrentTrackTimeNumber = 0;
+        CurrentTrackDurationNumber = 0;
+
+        // A total that was waiting for a playback that never got to sound is not this one's.
+        _pendingDurationMs = null;
     }
 
     private void ClearPlayback()
@@ -1177,6 +1373,7 @@ internal partial class MainWindowViewModel : ObservableObject, IDisposable
         CloseRadioStream();
         _loadedSource = null;
         _soundItem = null;
+        _nextUp = null;
         _playbackContext?.Release();
         _playbackContext = null;
         OnPropertyChanged(nameof(PlaybackContextUpcoming));
@@ -1278,16 +1475,23 @@ internal partial class MainWindowViewModel : ObservableObject, IDisposable
 
     private long _lastMacNowPlayingPushMs = long.MinValue;
 
-    private void HandlePlaybackEnded()
+    /// <summary>
+    /// A finished audiobook starts from the top next time - clear its resume point (the
+    /// throttle only gets within ~5s of the end; this is the authoritative reset).
+    /// </summary>
+    private void FinishAudiobook()
     {
-        // A finished audiobook starts from the top next time - clear its resume point (the
-        // throttle only gets within ~5s of the end; this is the authoritative reset).
         if (CurrentPlayingItem is { Kind: MediaKind.Audiobook, Source: null } finishedBook)
         {
             finishedBook.LastPositionMs = 0;
             var finishedId = finishedBook.Id;
             FireAndForget(Task.Run(() => MediaCache.UpdatePlaybackPosition(finishedId, 0)), "audiobook finish reset");
         }
+    }
+
+    private void HandlePlaybackEnded()
+    {
+        FinishAudiobook();
 
         if (CurrentStation != null)
         {

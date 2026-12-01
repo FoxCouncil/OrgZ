@@ -96,6 +96,27 @@ public sealed class SystemAudioOutputTests
         Assert.InRange(played.TotalMilliseconds, 2800, 5000);
     }
 
+    /// <summary>
+    /// When one track follows another with no gap, nothing is drained, and what the output
+    /// says it holds decides when the display goes to the next track. So it must say what a
+    /// drain at that moment would have taken.
+    /// </summary>
+    [SkippableFact]
+    public void What_the_output_says_it_holds_is_what_a_drain_takes()
+    {
+        using var sink = DefaultOutput();
+        sink.Open(Cd);
+        WriteSilence(sink, Cd, TimeSpan.FromSeconds(4));   // more than any output holds: its queue is full
+
+        var held = sink.QueueDepth;
+        var clock = Stopwatch.StartNew();
+        sink.Drain();
+        var took = clock.Elapsed;
+
+        Assert.InRange(held.TotalMilliseconds, 20, 3000);
+        Assert.True((held - took).Duration() < TimeSpan.FromMilliseconds(400), $"The output said it held {held.TotalMilliseconds:0} ms, and the drain took {took.TotalMilliseconds:0} ms");
+    }
+
     [SkippableFact]
     public void A_sound_of_a_tenth_of_a_second_plays_out()
     {

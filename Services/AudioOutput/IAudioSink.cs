@@ -137,6 +137,17 @@ public interface IAudioSink : IDisposable
     TimeSpan OutputLatency => TimeSpan.Zero;
 
     /// <summary>
+    /// How much sound this output holds that <see cref="Drain"/> would wait for: how long it
+    /// takes from now until a sample written now has left it.
+    ///
+    /// When one track follows another with no gap, nothing drains. This says when the old
+    /// one has been played out, which is when the display goes to the new one. For a sound
+    /// card that is its <see cref="OutputLatency"/>. A network receiver's latency is mostly
+    /// buffer on the far side, which a drain does not wait for, so it reports its own queue.
+    /// </summary>
+    TimeSpan QueueDepth => OutputLatency;
+
+    /// <summary>
     /// How far into the track this output has actually REACHED THE LISTENER, or null when
     /// the sink has no better idea than the decoder does.
     ///

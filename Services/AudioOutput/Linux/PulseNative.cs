@@ -64,6 +64,10 @@ internal static class PulseNative
     [DllImport("libpulse-simple.so.0", EntryPoint = "pa_simple_drain")]
     public static extern int pa_simple_drain(IntPtr p, out int error);
 
+    /// <summary>The playback latency in microseconds, or all ones for an error.</summary>
+    [DllImport("libpulse-simple.so.0", EntryPoint = "pa_simple_get_latency")]
+    public static extern ulong pa_simple_get_latency(IntPtr p, out int error);
+
     // -- async API (used only for sink enumeration) --------------------
 
     [DllImport("libpulse.so.0", EntryPoint = "pa_threaded_mainloop_new")]

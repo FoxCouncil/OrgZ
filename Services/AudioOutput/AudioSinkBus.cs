@@ -356,6 +356,37 @@ public sealed class AudioSinkBus : IDisposable
     /// </summary>
     public void DrainAll()
     {
+        WriteTail();
+        ForEachSink(s => s.Drain());
+    }
+
+    /// <summary>
+    /// How long the outputs still play once nothing more is written: the deepest queue of
+    /// those in use. Zero when none is.
+    /// </summary>
+    public TimeSpan QueueDepth
+    {
+        get
+        {
+            var deepest = TimeSpan.Zero;
+            ForEachSink(sink =>
+            {
+                if (sink.IsOpen && !sink.IsDeviceLost && sink.QueueDepth is var depth && depth > deepest)
+                {
+                    deepest = depth;
+                }
+            });
+            return deepest;
+        }
+    }
+
+    /// <summary>
+    /// Hands the sinks what is still accumulating toward the next fan-out, and waits for
+    /// nothing. For the end of a track that another one follows with no gap: after this,
+    /// a change of <see cref="Sound"/> touches no sample that was written before it.
+    /// </summary>
+    public void WriteTail()
+    {
         // COPY the tail inside the lock rather than handing _accum out: Write reuses
         // that same array from offset 0 the moment the fill is reset, so a concurrent
         // writer (a pump that was given up on after its time limit can still write)
@@ -384,8 +415,6 @@ public sealed class AudioSinkBus : IDisposable
                 System.Buffers.ArrayPool<byte>.Shared.Return(tail);
             }
         }
-
-        ForEachSink(s => s.Drain());
     }
 
     private void ForEachSink(Action<IAudioSink> action)

@@ -111,12 +111,29 @@ public sealed class PlaybackTests : IDisposable
             Assert.Equal([first, second], app.Vm.DisplayedItems);
 
             app.Vm.PlayMusicItem(first);
+            app.Until(() => app.Sink.Count > 0, "the first sound");
+            var flushes = app.Sink.Flushes;
+            app.Until(() => app.Shows("Glass Harbor"), "the second title");
+            Assert.True(second.IsPlaying);
+            Assert.False(first.IsPlaying);
+            Assert.Same(second, app.Vm.SelectedItem);
+            Assert.Equal("Playing", app.Status);
+            Assert.Equal(600, app.Vm.CurrentTrackDurationNumber);
+            Assert.InRange(app.Vm.CurrentTrackTimeNumber, 0, 600);
+            Assert.False(app.Vm.IsNextTrackButtonEnabled);
+            Assert.True(app.Vm.IsBackTrackButtonEnabled);
+
+            // The outputs went on from one to the other: not emptied, not waited for.
+            Assert.Equal((flushes, 0), (app.Sink.Flushes, app.Sink.Drains));
+
             app.Until(() => app.Status == "Finished", "the end of the list");
 
             // Each frame of the first file, then each frame of the second: none lost at the
             // end of a file, none twice, nothing in between.
             var frames = (int)(Rate * 0.6);
             Assert.Equal([.. CountingSound.AsHeard(0, frames), .. CountingSound.AsHeard(SecondFile, frames)], app.Sink.Everything());
+            Assert.Equal(1, app.Sink.Drains);
+            Assert.Equal((1, 1), (first.PlayCount, second.PlayCount));
 
             Assert.False(app.Shows("Glass Harbor"), "the display still shows the last track");
             Assert.Equal(0, app.Vm.CurrentTrackDurationNumber);
@@ -188,7 +205,38 @@ public sealed class PlaybackTests : IDisposable
     public async Task The_end_of_a_track_that_was_replaced_does_not_move_the_new_track_on()
     {
         NeedsFfmpeg();
-        var first = Track("Dawn Patrol", seconds: 0.4);
+        var picked = Track("Dawn Patrol", seconds: 5);
+        var last = Track("Glass Harbor", seconds: 0.4, first: SecondFile);
+
+        await InMusicAsync([picked, last], app =>
+        {
+            app.Vm.PlayMusicItem(last);
+            app.Until(() => app.Sink.Count > 0, "the first sound");
+
+            // The person picks the other track while the last of the list is in its last
+            // moments. The window is busy (nothing is handled here), the last track ends
+            // meanwhile, and then the window handles both: the pick first, then the end that
+            // came after it.
+            app.Vm.PlayMusicItem(picked);
+            Thread.Sleep(900);
+            Assert.Equal((int)(Rate * 0.4), app.Sink.Count);
+
+            app.Until(() => app.Sink.SinceFlush().Count > Rate / 4, "sound of the track that was picked");
+            app.For(300);
+
+            Assert.True(app.Shows("Dawn Patrol"), "the display does not show the track that was picked");
+            var heard = app.Sink.SinceFlush();
+            Assert.Equal(CountingSound.AsHeard(0, heard.Count), heard);
+        });
+    }
+
+    // ── From one track to the next with no gap ────────────────
+
+    [SkippableFact]
+    public async Task A_track_that_was_picked_stays_when_the_next_one_had_started_by_itself_before_the_pick_was_handled()
+    {
+        NeedsFfmpeg();
+        var first = Track("Dawn Patrol", seconds: 0.5);
         var second = Track("Glass Harbor", seconds: 5, first: SecondFile);
         var third = Track("The Long Way Round", seconds: 5, first: ThirdFile);
 
@@ -197,19 +245,364 @@ public sealed class PlaybackTests : IDisposable
             app.Vm.PlayMusicItem(first);
             app.Until(() => app.Sink.Count > 0, "the first sound");
 
-            // The person picks the third track while the first is in its last moments. The
-            // window is busy (nothing is handled here), the first track ends meanwhile, and
-            // then the window handles both: the pick first, then the end that came after it.
+            // The window is busy: the pick waits, the engine goes on to the second track,
+            // and only then are both handled, the pick first.
             app.Vm.PlayMusicItem(third);
-            Thread.Sleep(900);
-            Assert.Equal((int)(Rate * 0.4), app.Sink.Count);
+            Thread.Sleep(1200);
+            Assert.Contains(CountingSound.AsHeard(SecondFile), app.Sink.Everything());
 
             app.Until(() => app.Sink.SinceFlush().Count > Rate / 4, "sound of the track that was picked");
             app.For(300);
 
             Assert.True(app.Shows("The Long Way Round"), "the display does not show the track that was picked");
+            Assert.True(third.IsPlaying);
+            Assert.Equal(0, second.PlayCount);
             var heard = app.Sink.SinceFlush();
             Assert.Equal(CountingSound.AsHeard(ThirdFile, heard.Count), heard);
+        });
+    }
+
+    [SkippableFact]
+    public async Task The_display_goes_to_the_next_track_when_the_outputs_have_played_out_the_last_one()
+    {
+        NeedsFfmpeg();
+        var first = Track("Dawn Patrol", seconds: 0.5);
+        var second = Track("Glass Harbor", seconds: 5, first: SecondFile);
+
+        await InMusicAsync([first, second], app =>
+        {
+            app.Sink.Depth = TimeSpan.FromSeconds(1);
+            app.Vm.PlayMusicItem(first);
+            app.Until(() => app.Sink.Count > Rate, "half a second of the second track at the output");
+
+            Assert.True(app.Shows("Dawn Patrol"), "the display went on while the first track was still heard");
+            Assert.True(first.IsPlaying);
+
+            app.Until(() => app.Shows("Glass Harbor"), "the second title");
+            Assert.InRange(app.Sink.Count, Rate * 14 / 10, Rate * 20 / 10);
+            app.Until(() => app.Vm.CurrentTrackTimeNumber >= 1000, "the position in the second track");
+            Assert.True(app.Vm.CurrentTrackTimeNumber < 2000);
+        });
+    }
+
+    [SkippableFact]
+    public async Task What_is_put_next_in_the_queue_while_a_track_plays_is_what_follows_it()
+    {
+        NeedsFfmpeg();
+        var first = Track("Dawn Patrol", seconds: 1.5);
+        var second = Track("Glass Harbor", seconds: 0.5, first: SecondFile);
+        var third = Track("The Long Way Round", seconds: 0.5, first: ThirdFile);
+
+        await InMusicAsync([first, second], app =>
+        {
+            app.Vm.PlayMusicItem(first);
+            app.Until(() => app.Sink.Count > Rate / 2, "half a second of sound");
+
+            app.Vm.PlayNext(third);
+            app.Until(() => app.Status == "Finished", "the end of the list");
+
+            Assert.Equal([.. CountingSound.AsHeard(0, Rate * 3 / 2), .. CountingSound.AsHeard(ThirdFile, Rate / 2), .. CountingSound.AsHeard(SecondFile, Rate / 2)], app.Sink.Everything());
+            Assert.Equal(1, app.Sink.Drains);
+        });
+    }
+
+    [SkippableFact]
+    public async Task Auto_advance_turned_off_while_a_track_plays_ends_playback_at_its_end()
+    {
+        NeedsFfmpeg();
+        var first = Track("Dawn Patrol", seconds: 1.5);
+        var second = Track("Glass Harbor", seconds: 5, first: SecondFile);
+
+        await InMusicAsync([first, second], app =>
+        {
+            app.Vm.PlayMusicItem(first);
+            app.Until(() => app.Sink.Count > Rate / 2, "half a second of sound");
+
+            Settings.Set("OrgZ.AutoAdvance", false);
+            app.Until(() => app.Status == "Finished", "the end of the track");
+            app.For(300);
+
+            Assert.Equal(CountingSound.AsHeard(0, Rate * 3 / 2), app.Sink.Everything());
+        });
+    }
+
+    [SkippableFact]
+    public async Task When_the_queue_changes_after_the_engine_has_gone_on_the_queue_as_it_is_now_decides()
+    {
+        NeedsFfmpeg();
+        var first = Track("Dawn Patrol", seconds: 0.5);
+        var second = Track("Glass Harbor", seconds: 5, first: SecondFile);
+        var third = Track("The Long Way Round", seconds: 5, first: ThirdFile);
+
+        await InMusicAsync([first, second, third], app =>
+        {
+            app.Vm.PlayMusicItem(first);
+            app.Until(() => app.Sink.Count > 0, "the first sound");
+
+            // The window is busy until the second track is at the output. Then, before the
+            // window has handled that, the person takes it out of the queue.
+            Thread.Sleep(1200);
+            Assert.Contains(CountingSound.AsHeard(SecondFile), app.Sink.Everything());
+            app.Vm.RemoveFromQueue(0);
+
+            app.Until(() => app.Shows("The Long Way Round") && app.Sink.SinceFlush().Count > Rate / 4, "sound of the track that follows now");
+            Assert.True(third.IsPlaying);
+            Assert.Equal(0, second.PlayCount);
+            var heard = app.Sink.SinceFlush();
+            Assert.Equal(CountingSound.AsHeard(ThirdFile, heard.Count), heard);
+        });
+    }
+
+    [SkippableFact]
+    public async Task A_stop_that_comes_with_the_join_stays_and_play_starts_the_track_that_is_shown()
+    {
+        NeedsFfmpeg();
+        var first = Track("Dawn Patrol", seconds: 0.5);
+        var second = Track("Glass Harbor", seconds: 5, first: SecondFile);
+
+        await InMusicAsync([first, second], app =>
+        {
+            app.Vm.PlayMusicItem(first);
+            app.Until(() => app.Sink.Count > 0, "the first sound");
+
+            // The window is busy: the stop waits, the engine goes on to the second track,
+            // and then the window handles the stop before it hears of that.
+            app.Vm.Stop();
+            Thread.Sleep(1200);
+            Assert.Contains(CountingSound.AsHeard(SecondFile), app.Sink.Everything());
+            app.For(400);
+
+            Assert.Equal("Stopped", app.Status);
+            Assert.True(app.Shows("Dawn Patrol"), "the display went on although playback was stopped");
+            Assert.True(first.IsPlaying);
+            Assert.Equal(0, second.PlayCount);
+
+            app.Vm.Play();
+            app.Until(() => app.Sink.SinceFlush().Count > Rate / 4, "sound after play");
+            var heard = app.Sink.SinceFlush();
+            Assert.Equal(CountingSound.AsHeard(0, Rate / 4), heard[..(Rate / 4)]);
+        });
+    }
+
+    [SkippableFact]
+    public async Task The_next_track_has_its_own_volume_from_its_first_frame_even_when_the_window_is_busy_all_the_time()
+    {
+        NeedsFfmpeg();
+        var plain = Track("Dawn Patrol", seconds: 0.5);
+        var quiet = Track("Glass Harbor", seconds: 5, first: SecondFile);
+        quiet.VolumeAdjustment = -50;
+
+        await InMusicAsync([plain, quiet], app =>
+        {
+            // The window starts the track and does nothing after that: it handles no report
+            // of the position, so what it said at the start is all the engine knows.
+            app.Vm.PlayMusicItem(plain);
+            Dispatcher.UIThread.RunJobs();
+            Thread.Sleep(1800);
+
+            var heard = app.Sink.Everything();
+            Assert.True(heard.Count > Rate * 3 / 4, "the second track has not started");
+            Assert.Equal(CountingSound.AsHeard(0, Rate / 2), heard[..(Rate / 2)]);
+            for (var frame = 0; frame < heard.Count - (Rate / 2); frame++)
+            {
+                var half = CountingSound.AsHeard(SecondFile + frame) / 2;
+                Assert.InRange(heard[(Rate / 2) + frame], half - 20, half + 20);
+            }
+        });
+    }
+
+    [SkippableFact]
+    public async Task With_the_title_of_the_next_track_come_its_own_time_and_length()
+    {
+        NeedsFfmpeg();
+        var first = Track("Dawn Patrol", seconds: 0.8);
+        var second = Track("Glass Harbor", seconds: 2, first: SecondFile);
+        second.Duration = null;   // not known until the decoder has measured it
+
+        await InMusicAsync([first, second], app =>
+        {
+            (long Time, long Length, string Text)? shown = null;
+            app.Vm.PropertyChanged += (_, e) =>
+            {
+                if (e.PropertyName == nameof(app.Vm.CurrentTrackLine1) && app.Vm.CurrentTrackLine1 == "Glass Harbor")
+                {
+                    shown = (app.Vm.CurrentTrackTimeNumber, app.Vm.CurrentTrackDurationNumber, app.Vm.CurrentTrackTime);
+                }
+            };
+
+            app.Vm.PlayMusicItem(first);
+            app.Until(() => app.Vm.CurrentTrackTimeNumber >= 500, "the position in the first track");
+            app.Until(() => shown is not null, "the second title");
+            Assert.Equal((0, 0, "0:00"), shown);
+
+            app.Until(() => app.Vm.CurrentTrackDurationNumber == 2000, "the measured length");
+        });
+    }
+
+    /// <summary>The button asks for the pause in a later turn of the window than <c>Pause</c> does: one comes after the news of the join, the other before it.</summary>
+    [SkippableTheory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_pause_that_comes_with_the_join_stays_and_the_display_shows_the_track_that_is_paused(bool withTheButton)
+    {
+        NeedsFfmpeg();
+        var first = Track("Dawn Patrol", seconds: 0.5);
+        var second = Track("Glass Harbor", seconds: 2, first: SecondFile);
+
+        await InMusicAsync([first, second], app =>
+        {
+            app.Vm.PlayMusicItem(first);
+            app.Until(() => app.Sink.Count > 0, "the first sound");
+
+            // The pause waits while the window is busy, and the engine goes on meanwhile.
+            if (withTheButton)
+            {
+                app.Vm.ButtonPlayPause();
+            }
+            else
+            {
+                app.Vm.Pause();
+            }
+            Thread.Sleep(1200);
+            Assert.Contains(CountingSound.AsHeard(SecondFile), app.Sink.Everything());
+            app.Until(() => app.Shows("Glass Harbor"), "the second title");
+            app.For(300);
+
+            Assert.Equal("Paused", app.Status);
+            var held = app.Sink.Count;
+            app.For(400);
+            Assert.Equal(held, app.Sink.Count);
+
+            app.Vm.ButtonPlayPause();
+            app.Until(() => app.Status == "Finished", "the end of the list");
+            Assert.Equal([.. CountingSound.AsHeard(0, Rate / 2), .. CountingSound.AsHeard(SecondFile, Rate * 2)], app.Sink.Everything());
+        });
+    }
+
+    [SkippableFact]
+    public async Task With_repeat_one_the_track_follows_itself_with_no_gap()
+    {
+        NeedsFfmpeg();
+        var track = Track("Dawn Patrol", seconds: 0.5);
+        var other = Track("Glass Harbor", seconds: 5, first: SecondFile);
+
+        await InMusicAsync([track, other], app =>
+        {
+            app.Vm.RepeatMode = RepeatMode.One;
+            app.Vm.PlayMusicItem(track);
+            app.Until(() => track.PlayCount == 3, "the third time");
+            app.Vm.Stop();
+            app.Until(() => app.Status == "Stopped", "the stop");
+
+            var heard = app.Sink.Everything();
+            Assert.True(heard.Count > Rate);
+            Assert.Equal([.. Enumerable.Range(0, heard.Count).Select(frame => CountingSound.AsHeard(frame % (Rate / 2)))], heard);
+            Assert.Equal(0, app.Sink.Drains);
+        });
+    }
+
+    [SkippableFact]
+    public async Task A_next_track_with_a_start_time_starts_there()
+    {
+        NeedsFfmpeg();
+        var first = Track("Dawn Patrol", seconds: 0.5);
+        var second = Track("Glass Harbor", seconds: 3, first: SecondFile);
+        second.UseStartTime = true;
+        second.StartTime = TimeSpan.FromSeconds(2.5);
+
+        await InMusicAsync([first, second], app =>
+        {
+            app.Vm.PlayMusicItem(first);
+            app.Until(() => app.Status == "Finished", "the end of the list");
+
+            Assert.Equal([.. CountingSound.AsHeard(0, Rate / 2), .. CountingSound.AsHeard(SecondFile + (Rate * 5 / 2), Rate / 2)], app.Sink.Everything());
+            Assert.Equal(1, app.Sink.Drains);
+        });
+    }
+
+    [SkippableFact]
+    public async Task A_next_track_whose_file_is_gone_is_told_when_the_one_that_plays_has_ended()
+    {
+        NeedsFfmpeg();
+        var first = Track("Dawn Patrol", seconds: 0.6);
+        var gone = Track("Glass Harbor", seconds: 1, first: SecondFile);
+        File.Delete(gone.FilePath!);
+
+        await InMusicAsync([first, gone], app =>
+        {
+            app.Vm.PlayMusicItem(first);
+            app.Until(() => app.Status == CannotPlay, "the message");
+
+            Assert.Equal(CountingSound.AsHeard(0, (int)(Rate * 0.6)), app.Sink.Everything());
+            Assert.True(app.Shows("Glass Harbor"), "the display does not show which track cannot be played");
+        });
+    }
+
+    [SkippableFact]
+    public async Task The_chapters_of_a_book_follow_each_other_and_a_finished_one_starts_from_its_top_next_time()
+    {
+        NeedsFfmpeg();
+        var first = Track("Chapter One", seconds: 0.5);
+        var second = Track("Chapter Two", seconds: 0.5, first: SecondFile);
+        first.Kind = MediaKind.Audiobook;
+        second.Kind = MediaKind.Audiobook;
+        first.LastPositionMs = 9_000;   // what is left of a listen: not a place to go back to
+
+        await InMusicAsync([first, second], app =>
+        {
+            app.Vm.PlayBook(new OwnedBook { BookFolder = Path.GetDirectoryName(first.FilePath)!, Title = "A Book", ChapterCount = 2, Chapters = [first, second] });
+            app.Until(() => second.PlayCount == 1, "the second chapter");
+            Assert.Equal(0, first.LastPositionMs);
+
+            app.Until(() => app.Status == "Finished", "the end of the book");
+            Assert.Equal([.. CountingSound.AsHeard(0, Rate / 2), .. CountingSound.AsHeard(SecondFile, Rate / 2)], app.Sink.Everything());
+            Assert.Equal(1, app.Sink.Drains);
+        });
+    }
+
+    [SkippableFact]
+    public async Task A_book_on_repeat_starts_from_its_top_and_not_where_it_was_left()
+    {
+        NeedsFfmpeg();
+        var book = Track("The Whole Book", seconds: 13);
+        book.Kind = MediaKind.Audiobook;
+        book.LastPositionMs = 12_000;
+
+        await InMusicAsync([book], app =>
+        {
+            app.Vm.RepeatMode = RepeatMode.One;
+            app.Vm.PlayMusicItem(book);
+            app.Until(() => app.Vm.CurrentTrackTimeNumber > 12_000, "the first position that is shown, which saves the place");
+
+            // The place is saved again and again as the book plays. At the end it is
+            // cleared, but the engine is told before that what follows.
+            book.LastPositionMs = 12_900;
+            app.Until(() => app.Sink.Count > Rate * 3 / 2, "the book for the second time");
+
+            var heard = app.Sink.Everything();
+            Assert.Equal([.. CountingSound.AsHeard(Rate * 12, Rate), .. CountingSound.AsHeard(0, heard.Count - Rate)], heard);
+        });
+    }
+
+    [SkippableFact]
+    public async Task The_tracks_of_a_disc_follow_each_other_with_no_gap()
+    {
+        NeedsFfmpeg();
+        var first = DiscTrack("Dawn Patrol", seconds: 1, first: 0);
+        var second = DiscTrack("Glass Harbor", seconds: 0.5, first: SecondFile);
+
+        await InMusicAsync([], app =>
+        {
+            app.Vm.CdTrackList.Add(first);
+            app.Vm.CdTrackList.Add(second);
+            app.Vm.PlayMusicItem(first);
+            app.Until(() => app.Shows("Glass Harbor"), "the second title");
+            Assert.True(second.IsPlaying);
+            Assert.False(app.Vm.IsPlaybackLoading);
+            app.Until(() => app.Status == "Finished", "the end of the disc");
+
+            Assert.Equal([.. CountingSound.AsHeard(0, Rate), .. CountingSound.AsHeard(SecondFile, Rate / 2)], app.Sink.Everything());
+            Assert.Equal(1, app.Sink.Drains);
         });
     }
 
