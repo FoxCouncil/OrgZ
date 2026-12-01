@@ -105,7 +105,22 @@ public sealed class PcmPlaybackEngineTests : IDisposable
         public int FailAtFrame = -1;
         public List<long> OpenedAt { get; } = [];
 
+        /// <summary>The format is known only when the first sound was read, as for a decoder.</summary>
+        public bool FormatAfterFirstRead;
+
+        /// <summary>A read waits until this is set, as a source does that waits for a server.</summary>
+        public ManualResetEventSlim? ReadGate;
+
+        public long? Duration;
+        public bool DurationIsEstimate;
+        public int ReadAhead;
+
+        /// <summary>The number of the frame the reader will give next: how far the source was read.</summary>
+        public int ReadUpTo;
+
         public override bool CanSeek => !Live;
+
+        public override int ReadAheadMs => ReadAhead;
 
         public override string Describe() => $"numbered sound of {frames} frames";
 
@@ -140,12 +155,25 @@ public sealed class PcmPlaybackEngineTests : IDisposable
             private readonly byte[] _frame = new byte[8];
             private int _frameLeft;
 
-            public override AudioFormat Format => PcmPlaybackEngineTests.Format;
+            private volatile bool _gaveSound;
+
+            public override AudioFormat Format => owner.FormatAfterFirstRead && !_gaveSound
+                ? throw new InvalidOperationException("The format was read before the first sound.")
+                : PcmPlaybackEngineTests.Format;
 
             public override string? Failure => _failure;
 
+            public override long? DurationMs => owner.Duration;
+
+            public override bool DurationIsEstimate => owner.DurationIsEstimate;
+
             public override int Read(Span<byte> buffer)
             {
+                while (owner.ReadGate is { IsSet: false } && !_closed)
+                {
+                    Thread.Sleep(5);
+                }
+
                 if (_closed)
                 {
                     throw new ObjectDisposedException("reader");
@@ -183,6 +211,8 @@ public sealed class PcmPlaybackEngineTests : IDisposable
                     _failure = "the sound broke off";
                 }
 
+                _gaveSound |= written > 0;
+                Volatile.Write(ref owner.ReadUpTo, _next);
                 return written;
             }
 
@@ -202,6 +232,7 @@ public sealed class PcmPlaybackEngineTests : IDisposable
     private readonly FrameSink _sink = new();
     private readonly PcmPlaybackEngine _engine;
     private int _ends;
+    private readonly List<PlaybackSource> _ended = [];
     private readonly List<string> _errors = [];
     private readonly List<long> _times = [];
 
@@ -210,15 +241,22 @@ public sealed class PcmPlaybackEngineTests : IDisposable
         _tap = new AudioTap(_bus);
         _bus.Add(_sink);
         _engine = new PcmPlaybackEngine(_bus, _tap);
-        _engine.EndReached += () => Interlocked.Increment(ref _ends);
-        _engine.EncounteredError += message =>
+        _engine.EndReached += source =>
+        {
+            lock (_ended)
+            {
+                _ended.Add(source);
+            }
+            Interlocked.Increment(ref _ends);
+        };
+        _engine.EncounteredError += (_, message) =>
         {
             lock (_errors)
             {
                 _errors.Add(message);
             }
         };
-        _engine.TimeChanged += ms =>
+        _engine.TimeChanged += (_, ms) =>
         {
             lock (_times)
             {
@@ -437,15 +475,50 @@ public sealed class PcmPlaybackEngineTests : IDisposable
     }
 
     [Fact]
-    public void A_sound_can_be_played_after_one_has_ended()
+    public void A_sound_can_be_played_after_one_has_ended_and_each_end_names_its_sound()
     {
-        _engine.Play(new NumberedSource(Rate / 4));
+        var first = new NumberedSource(Rate / 4);
+        var second = new NumberedSource(Rate / 4);
+
+        _engine.Play(first);
         WaitFor(() => Volatile.Read(ref _ends) == 1, "the first end");
 
-        _engine.Play(new NumberedSource(Rate / 4));
+        _engine.Play(second);
         WaitFor(() => Volatile.Read(ref _ends) == 2, "the second end");
 
         Assert.Equal(Enumerable.Range(0, Rate / 4).ToList(), _sink.Frames());
+        lock (_ended)
+        {
+            Assert.Equal([first, second], _ended);
+        }
+    }
+
+    [Fact]
+    public void An_error_names_the_sound_it_is_of()
+    {
+        var named = new List<PlaybackSource>();
+        _engine.EncounteredError += (source, _) =>
+        {
+            lock (named)
+            {
+                named.Add(source);
+            }
+        };
+
+        var broken = new NumberedSource(Rate) { OpenFailure = "no disc in the drive" };
+        _engine.Play(broken);
+        WaitFor(() =>
+        {
+            lock (named)
+            {
+                return named.Count == 1;
+            }
+        }, "the error");
+
+        lock (named)
+        {
+            Assert.Equal([broken], named);
+        }
     }
 
     // ── A source that fails ───────────────────────────────────
@@ -492,6 +565,125 @@ public sealed class PcmPlaybackEngineTests : IDisposable
         Assert.Empty(_sink.Everything());
         Assert.Empty(Errors());
         Assert.False(_engine.IsActive);
+    }
+
+    // ── What the source tells late: its format, its length ────
+
+    [Fact]
+    public void A_source_that_knows_its_format_at_its_first_sound_plays_whole()
+    {
+        var source = new NumberedSource(Rate / 2) { FormatAfterFirstRead = true };
+
+        _engine.Play(source);
+        WaitFor(() => Volatile.Read(ref _ends) == 1, "the end of the sound");
+
+        Assert.Empty(Errors());
+        Assert.Equal(Enumerable.Range(0, Rate / 2).ToList(), _sink.Everything());
+        Assert.Equal(Format, _sink.CurrentFormat);
+    }
+
+    [Fact]
+    public void A_source_that_gives_no_sound_leaves_the_outputs_as_they_were()
+    {
+        _engine.Play(new NumberedSource(Rate) { FailAtFrame = 0, FormatAfterFirstRead = true });
+        WaitFor(() => Errors().Count == 1, "the error");
+
+        Assert.Equal(["the sound broke off"], Errors());
+        Assert.Null(_sink.CurrentFormat);
+        Assert.False(_tap.IsActive);
+    }
+
+    [Fact]
+    public void The_length_of_the_sound_is_told_once_at_the_start_and_once_after_a_seek()
+    {
+        var told = new List<(long Ms, bool Estimate)>();
+        _engine.DurationKnown += (_, ms, estimate) =>
+        {
+            lock (told)
+            {
+                told.Add((ms, estimate));
+            }
+        };
+
+        _engine.Play(new NumberedSource(Rate * 10) { Duration = 10_000, DurationIsEstimate = true });
+        WaitFor(() => _sink.Frames().Count > Rate / 4, "a quarter of a second of sound");
+        lock (told)
+        {
+            Assert.Equal([(10_000L, true)], told);
+        }
+
+        _engine.SeekMs(5000);
+        WaitFor(() => _sink.Frames().Count > Rate / 4, "sound after the seek");
+        lock (told)
+        {
+            Assert.Equal([(10_000L, true), (10_000L, true)], told);
+        }
+    }
+
+    [Fact]
+    public void A_source_with_no_length_tells_none()
+    {
+        var told = 0;
+        _engine.DurationKnown += (_, _, _) => Interlocked.Increment(ref told);
+
+        _engine.Play(new NumberedSource(Rate / 2));
+        WaitFor(() => Volatile.Read(ref _ends) == 1, "the end of the sound");
+
+        Assert.Equal(0, Volatile.Read(ref told));
+    }
+
+    [Fact]
+    public void A_stop_while_the_source_waits_for_its_first_sound_comes_back_at_once_and_closes_it()
+    {
+        // A source that waits for a server that never answers.
+        var source = new NumberedSource(Rate) { ReadGate = new ManualResetEventSlim() };
+        _engine.Play(source);
+        WaitFor(() => Volatile.Read(ref source.Opens) == 1, "the source to be opened");
+        Thread.Sleep(100);
+
+        var clock = Stopwatch.StartNew();
+        _engine.Stop();
+
+        Assert.True(clock.ElapsedMilliseconds < 1000, $"the stop took {clock.ElapsedMilliseconds} ms");
+        Assert.Equal(1, source.Closes);
+        Assert.Empty(_sink.Everything());
+        Assert.Empty(Errors());
+        Assert.False(_engine.IsActive);
+    }
+
+    [Fact]
+    public void A_source_that_asks_for_read_ahead_plays_every_frame_once_and_in_order_and_seeks_exactly()
+    {
+        var source = new NumberedSource(Rate * 20) { ReadAhead = 1000 };
+        _engine.Play(source);
+        WaitFor(() => _sink.Frames().Count > Rate / 4, "a quarter of a second of sound");
+
+        // The source was read about a second ahead of what the output has.
+        var ahead = Volatile.Read(ref source.ReadUpTo) - _sink.Frames()[^1];
+        Assert.InRange(ahead, Rate * 6 / 10, Rate * 15 / 10);
+
+        // A seek drops what the store held.
+        _engine.SeekMs(18_500);
+        WaitFor(() => Volatile.Read(ref _ends) == 1, "the end of the sound");
+
+        Assert.Equal(Enumerable.Range(Rate * 37 / 2, Rate * 3 / 2).ToList(), _sink.Frames());
+        Assert.Equal(2, source.Closes);
+        Assert.Empty(Errors());
+    }
+
+    [Fact]
+    public void The_engine_says_whether_what_it_plays_has_positions()
+    {
+        Assert.False(_engine.CanSeek);
+
+        _engine.Play(new NumberedSource(Rate * 5));
+        Assert.True(_engine.CanSeek);
+
+        _engine.Play(new NumberedSource(Rate * 5) { Live = true });
+        Assert.False(_engine.CanSeek);
+
+        _engine.Stop();
+        Assert.False(_engine.CanSeek);
     }
 
     // ── The tap ───────────────────────────────────────────────

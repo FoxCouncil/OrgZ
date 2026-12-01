@@ -8,7 +8,6 @@ using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform;
 using Avalonia.Platform.Storage;
-using LibVLCSharp.Shared;
 using OrgZ.Services.Audiobooks;
 using OrgZ.Services.DeviceHelper;
 using System.Net.Http;
@@ -187,7 +186,7 @@ internal partial class MainWindowViewModel
 
                 // Multi-pressing CDs ask which release this disc is; the answer is cached per
                 // disc id, so it is asked once.
-                var discInfo = await CdAudioService.ReadDiscAsync(_vlc, drive, candidates => Dispatcher.UIThread.InvokeAsync(() => PickCdReleaseAsync(candidates)));
+                var discInfo = await CdAudioService.ReadDiscAsync(drive, candidates => Dispatcher.UIThread.InvokeAsync(() => PickCdReleaseAsync(candidates)));
 
                 if (discInfo.Tracks.Count == 0)
                 {
@@ -309,7 +308,7 @@ internal partial class MainWindowViewModel
 
     /// <summary>
     /// Stops playback if the currently-playing track comes from <paramref name="drivePath"/>.
-    /// LibVLC's cdda:// driver holds the drive handle while playing; we need it released
+    /// The engine's disc reader holds the drive handle while playing; we need it released
     /// before SCSI passthrough can open the drive for rip/burn.
     /// </summary>
     private void EnsureCdDriveFree(string drivePath)

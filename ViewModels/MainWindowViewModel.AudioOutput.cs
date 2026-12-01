@@ -8,7 +8,6 @@ using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform;
 using Avalonia.Platform.Storage;
-using LibVLCSharp.Shared;
 using OrgZ.Services.Audiobooks;
 using OrgZ.Services.DeviceHelper;
 using System.Net.Http;
@@ -91,7 +90,7 @@ internal partial class MainWindowViewModel : ObservableObject, IDisposable
     {
         _audioOutput.Bus.Remove(failure.SinkId);
 
-        var isPlaying = EngineActive ? _engine!.IsPlaying : _player?.IsPlaying == true;
+        var isPlaying = _engine?.IsPlaying == true;
 
         switch (DecideLostOutput(_audioOutput.Bus.Sinks.Count, isPlaying, IsLiveRadioPlaying))
         {

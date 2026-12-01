@@ -1,15 +1,16 @@
 // Copyright (c) 2026 FoxCouncil (https://github.com/FoxCouncil/OrgZ)
 
-using LibVLCSharp.Shared;
+using System.Buffers.Binary;
 using OrgZ.Services.AudioOutput;
 using OrgZ.Services.AudioVisualization;
 
 namespace OrgZ.Tests;
 
 /// <summary>
-/// The audio tap sits between the decoder and the outputs. Most tests here play a real WAV
-/// file through the real libVLC with the tap attached, and read what reached an output that
-/// records it. They run where libVLC loads in the test process (Windows).
+/// The whole sound path as the app wires it: a real WAV file, decoded by the real ffmpeg
+/// program, played by the engine into the bus, with the audio tap listening. The tests read
+/// what reached an output that records it, and what the tap tells the meter. They run where
+/// an ffmpeg program is found.
 /// </summary>
 public sealed class AudioTapTests : IDisposable
 {
@@ -24,21 +25,7 @@ public sealed class AudioTapTests : IDisposable
 
     private static readonly TimeSpan Limit = TimeSpan.FromSeconds(30);
 
-    private static void NeedsLibVlc()
-    {
-        var loaded = false;
-        try
-        {
-            Core.Initialize();
-            using var probe = new Equalizer();
-            loaded = probe.PresetCount > 0;
-        }
-        catch (Exception ex) when (ex is DllNotFoundException or VLCException or InvalidOperationException or EntryPointNotFoundException)
-        {
-        }
-
-        Skip.IfNot(loaded, "libVLC is not on this computer");
-    }
+    private static void NeedsFfmpeg() => Skip.IfNot(FfmpegSource.IsAvailable, "No ffmpeg program on this system: not in the tools folder of the test host and not on the path.");
 
     /// <summary>An output that keeps what it is given.</summary>
     private sealed class RecordingSink : IAudioSink
@@ -118,16 +105,19 @@ public sealed class AudioTapTests : IDisposable
 
     /// <summary>
     /// Writes a 16-bit stereo WAV: a 1 kHz tone at half scale on the left, silence on the
-    /// right. Returns the sample bytes of the file.
+    /// right. Returns the sound as it must reach an output: each sample of the file in the
+    /// top 16 bits of a 32-bit sample.
     /// </summary>
     private byte[] ToneWav(string name, int rate, double seconds, out string path)
     {
         var frames = (int)(rate * seconds);
         var pcm = new byte[frames * 4];
+        var expected = new byte[frames * 8];
         for (var frame = 0; frame < frames; frame++)
         {
             var left = (short)(Math.Sin(2 * Math.PI * 1000 * frame / rate) * 16384);
             BitConverter.TryWriteBytes(pcm.AsSpan(frame * 4, 2), left);
+            BinaryPrimitives.WriteInt32LittleEndian(expected.AsSpan(frame * 8), left << 16);
         }
 
         path = Path.Combine(_folder, name + ".wav");
@@ -147,56 +137,60 @@ public sealed class AudioTapTests : IDisposable
         w.Write("data"u8.ToArray());
         w.Write(pcm.Length);
         w.Write(pcm);
-        return pcm;
+        return expected;
     }
 
-    /// <summary>libVLC, a player, the tap, a bus and one recording output, wired as the app wires them.</summary>
+    /// <summary>The engine, the tap, a bus and one recording output, wired as the app wires them.</summary>
     private sealed class Rig : IDisposable
     {
-        private readonly LibVLC _vlc = new("--no-video");
         private readonly ManualResetEventSlim _ended = new();
         private int _starts;
 
-        public MediaPlayer Player { get; }
         public AudioSinkBus Bus { get; } = new();
         public AudioTap Tap { get; }
+        public PcmPlaybackEngine Engine { get; }
         public RecordingSink Sink { get; } = new();
+        public List<string> Errors { get; } = [];
 
         public int Starts => Volatile.Read(ref _starts);
 
         public Rig()
         {
-            Player = new MediaPlayer(_vlc);
             Tap = new AudioTap(Bus);
             Tap.AudioStarted += () => Interlocked.Increment(ref _starts);
             Bus.Add(Sink);
-            Tap.Attach(Player);
-            Player.EndReached += (_, _) => _ended.Set();
+            Engine = new PcmPlaybackEngine(Bus, Tap);
+            Engine.EndReached += _ => _ended.Set();
+            Engine.EncounteredError += (_, message) =>
+            {
+                lock (Errors)
+                {
+                    Errors.Add(message);
+                }
+                _ended.Set();
+            };
         }
 
         public void Start(string path)
         {
             _ended.Reset();
-            Tap.ResetAudioStartTracking();
-            using var media = new Media(_vlc, path, FromType.FromPath);
-            Assert.True(Player.Play(media), "libVLC refused the file");
+            Engine.Play(FfmpegSource.ForFile(path));
         }
 
         public void WaitForEnd()
         {
             Assert.True(_ended.Wait(Limit), "The file did not play to its end");
-            WaitUntil(() => Sink.Drains > 0, "the outputs to be played out");
+            lock (Errors)
+            {
+                Assert.Empty(Errors);
+            }
         }
 
         public void Dispose()
         {
-            // Stop on another thread: libVLC must not be stopped from one of its own callbacks,
-            // and a stop here is how the app ends playback too.
-            Task.Run(() => Player.Stop()).Wait(Limit);
-            Player.Dispose();
+            Engine.Dispose();
             Tap.Dispose();
             Bus.Dispose();
-            _vlc.Dispose();
             _ended.Dispose();
         }
     }
@@ -211,7 +205,7 @@ public sealed class AudioTapTests : IDisposable
         }
     }
 
-    // ── A file through libVLC ─────────────────────────────────
+    // ── A file through the decoder and the engine ─────────────
 
     [SkippableTheory]
     [InlineData(44100)]
@@ -219,7 +213,7 @@ public sealed class AudioTapTests : IDisposable
     [InlineData(96000)]
     public void A_file_reaches_the_outputs_at_its_own_sample_rate_and_sample_for_sample(int rate)
     {
-        NeedsLibVlc();
+        NeedsFfmpeg();
         var file = ToneWav("tone", rate, seconds: 1.0, out var path);
         using var rig = new Rig();
 
@@ -227,17 +221,18 @@ public sealed class AudioTapTests : IDisposable
         rig.WaitForEnd();
 
         var format = rig.Sink.Formats[^1];
-        Assert.Equal((rate, 2, 16), (format.SampleRate, format.Channels, format.BitsPerSample));
+        Assert.Equal((rate, 2, 32), (format.SampleRate, format.Channels, format.BitsPerSample));
 
         var heard = rig.Sink.Pcm();
         Assert.Equal(file.Length, heard.Length);
         Assert.True(file.AsSpan().SequenceEqual(heard), "The samples that reached the output are not the samples of the file");
+        Assert.Equal(1, rig.Sink.Drains);
     }
 
     [SkippableFact]
     public void The_start_of_sound_is_announced_once_for_each_playback()
     {
-        NeedsLibVlc();
+        NeedsFfmpeg();
         ToneWav("tone", 44100, seconds: 0.5, out var path);
         using var rig = new Rig();
 
@@ -256,7 +251,7 @@ public sealed class AudioTapTests : IDisposable
     [SkippableFact]
     public void The_meter_shows_the_channel_that_has_sound_and_falls_to_zero_at_the_end()
     {
-        NeedsLibVlc();
+        NeedsFfmpeg();
         ToneWav("tone", 44100, seconds: 2.0, out var path);
         using var rig = new Rig();
         var left = new float[rig.Tap.BandCount];
@@ -285,20 +280,48 @@ public sealed class AudioTapTests : IDisposable
     }
 
     [SkippableFact]
+    public void The_meter_falls_to_zero_while_the_sound_is_paused()
+    {
+        NeedsFfmpeg();
+        ToneWav("tone", 44100, seconds: 3.0, out var path);
+        using var rig = new Rig();
+        var left = new float[rig.Tap.BandCount];
+        var right = new float[rig.Tap.BandCount];
+
+        rig.Start(path);
+        WaitUntil(() =>
+        {
+            rig.Tap.CopyBandLevelsStereo(left, right);
+            return left.Max() > 0.01f;
+        }, "the meter to move");
+
+        rig.Engine.Pause();
+        Assert.False(rig.Tap.IsActive);
+
+        // The meter is told zero at the pause; a buffer that was on its way can move it once more.
+        Thread.Sleep(300);
+        rig.Tap.CopyBandLevelsStereo(left, right);
+        Thread.Sleep(100);
+        rig.Tap.CopyBandLevelsStereo(left, right);
+
+        Assert.Equal(0f, left.Max());
+    }
+
+    [SkippableFact]
     public void Pause_and_resume_reach_the_outputs_and_no_sample_is_lost()
     {
-        NeedsLibVlc();
+        NeedsFfmpeg();
         var file = ToneWav("tone", 44100, seconds: 2.0, out var path);
         using var rig = new Rig();
 
         rig.Start(path);
         WaitUntil(() => rig.Starts == 1, "sound");
 
-        rig.Player.SetPause(true);
+        rig.Engine.Pause();
         WaitUntil(() => rig.Sink.Pauses == 1, "the pause at the output");
         Assert.False(rig.Tap.IsActive);
 
-        rig.Player.SetPause(false);
+        rig.Engine.Resume();
         WaitUntil(() => rig.Sink.Resumes == 1, "the resume at the output");
         rig.WaitForEnd();
 
@@ -308,31 +331,37 @@ public sealed class AudioTapTests : IDisposable
     }
 
     [SkippableFact]
-    public void A_seek_drops_what_the_outputs_had_queued()
+    public void A_seek_drops_what_the_outputs_had_queued_and_goes_on_at_the_sample_of_the_new_position()
     {
-        NeedsLibVlc();
-        ToneWav("tone", 44100, seconds: 4.0, out var path);
+        NeedsFfmpeg();
+        var file = ToneWav("tone", 44100, seconds: 4.0, out var path);
         using var rig = new Rig();
 
         rig.Start(path);
         WaitUntil(() => rig.Starts == 1, "sound");
         var before = rig.Sink.Flushes;
+        var heardBefore = rig.Sink.Length;
 
-        rig.Player.Time = 3000;
+        rig.Engine.SeekMs(3000);
 
-        WaitUntil(() => rig.Sink.Flushes > before, "the flush at the output");
+        Assert.True(rig.Sink.Flushes > before, "the outputs were not emptied at the seek");
         rig.WaitForEnd();
 
-        // The second and third seconds were jumped over, so less than the whole file was played.
-        Assert.True(rig.Sink.Length < 44100 * 4 * 3, $"{rig.Sink.Length} bytes reached the output after a jump over two seconds of a four-second file");
+        // The last second of the file follows what was heard before the seek: the second
+        // and third seconds were jumped over.
+        var heard = rig.Sink.Pcm();
+        var lastSecond = file.AsSpan(44100 * 3 * 8);
+        Assert.True(heard.Length >= lastSecond.Length, $"{heard.Length} bytes reached the output; the last second alone is {lastSecond.Length}");
+        Assert.True(lastSecond.SequenceEqual(heard.AsSpan(heard.Length - lastSecond.Length)), "The sound after the seek is not the last second of the file");
+        Assert.True(heard.Length - lastSecond.Length <= heardBefore + (44100 * 8 / 2), "Sound of the old position reached the output after the seek");
     }
 
-    // ── Sound from the native (non-libVLC) engine ─────────────
+    // ── The tap by itself ─────────────────────────────────────
 
     [Theory]
     [InlineData(16)]
     [InlineData(32)]
-    public void Sound_from_the_native_engine_is_announced_once_and_handed_on_at_full_scale(int bits)
+    public void Sound_is_announced_once_and_handed_to_the_visualizers_at_full_scale(int bits)
     {
         using var bus = new AudioSinkBus();
         var sink = new RecordingSink();
@@ -351,9 +380,9 @@ public sealed class AudioTapTests : IDisposable
         // As the engine does it: the outputs get the format, then the tap is told of the session.
         var format = new AudioFormat { SampleRate = 96000, Channels = 2, BitsPerSample = bits, Encoding = AudioSampleEncoding.PcmSigned };
         bus.SetFormat(format);
-        tap.BeginExternalSession(format);
-        tap.OnExternalAudio(pcm, pts: 0);
-        tap.OnExternalAudio(pcm, pts: 10);
+        tap.BeginSession(format);
+        tap.OnAudio(pcm, pts: 0);
+        tap.OnAudio(pcm, pts: 10);
         bus.DrainAll();   // hands on whatever the bus was still collecting
 
         Assert.Equal(1, starts);
@@ -365,7 +394,56 @@ public sealed class AudioTapTests : IDisposable
         // The engine writes to the outputs itself; the tap must not write the sound a second time.
         Assert.Equal(0, sink.Length);
 
-        tap.EndExternalSession();
+        tap.EndSession();
+        Assert.False(tap.IsActive);
+    }
+
+    [Fact]
+    public void A_buffer_that_arrives_after_the_pause_does_not_move_the_meter_and_one_after_the_resume_does()
+    {
+        using var bus = new AudioSinkBus();
+        using var tap = new AudioTap(bus);
+        var left = new float[tap.BandCount];
+        var right = new float[tap.BandCount];
+
+        // A tenth of a second of a loud 1 kHz tone on both sides.
+        var pcm = new byte[4410 * 4];
+        for (var frame = 0; frame < 4410; frame++)
+        {
+            var value = (short)(Math.Sin(2 * Math.PI * 1000 * frame / 44100) * 16384);
+            BinaryPrimitives.WriteInt16LittleEndian(pcm.AsSpan(frame * 4), value);
+            BinaryPrimitives.WriteInt16LittleEndian(pcm.AsSpan((frame * 4) + 2), value);
+        }
+
+        tap.BeginSession(AudioFormat.CdDaStereo16);
+        tap.SetPaused(true);
+        tap.OnAudio(pcm, pts: 0);
+        Thread.Sleep(250);   // the meter is fed by a timer, at the speed the sound plays
+        tap.CopyBandLevelsStereo(left, right);
+
+        Assert.Equal(0f, left.Max());
+        Assert.False(tap.IsActive);
+
+        tap.SetPaused(false);
+        tap.OnAudio(pcm, pts: 0);
+        WaitUntil(() =>
+        {
+            tap.CopyBandLevelsStereo(left, right);
+            return left.Max() > 0.01f;
+        }, "the meter to move after the resume");
+    }
+
+    [Fact]
+    public void A_tap_that_was_closed_takes_no_new_session()
+    {
+        using var bus = new AudioSinkBus();
+        var tap = new AudioTap(bus);
+        tap.Dispose();
+
+        // The app closes the tap at exit while the engine can still be ending a playback.
+        tap.BeginSession(AudioFormat.CdDaStereo16);
+        tap.EndSession();
+
         Assert.False(tap.IsActive);
     }
 }

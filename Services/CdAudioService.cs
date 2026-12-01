@@ -2,7 +2,6 @@
 
 using System.Runtime.InteropServices;
 using FoxRedbook;
-using LibVLCSharp.Shared;
 using Serilog;
 
 namespace OrgZ.Services;
@@ -197,7 +196,7 @@ public static class CdAudioService
     /// candidate pressing, it returns the one this physical disc is. Null, or a null answer,
     /// takes the first.
     /// </summary>
-    public static async Task<CdDiscInfo> ReadDiscAsync(LibVLC vlc, DriveInfo drive, Func<IReadOnlyList<DiscLookupResult>, Task<DiscLookupResult?>>? chooseRelease = null)
+    public static async Task<CdDiscInfo> ReadDiscAsync(DriveInfo drive, Func<IReadOnlyList<DiscLookupResult>, Task<DiscLookupResult?>>? chooseRelease = null)
     {
         var drivePath = drive.Name.TrimEnd('\\', '/');
 

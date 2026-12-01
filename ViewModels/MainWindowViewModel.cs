@@ -8,7 +8,6 @@ using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform;
 using Avalonia.Platform.Storage;
-using LibVLCSharp.Shared;
 using OrgZ.Services.Audiobooks;
 using OrgZ.Services.DeviceHelper;
 using System.Net.Http;
@@ -175,10 +174,10 @@ internal partial class MainWindowViewModel : ObservableObject, IDisposable
     {
     }
 
-    // Headless/screenshot construction skips LibVLC + audio output + OS-shell
+    // Headless/screenshot construction skips the playback engine + audio output + OS-shell
     // wiring (MPRIS, macOS Now Playing) so the docs-screenshot harness can render
-    // the window with seeded data and no native dependencies. The player fields
-    // stay null because no playback path runs in this mode.
+    // the window with seeded data and no native dependencies. The engine stays null
+    // there, unless a test asks for it (EnablePlaybackForTests).
     internal MainWindowViewModel(MainWindow window, bool headless)
     {
         _window = window;
@@ -186,13 +185,10 @@ internal partial class MainWindowViewModel : ObservableObject, IDisposable
 
         if (!headless)
         {
-            // OFF the constructor's critical path. `new LibVLC()` scans libvlc's plugin
-            // directory to build its cache, and on a first run - cold disk, every DLL
-            // getting virus-scanned as it's touched - that measured TWENTY SECONDS on a
-            // clean install, against about five for everything else in startup combined.
-            // Doing it here meant nothing was drawn until it finished, so a slow launch was
-            // indistinguishable from a hang. The window paints first now; playback comes up
-            // behind it, and anything that needs it waits via EnsurePlaybackReady().
+            // OFF the constructor's critical path: opening the saved output devices and
+            // looking for AirPlay receivers is real work, and nothing was drawn until it
+            // finished. The window paints first; playback comes up behind it, and anything
+            // that needs it waits via EnsurePlaybackReady().
             _playbackInit = Task.Run(() =>
             {
                 var sw = System.Diagnostics.Stopwatch.StartNew();
@@ -463,16 +459,6 @@ internal partial class MainWindowViewModel : ObservableObject, IDisposable
         var pendingCts = Interlocked.Exchange(ref _radioSwitchCts, null);
         pendingCts?.Cancel();
         pendingCts?.Dispose();
-        _radioStream?.Session.Dispose();
-        var (lastMedia, lastMetaHandler) = RetireCurrentMedia();
-        if (lastMedia != null && lastMetaHandler != null)
-        {
-            lastMedia.MetaChanged -= lastMetaHandler;
-        }
-        lastMedia?.Dispose();
-        _radioStream?.Input.Dispose();
-        _radioStream = null;
-        _player?.Dispose();
-        _vlc?.Dispose();
+        CloseRadioStream();
     }
 }

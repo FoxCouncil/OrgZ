@@ -8,7 +8,6 @@ using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform;
 using Avalonia.Platform.Storage;
-using LibVLCSharp.Shared;
 using OrgZ.Services.Audiobooks;
 using OrgZ.Services.DeviceHelper;
 using System.Net.Http;

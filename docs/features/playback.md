@@ -1,6 +1,6 @@
 # Playback
 
-OrgZ uses LibVLC for audio playback, so it handles most audio formats and streaming protocols.
+OrgZ decodes with the `ffmpeg` that ships with it, so it handles most audio formats and streaming protocols. Lossless files reach your outputs sample for sample at their own sample rate and bit depth.
 
 ![Now playing](../assets/screenshots/now-playing.png)
 

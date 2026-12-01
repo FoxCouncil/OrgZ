@@ -13,14 +13,29 @@ namespace OrgZ.Services;
 public abstract class PlaybackSource
 {
     /// <summary>
-    /// Opens the sound at <paramref name="startMs"/>. Can take time (a process start, a disc
-    /// that spins up), so the engine calls it on its own thread. Throws when the source
-    /// cannot be opened; the message is what the person is told.
+    /// Opens the sound at <paramref name="startMs"/>. Returns as soon as the reader exists:
+    /// the wait for the first sound is in <see cref="PcmReader.Read"/>, where a stop can end
+    /// it. Throws when the source cannot be opened at all; the message is what the person
+    /// is told.
     /// </summary>
     public abstract PcmReader Open(long startMs);
 
     /// <summary>False for a source with no positions: a live stream. A seek on it does nothing.</summary>
     public virtual bool CanSeek => true;
+
+    /// <summary>
+    /// How much sound the engine keeps decoded ahead of the output, in milliseconds. 0 for
+    /// none: a file on a disk is there when it is asked for. A source that comes over a
+    /// network or from a disc drive gives a number, so a short stall is not heard.
+    /// </summary>
+    public virtual int ReadAheadMs => 0;
+
+    /// <summary>
+    /// How much of <see cref="ReadAheadMs"/> must be there before the sound starts, and
+    /// before it starts again after it ran dry. The wait is never longer than this many
+    /// milliseconds of time.
+    /// </summary>
+    public virtual int PrerollMs => Math.Min(ReadAheadMs, 300);
 
     /// <summary>A short name for the log.</summary>
     public abstract string Describe();
@@ -32,6 +47,10 @@ public abstract class PlaybackSource
 /// </summary>
 public abstract class PcmReader : IDisposable
 {
+    /// <summary>
+    /// The format of the sound. A reader that learns it from the sound itself knows it from
+    /// the moment <see cref="Read"/> has given bytes; read it after that, not before.
+    /// </summary>
     public abstract AudioFormat Format { get; }
 
     /// <summary>
@@ -45,6 +64,16 @@ public abstract class PcmReader : IDisposable
     /// why the sound stopped early (a decoder that failed, a disc that could not be read).
     /// </summary>
     public virtual string? Failure => null;
+
+    /// <summary>
+    /// The length of the whole sound in milliseconds, from its start and not from where it
+    /// was opened, when the reader has learned it. Null while it is not known, and for a
+    /// sound with no length.
+    /// </summary>
+    public virtual long? DurationMs => null;
+
+    /// <summary>True when <see cref="DurationMs"/> is a guess (worked out from the bit rate), not a measure.</summary>
+    public virtual bool DurationIsEstimate => false;
 
     public abstract void Dispose();
 }

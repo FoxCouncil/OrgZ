@@ -23,10 +23,10 @@ public sealed class PlaybackSourceTests : IDisposable
 
     public void Dispose() => TestTemp.Delete(_folder);
 
-    private static byte[] ReadAll(PcmReader reader)
+    private static byte[] ReadAll(PcmReader reader, int step = 10000)
     {
         using var all = new MemoryStream();
-        var buffer = new byte[10000];
+        var buffer = new byte[step];
         int read;
         while ((read = reader.Read(buffer)) > 0)
         {
@@ -212,6 +212,8 @@ public sealed class PlaybackSourceTests : IDisposable
 
     private static void NeedsFfmpeg() => Skip.IfNot(FfmpegSource.IsAvailable, "No ffmpeg program on this system: not in the tools folder of the test host and not on the path.");
 
+    private static int[] DecodersRunning() => [.. System.Diagnostics.Process.GetProcessesByName("ffmpeg").Select(process => process.Id)];
+
     /// <summary>A WAV whose sample number n holds n (left) and n + 1 (right), cut to the sample size.</summary>
     private string CountingWav(string name, int rate, int bits, int channels, int frames)
     {
@@ -273,7 +275,7 @@ public sealed class PlaybackSourceTests : IDisposable
         var frames = rate / 2;
         var path = CountingWav($"count-{rate}-{bits}.wav", rate, bits, channels: 2, frames);
 
-        using var reader = new FfmpegSource(path, rate).Open(0);
+        using var reader = FfmpegSource.ForFile(path).Open(0);
         var pcm = ReadAll(reader);
 
         Assert.Equal(new AudioFormat { SampleRate = rate, Channels = 2, BitsPerSample = 32, Encoding = AudioSampleEncoding.PcmSigned }, reader.Format);
@@ -285,25 +287,78 @@ public sealed class PlaybackSourceTests : IDisposable
         }
     }
 
-    [SkippableFact]
-    public void A_file_with_one_channel_comes_out_on_both()
+    [SkippableTheory]
+    [InlineData(22050, 16)]
+    [InlineData(48000, 24)]
+    public void A_file_with_one_channel_comes_out_on_both_sides_with_every_sample_whole(int rate, int bits)
     {
         NeedsFfmpeg();
-        var path = CountingWav("mono.wav", 44100, 16, channels: 1, frames: 4410);
+        var frames = rate / 4;
+        var path = CountingWav($"mono-{rate}-{bits}.wav", rate, bits, channels: 1, frames);
 
-        using var reader = new FfmpegSource(path, 44100).Open(0);
+        using var reader = FfmpegSource.ForFile(path).Open(0);
+        var pcm = ReadAll(reader, step: 1001);   // a read size that cuts samples in two
+
+        Assert.Equal(new AudioFormat { SampleRate = rate, Channels = 2, BitsPerSample = 32, Encoding = AudioSampleEncoding.PcmSigned }, reader.Format);
+        Assert.Equal(frames * 8, pcm.Length);
+        for (var frame = 0; frame < frames; frame++)
+        {
+            Assert.Equal((Expected(frame, bits), Expected(frame, bits)), Frame(pcm, frame));
+        }
+    }
+
+    [SkippableFact]
+    public void A_file_with_six_channels_comes_out_as_two()
+    {
+        NeedsFfmpeg();
+        const int rate = 48000;
+        var path = CountingWav("six.wav", rate, 16, channels: 6, frames: rate / 2);
+
+        using var reader = FfmpegSource.ForFile(path).Open(0);
         var pcm = ReadAll(reader);
 
-        Assert.Equal(4410 * 8, pcm.Length);
+        Assert.Null(reader.Failure);
+        Assert.Equal(2, reader.Format.Channels);
+        Assert.Equal(rate, reader.Format.SampleRate);
+        Assert.Equal(rate / 2 * 8, pcm.Length);
+    }
 
-        // ffmpeg puts one channel on two at the level that keeps the loudness, not the
-        // sample values: the two sides are the same, and they follow the count.
-        for (var frame = 0; frame < 4410; frame++)
-        {
-            var (left, right) = Frame(pcm, frame);
-            Assert.Equal(left, right);
-        }
-        Assert.True(Frame(pcm, 4000).Left > Frame(pcm, 2000).Left && Frame(pcm, 2000).Left > Frame(pcm, 100).Left);
+    [SkippableTheory]
+    [InlineData(0)]
+    [InlineData(1333)]
+    public void A_file_tells_how_long_it_is_from_its_start_wherever_it_was_opened(int positionMs)
+    {
+        NeedsFfmpeg();
+        const int rate = 48000;
+        var path = CountingWav("length.wav", rate, 16, channels: 2, frames: rate * 3 / 2);
+
+        using var reader = FfmpegSource.ForFile(path).Open(positionMs);
+        ReadAll(reader);
+
+        Assert.Equal(1500, reader.DurationMs);
+        Assert.False(reader.DurationIsEstimate);
+    }
+
+    [Theory]
+    [InlineData("[info]   Duration: 00:03:45.12, start: 0.025057, bitrate: 194 kb/s", 225_120L)]
+    [InlineData("  Duration: 01:02:03.5, bitrate: 48 kb/s", 3_723_500L)]
+    [InlineData("[info]   Duration: 00:00:00.04, start: 0.000000", 40L)]
+    [InlineData("[info]   Duration: N/A, bitrate: 39 kb/s", null)]
+    [InlineData("[info]   Stream #0:0: Audio: mp3 (mp3float), 44100 Hz, stereo, fltp, 192 kb/s", null)]
+    public void The_length_is_read_from_the_decoders_report(string line, long? expectedMs)
+    {
+        Assert.Equal(expectedMs, FfmpegSource.ParseDuration(line));
+    }
+
+    [Theory]
+    [InlineData("[in#0 @ 000001f5] [error] Error opening input: No such file or directory", "Error opening input: No such file or directory")]
+    [InlineData("[error] Error opening input file notes.flac.", "Error opening input file notes.flac.")]
+    [InlineData("[fatal] Stream map '0:a:0' matches no streams.", "Stream map '0:a:0' matches no streams.")]
+    [InlineData("[info]   Duration: 00:03:45.12", null)]
+    [InlineData("[mp3 @ 000001] [warning] Estimating duration from bitrate, this may be inaccurate", null)]
+    public void What_went_wrong_is_read_from_the_decoders_report_without_its_marks(string line, string? expected)
+    {
+        Assert.Equal(expected, FfmpegSource.ParseProblem(line));
     }
 
     [SkippableTheory]
@@ -316,7 +371,7 @@ public sealed class PlaybackSourceTests : IDisposable
         const int rate = 48000;
         var path = CountingWav("seek.wav", rate, 24, channels: 2, frames: rate * 2);
 
-        using var reader = new FfmpegSource(path, rate).Open(positionMs);
+        using var reader = FfmpegSource.ForFile(path).Open(positionMs);
         var pcm = ReadAll(reader);
 
         var first = positionMs * rate / 1000;
@@ -330,7 +385,7 @@ public sealed class PlaybackSourceTests : IDisposable
         NeedsFfmpeg();
         var missing = Path.Combine(_folder, "not here.flac");
 
-        using var reader = new FfmpegSource(missing, 44100).Open(0);
+        using var reader = FfmpegSource.ForFile(missing).Open(0);
 
         Assert.Empty(ReadAll(reader));
         Assert.Contains("not here.flac", reader.Failure);
@@ -343,10 +398,298 @@ public sealed class PlaybackSourceTests : IDisposable
         var path = Path.Combine(_folder, "notes.flac");
         File.WriteAllText(path, "this is text, not a recording");
 
-        using var reader = new FfmpegSource(path, 44100).Open(0);
+        using var reader = FfmpegSource.ForFile(path).Open(0);
 
         Assert.Empty(ReadAll(reader));
         Assert.False(string.IsNullOrWhiteSpace(reader.Failure));
+    }
+
+    [SkippableFact]
+    public void A_file_with_no_sound_in_it_has_no_sound_and_says_why()
+    {
+        NeedsFfmpeg();
+
+        // A real picture file: the decoder opens it, and finds no audio stream to play.
+        var path = Path.Combine(_folder, "cover.png");
+        File.WriteAllBytes(path, Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=="));
+
+        using var reader = FfmpegSource.ForFile(path).Open(0);
+
+        Assert.Empty(ReadAll(reader));
+        Assert.False(string.IsNullOrWhiteSpace(reader.Failure));
+    }
+
+    // ── A file at a web address ───────────────────────────────
+
+    private (LoopbackMediaSite Site, int Rate, int Frames) CountingSite()
+    {
+        const int rate = 48000;
+        var frames = rate * 2;
+        var path = CountingWav("web.wav", rate, 24, channels: 2, frames);
+        return (new LoopbackMediaSite(File.ReadAllBytes(path), "audio/wav"), rate, frames);
+    }
+
+    private static void AssertCounts(byte[] pcm, int firstFrame, int frames, int bits)
+    {
+        Assert.Equal(frames * 8, pcm.Length);
+        for (var frame = 0; frame < frames; frame++)
+        {
+            Assert.Equal((Expected(firstFrame + frame, bits), Expected(firstFrame + frame + 1, bits)), Frame(pcm, frame));
+        }
+    }
+
+    [SkippableFact]
+    public void A_file_at_a_web_address_plays_whole_and_the_server_is_told_a_browser_asks()
+    {
+        NeedsFfmpeg();
+        var (site, _, frames) = CountingSite();
+        using var _site = site;
+
+        using var reader = FfmpegSource.ForAddress(site.Url("/file"), readAheadMs: 0).Open(0);
+        var pcm = ReadAll(reader);
+
+        Assert.Null(reader.Failure);
+        AssertCounts(pcm, 0, frames, 24);
+
+        var requests = site.Requests();
+        Assert.NotEmpty(requests);
+        Assert.All(requests, request =>
+        {
+            Assert.StartsWith("Mozilla/5.0 ", request.UserAgent);
+            Assert.DoesNotContain("OrgZ", request.UserAgent, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain("Lavf", request.UserAgent, StringComparison.OrdinalIgnoreCase);
+        });
+    }
+
+    [SkippableFact]
+    public void A_web_address_opened_at_a_position_starts_at_that_sample_and_does_not_fetch_the_file_from_its_start()
+    {
+        NeedsFfmpeg();
+        var (site, rate, frames) = CountingSite();
+        using var _site = site;
+
+        using var reader = FfmpegSource.ForAddress(site.Url("/file"), readAheadMs: 0).Open(1500);
+        var pcm = ReadAll(reader);
+
+        var first = rate * 3 / 2;
+        AssertCounts(pcm, first, frames - first, 24);
+
+        // The sound from 1.5 s on was asked for by its place in the file.
+        Assert.Contains(site.Requests(), request => request.Range is { } range && range.StartsWith("bytes=", StringComparison.Ordinal) && !range.StartsWith("bytes=0-", StringComparison.Ordinal));
+    }
+
+    [SkippableFact]
+    public void A_web_address_that_sends_the_player_on_five_times_plays()
+    {
+        NeedsFfmpeg();
+        var (site, _, frames) = CountingSite();
+        using var _site = site;
+
+        using var reader = FfmpegSource.ForAddress(site.Url("/hop/5"), readAheadMs: 0).Open(0);
+        var pcm = ReadAll(reader);
+
+        Assert.Null(reader.Failure);
+        AssertCounts(pcm, 0, frames, 24);
+    }
+
+    /// <summary>Sample number <paramref name="index"/> of the noise sound: a 24-bit value that looks random and is the same each time.</summary>
+    private static int Noise(int index) => ((int)(unchecked((uint)index * 2654435761u) ^ 0x5bd1e995u) << 8) >> 8;
+
+    private static void AssertNoise(byte[] pcm, int frames)
+    {
+        Assert.Equal(frames * 8, pcm.Length);
+        for (var frame = 0; frame < frames; frame++)
+        {
+            Assert.Equal((Noise(frame * 2) << 8, Noise((frame * 2) + 1) << 8), Frame(pcm, frame));
+        }
+    }
+
+    /// <summary>
+    /// Four seconds of noise as a FLAC file, made by the decoder program itself. FLAC keeps
+    /// every sample, and it is read from front to back as most music and podcast files
+    /// are: a decoder that loses its connection in the middle has no way on but to ask
+    /// again. Noise, because a sound with a pattern packs down to a file too small to break.
+    /// </summary>
+    private (byte[] Flac, int Rate, int Frames) NoiseFlac()
+    {
+        const int rate = 48000;
+        var frames = rate * 4;
+
+        var data = new byte[frames * 6];
+        for (var sample = 0; sample < frames * 2; sample++)
+        {
+            var value = Noise(sample);
+            data[sample * 3] = (byte)value;
+            data[(sample * 3) + 1] = (byte)(value >> 8);
+            data[(sample * 3) + 2] = (byte)(value >> 16);
+        }
+
+        var wav = Path.Combine(_folder, "web-source.wav");
+        using (var file = new FileStream(wav, FileMode.Create, FileAccess.Write))
+        using (var writer = new BinaryWriter(file))
+        {
+            writer.Write("RIFF"u8.ToArray());
+            writer.Write(36 + data.Length);
+            writer.Write("WAVE"u8.ToArray());
+            writer.Write("fmt "u8.ToArray());
+            writer.Write(16);
+            writer.Write((short)1);
+            writer.Write((short)2);
+            writer.Write(rate);
+            writer.Write(rate * 6);
+            writer.Write((short)6);
+            writer.Write((short)24);
+            writer.Write("data"u8.ToArray());
+            writer.Write(data.Length);
+            writer.Write(data);
+        }
+
+        var flac = Path.Combine(_folder, "web.flac");
+
+        var info = new System.Diagnostics.ProcessStartInfo { FileName = FfmpegSource.Executable!, UseShellExecute = false, CreateNoWindow = true, RedirectStandardError = true };
+        foreach (var argument in new[] { "-v", "error", "-nostdin", "-y", "-i", wav, "-c:a", "flac", "-compression_level", "0", flac })
+        {
+            info.ArgumentList.Add(argument);
+        }
+        using var process = System.Diagnostics.Process.Start(info)!;
+        var report = process.StandardError.ReadToEnd();
+        process.WaitForExit();
+        Assert.True(process.ExitCode == 0, $"the FLAC file was not made: {report}");
+
+        return (File.ReadAllBytes(flac), rate, frames);
+    }
+
+    [SkippableFact]
+    public void A_connection_that_is_reset_in_the_middle_is_made_again_where_it_broke_and_no_sample_is_lost()
+    {
+        NeedsFfmpeg();
+        var (flac, _, frames) = NoiseFlac();
+        using var site = new LoopbackMediaSite(flac, "audio/flac");
+        Assert.True(flac.Length > 600_000, $"the file has {flac.Length} bytes: too small to break in the middle");
+        site.BreakNextAnswerAfter(300_000);
+
+        using var reader = FfmpegSource.ForAddress(site.Url("/file"), readAheadMs: 0).Open(0);
+        var pcm = ReadAll(reader);
+
+        Assert.Null(reader.Failure);
+        AssertNoise(pcm, frames);
+
+        // The second request asked for the rest, not for the file from its start.
+        var requests = site.Requests();
+        Assert.True(requests.Count >= 2, "the file was fetched with one request: the connection did not break");
+        Assert.Contains(requests.Skip(1), request => request.Range is { } range && !range.StartsWith("bytes=0-", StringComparison.Ordinal));
+    }
+
+    [SkippableFact]
+    public void When_the_server_cannot_give_a_part_of_the_file_a_reset_connection_ends_the_sound_and_does_not_start_it_again()
+    {
+        NeedsFfmpeg();
+        var (flac, _, frames) = NoiseFlac();
+        using var site = new LoopbackMediaSite(flac, "audio/flac") { Ranges = false };
+        site.BreakNextAnswerAfter(300_000);
+
+        using var reader = FfmpegSource.ForAddress(site.Url("/file"), readAheadMs: 0).Open(0);
+        var pcm = ReadAll(reader);
+
+        // The sound up to the break, each sample once and in its place; nothing after it.
+        var got = pcm.Length / 8;
+        Assert.InRange(got, 1, frames - 1);
+        AssertNoise(pcm, got);
+    }
+
+    [SkippableFact]
+    public void A_web_address_with_no_file_has_no_sound_and_says_why()
+    {
+        NeedsFfmpeg();
+        var (site, _, _) = CountingSite();
+        using var _site = site;
+
+        using var reader = FfmpegSource.ForAddress(site.Url("/gone"), readAheadMs: 0).Open(0);
+
+        Assert.Empty(ReadAll(reader));
+        Assert.Contains("404", reader.Failure);
+    }
+
+    [Theory]
+    [InlineData("file:///C:/Windows/win.ini")]
+    [InlineData("ftp://example.invalid/a.mp3")]
+    [InlineData("concat:a.mp3|b.mp3")]
+    [InlineData("a.mp3")]
+    public void An_address_that_is_not_a_web_address_is_refused(string address)
+    {
+        Assert.Throws<ArgumentException>(() => FfmpegSource.ForAddress(address, readAheadMs: 0));
+    }
+
+    // ── A live stream handed to the decoder ───────────────────
+
+    [SkippableFact]
+    public async Task A_live_stream_comes_out_whole_and_ends_when_the_stream_ends()
+    {
+        NeedsFfmpeg();
+        const int rate = 44100;
+        var bytes = File.ReadAllBytes(CountingWav("live.wav", rate, 16, channels: 2, frames: rate));
+        var pipe = new AudioPipe();
+        var feeding = Task.Run(() =>
+        {
+            for (var at = 0; at < bytes.Length; at += 3000)
+            {
+                Assert.True(pipe.Write(bytes[at..Math.Min(bytes.Length, at + 3000)], CancellationToken.None));
+            }
+            pipe.Complete();
+        });
+
+        var source = FfmpegSource.ForLive(pipe, readAheadMs: 0);
+        using var reader = source.Open(0);
+        var pcm = ReadAll(reader);
+
+        Assert.False(source.CanSeek);
+        Assert.Null(reader.Failure);
+        await feeding.WaitAsync(TimeSpan.FromSeconds(5));
+        AssertCounts(pcm, 0, rate, 16);
+    }
+
+    [SkippableFact]
+    public async Task Closing_a_live_stream_ends_its_decoder_though_the_stream_goes_on()
+    {
+        NeedsFfmpeg();
+        // A station that is still on the air: a minute of sound, fed for as long as the pipe takes it.
+        var bytes = File.ReadAllBytes(CountingWav("live-open.wav", 44100, 16, channels: 2, frames: 44100 * 60));
+        var pipe = new AudioPipe();
+        using var onAir = new CancellationTokenSource();
+        var station = Task.Run(() =>
+        {
+            for (var at = 0; at < bytes.Length; at += 8192)
+            {
+                if (!pipe.Write(bytes[at..Math.Min(bytes.Length, at + 8192)], onAir.Token))
+                {
+                    return;
+                }
+            }
+        });
+        var before = DecodersRunning();
+
+        var reader = FfmpegSource.ForLive(pipe, readAheadMs: 0).Open(0);
+        Assert.Equal(4096, ReadExactly(reader, 4096));
+        var mine = System.Diagnostics.Process.GetProcessesByName("ffmpeg").Where(process => !before.Contains(process.Id)).ToList();
+        Assert.NotEmpty(mine);
+
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        reader.Dispose();
+
+        Assert.True(clock.ElapsedMilliseconds < 2500, $"closing took {clock.ElapsedMilliseconds} ms");
+        Assert.All(mine, process => Assert.True(process.WaitForExit(5000), $"ffmpeg {process.Id} is still running"));
+        Assert.False(pipe.IsCompleted);
+
+        onAir.Cancel();
+        await station.WaitAsync(TimeSpan.FromSeconds(5));
+    }
+
+    [Fact]
+    public void A_live_stream_waits_for_its_whole_read_ahead_and_a_file_for_a_little()
+    {
+        Assert.Equal(3000, FfmpegSource.ForLive(new AudioPipe(), readAheadMs: 3000).PrerollMs);
+        Assert.Equal(300, FfmpegSource.ForAddress("http://127.0.0.1/a.mp3", readAheadMs: 3000).PrerollMs);
+        Assert.Equal(0, FfmpegSource.ForFile("a.mp3").PrerollMs);
     }
 
     [SkippableFact]
@@ -356,7 +699,7 @@ public sealed class PlaybackSourceTests : IDisposable
         var path = CountingWav("long.wav", 44100, 16, channels: 2, frames: 44100 * 60);
         var before = System.Diagnostics.Process.GetProcessesByName("ffmpeg").Select(p => p.Id).ToHashSet();
 
-        var reader = new FfmpegSource(path, 44100).Open(0);
+        var reader = FfmpegSource.ForFile(path).Open(0);
         Assert.Equal(4096, ReadExactly(reader, 4096));
         var mine = System.Diagnostics.Process.GetProcessesByName("ffmpeg").Where(p => !before.Contains(p.Id)).ToList();
         Assert.NotEmpty(mine);

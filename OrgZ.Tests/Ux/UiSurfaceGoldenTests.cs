@@ -325,10 +325,6 @@ public sealed class UiSurfaceGoldenTests : IDisposable
     [SkippableFact]
     public Task Media_info_dialog_for_a_track()
     {
-        // The equalizer list in this window comes from libVLC. Without it the window is not
-        // what the app shows.
-        Skip.IfNot(_session.AudioLibraryLoaded, "libVLC is not on this computer");
-
         return CheckAsync("dialog-media-info-track", () =>
         {
             var library = UxSession.SampleLibrary();
@@ -339,8 +335,6 @@ public sealed class UiSurfaceGoldenTests : IDisposable
     [SkippableFact]
     public Task Media_info_dialog_for_an_audiobook()
     {
-        Skip.IfNot(_session.AudioLibraryLoaded, "libVLC is not on this computer");
-
         return CheckAsync("dialog-media-info-audiobook", () =>
         {
             var book = new MediaItem

@@ -8,7 +8,6 @@ using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform;
 using Avalonia.Platform.Storage;
-using LibVLCSharp.Shared;
 using OrgZ.Services.Audiobooks;
 using OrgZ.Services.DeviceHelper;
 using System.Net.Http;
@@ -19,52 +18,28 @@ namespace OrgZ.ViewModels;
 /// <summary>Playback: the engines, the transport, the display state of the player, and local file and disc playback.</summary>
 internal partial class MainWindowViewModel : ObservableObject, IDisposable
 {
-    // Null in headless/screenshot mode (InitializePlayback is skipped); never
-    // dereferenced there because no playback path runs.
-    private LibVLC _vlc = null!;
-
-    private MediaPlayer _player = null!;
-
     // Audio pipeline:
-    //   LibVLC decodes → AudioTap (SetAudioCallbacks) → AudioSinkBus → sinks
-    //                                               ↘ AudioAnalyzer (FFT)
-    // The sink bus fans PCM out to every user-selected output device (waveOut
-    // on Windows, CoreAudio on macOS, PulseAudio on Linux, AirPlay over LAN)
-    // with per-device volume control.  The analyzer drives the VU meter.
+    //   a source (file, address, radio stream, disc) → PcmPlaybackEngine → AudioSinkBus → sinks
+    //                                                                   ↘ AudioTap → AudioAnalyzer (FFT)
+    // The engine decodes with an ffmpeg process (a disc is read by OrgZ itself) and hands
+    // PCM to the sink bus, which fans it out to every user-selected output device (waveOut
+    // on Windows, CoreAudio on macOS, PulseAudio on Linux, AirPlay over LAN) with
+    // per-device volume control.  The tap sees the same PCM; its analyzer drives the VU meter.
     internal readonly OrgZ.Services.AudioOutput.AudioOutputManager _audioOutput = new();
 
+    // The tap and the engine are null in headless/screenshot mode (InitializePlayback is
+    // skipped) unless a test asks for playback; every path that plays checks the engine first.
     private OrgZ.Services.AudioVisualization.AudioTap _audioTap = null!;
 
-    // Bit-perfect playback for local FLAC: bypasses libvlc (whose amem output
-    // is 16-bit only) and decodes at native bit depth / sample rate. Null in
-    // headless construction, same as _player.
     private PcmPlaybackEngine? _engine;
 
-    /// <summary>True while the bit-perfect engine owns playback (playing or paused).</summary>
+    /// <summary>True while the engine has something loaded (playing or paused).</summary>
     private bool EngineActive => _engine?.IsActive == true;
 
-    private Media? _currentMedia;
-
-    // Tracks the MetaChanged delegate attached to _currentMedia (radio path only).
-    // Captured so the Media's retirement can detach it before Dispose() - no closure
-    // left behind per switch, no late event for a freed Media.
-    private EventHandler<MediaMetaChangedEventArgs>? _currentMediaMetaHandler;
-
-    // Serializes the swap of _currentMedia + _player.Play() + DeferDispose so
-    // concurrent paths can't interleave the steps and orphan a Media reference
-    // or call Play() while libvlc is still transitioning off the previous one.
-    //
-    // It is held across Play(), which waits for libVLC's input thread. So code that
-    // runs on a libVLC thread (an event callback) never takes it, and code that holds
-    // it never detaches an event: either one is a wait that does not end. See
-    // RadioMetaHandler.
-    private readonly Lock _playbackSwitchLock = new();
-
-    // One-shot guard: when we Stop() the player to switch tracks (so the old audio cuts
-    // immediately), the resulting Stopped event must NOT tear down the loading state - the
-    // barber pole should run continuously until the new track's audio starts. Set right
-    // before such a Stop(); the Stopped handler consumes it and bails.
-    private bool _suppressStoppedLoadingClear;
+    // What the engine was last given. A stop leaves it loaded, so Play starts it again from
+    // the top; ClearPlayback unloads it. Each engine event names its source, and an event
+    // of any other source is of a playback that was replaced: it is dropped.
+    private PlaybackSource? _loadedSource;
 
     // Monotonic playback "epoch". Bumped at the start of every playback (and on stop) so
     // in-flight async work for a superseded playback - chiefly a streamed podcast's redirect
@@ -72,21 +47,18 @@ internal partial class MainWindowViewModel : ObservableObject, IDisposable
     // started in the meantime. Read/written on the UI thread only.
     private int _playbackEpoch;
 
-    // Podcast resume: where to seek the just-started episode to (set when it begins, applied
-    // once audio starts), and a throttle on how often we persist the live position.
-    private long? _pendingResumeMs;
-
+    // A throttle on how often the live position of a podcast episode is saved.
     private long _lastPodcastSaveMs;
 
-    // Audiobook resume rides the same _pendingResumeMs; its own save throttle.
+    // The same for an audiobook.
     private long _lastAudiobookSaveMs;
 
     private int NewPlaybackEpoch() => ++_playbackEpoch;
 
     /// <summary>
-    /// Duration captured during MediaChanged (or seeded by API for podcasts)
-    /// but held back from the LCD until the first audio buffer reaches the
-    /// tap. The AudioStarted handler writes this into
+    /// The length of what is starting: from the library or a feed when playback begins, then
+    /// from the decoder when it has measured it. Held back from the LCD until the first
+    /// audio buffer reaches the tap. The AudioStarted handler writes this into
     /// <see cref="CurrentTrackDuration"/> at the moment the loading indicator
     /// clears, so time labels stay blank during the load.
     /// </summary>
@@ -94,8 +66,8 @@ internal partial class MainWindowViewModel : ObservableObject, IDisposable
 
     /// <summary>
     /// Promotes <see cref="_pendingDurationMs"/> to the LCD if it's set AND
-    /// playback has actually started. Both MediaChanged and AudioStarted
-    /// funnel through here -- the race between the two doesn't matter
+    /// playback has actually started. Whoever sets the length and AudioStarted
+    /// both funnel through here -- the race between them doesn't matter
     /// because whichever lands last (with both signals satisfied) wins.
     /// </summary>
     private void ApplyPendingDuration()
@@ -267,7 +239,7 @@ internal partial class MainWindowViewModel : ObservableObject, IDisposable
     public bool ShowBarberPole => IsPlaybackLoading || !IsSeekEnabled;
 
     /// <summary>
-    /// Streaming Buffer Size (Settings > Playback) as libvlc caching milliseconds.
+    /// Streaming Buffer Size (Settings > Playback) as milliseconds of sound decoded ahead of the output.
     /// Each call site passes its tuned Medium value; the other tiers scale around it,
     /// so the LAN-share and internet-stream baselines keep their ratio.
     /// </summary>
@@ -289,11 +261,11 @@ internal partial class MainWindowViewModel : ObservableObject, IDisposable
 
     /// <summary>
     /// Blocks until the playback engine exists. Every path that touches the player calls
-    /// this first, so deferring LibVLC can't turn into a null-reference race.
+    /// this first, so bringing the engine and the outputs up behind the window can't turn
+    /// into a null-reference race.
     ///
     /// In practice it returns instantly: the engine is ready long before a user has found
-    /// a track to double-click. It only ever actually waits on a cold first launch, where
-    /// the alternative was staring at nothing for twenty seconds anyway.
+    /// a track to double-click.
     /// </summary>
     private void EnsurePlaybackReady()
     {
@@ -311,25 +283,7 @@ internal partial class MainWindowViewModel : ObservableObject, IDisposable
 
     private void InitializePlayback()
     {
-        _vlc = new();
-        _vlc.SetAppId("com.foxcouncil.orgz", App.Version, "Assets/app.ico");
-        _vlc.SetUserAgent($"OrgZ {App.Version}", $"orgz{App.Version}/player");
-
-        _player = new(_vlc);
-        // LibVLC's own volume is pinned at 100% - the audio tap sits
-        // downstream of LibVLC's volume filter, so any attenuation at this
-        // level would hit the FFT analyzer and make the VU meter scale
-        // with the user's volume slider.  Volume is applied only in the
-        // sink bus (MasterVolume) and per-sink, which sit after the tap.
-        _player.Volume = 100;
-
-        // Attach the audio tap before any Play() call - LibVLC only routes
-        // samples through SetAudioCallbacks for media that start playing
-        // after the callbacks were registered.  Once wired, every track the
-        // user plays funnels through the sink bus (audible on selected
-        // devices) and the FFT analyzer (VU-meter data).
-        _audioTap = new OrgZ.Services.AudioVisualization.AudioTap(_audioOutput.Bus);
-        _audioTap.Attach(_player);
+        InitializeEngine();
 
         // An output that can't open (AirPlay refusing a hi-res track, a receiver that wants
         // pairing) is silence on that device. Say so - the failure used to reach the log only,
@@ -352,197 +306,6 @@ internal partial class MainWindowViewModel : ObservableObject, IDisposable
         // minutes once tripped.
         Helpers.TaskObserver.FireAndForget(PromptForKnownAirPlayPasswordsAsync(), "AirPlay password preflight");
 
-        // The engine for FLAC files and CD tracks. It shares the tap (VU/visualizers) and
-        // the sink bus with the VLC path; its events funnel into the same handlers.
-        _engine = new PcmPlaybackEngine(_audioOutput.Bus, _audioTap);
-        _engine.TimeChanged += ms => UI(() => HandlePlaybackTime(ms, (long)(CurrentPlayingItem?.Duration?.TotalMilliseconds ?? 0)));
-        _engine.EndReached += () => UI(HandlePlaybackEnded);
-        _engine.EncounteredError += msg => UI(() =>
-        {
-            IsPlaybackLoading = false;
-            _log.Warning("Playback engine error: {Message}", msg);
-            UpdateMainStatus("Couldn't play this — the media source couldn't be opened.");
-        });
-
-        // First-audio signal: libvlc fires Playing as soon as it thinks it has
-        // a Media to play -- often before any PCM has actually reached the tap.
-        // Hook the audio path itself so the loading-state indicator and the
-        // empty LCD time labels persist until sound is genuinely flowing.
-        _audioTap.AudioStarted += () => UI(() =>
-        {
-            IsPlaybackLoading = false;
-            ApplyPendingDuration();
-            // Seek to the saved podcast resume point now that the stream is playable.
-            if (_pendingResumeMs is { } resumeMs)
-            {
-                _pendingResumeMs = null;
-                try
-                {
-                    if (_player.IsSeekable)
-                    {
-                        _player.Time = resumeMs;
-                    }
-                }
-                catch { /* media not seekable yet - leave at start */ }
-            }
-        });
-
-        _player.EndReached += (s, e) => UI(HandlePlaybackEnded);
-
-        _player.Paused += (s, e) => UI(UiShowPaused);
-
-        // Don't clear IsPlaybackLoading on Playing -- libvlc fires it the
-        // instant it has a Media, which can be well before actual audio
-        // reaches the tap. AudioTap.AudioStarted is the precise signal.
-        _player.Playing += (s, e) => UI(UiShowPlaying);
-
-        _player.TimeChanged += (s, e) => UI(() => HandlePlaybackTime(e.Time, _player.Length));
-
-        _player.Stopped += (s, e) => UI(() =>
-        {
-            // A Stop() we issued to switch tracks - keep the loading/barber-pole state and
-            // the now-playing UI we just set for the incoming track.
-            if (_suppressStoppedLoadingClear)
-            {
-                _suppressStoppedLoadingClear = false;
-                return;
-            }
-
-            // The engine stopping VLC as it takes over must not repaint the
-            // stopped UI over the track the engine is about to play.
-            if (EngineActive)
-            {
-                return;
-            }
-
-            UiShowStopped();
-        });
-
-        // libvlc reports open/decode failures asynchronously on this event rather
-        // than throwing from Play(), so without a handler a bad source (a dead
-        // CDN, an unsupported codec, a redirect chain VLC won't follow) failed
-        // silently - the UI just sat there. Surface it.
-        _player.EncounteredError += (s, e) => UI(() =>
-        {
-            IsPlaybackLoading = false;
-            _log.Warning("LibVLC EncounteredError — media source could not be opened");
-            UpdateMainStatus("Couldn't play this — the media source couldn't be opened.");
-        });
-
-        _player.MediaChanged += (s, e) => UI(async () =>
-        {
-            if (e.Media == null)
-            {
-                CurrentTrackLine1 = string.Empty;
-                CurrentTrackLine2 = string.Empty;
-
-                UpdateMainStatus("Ready");
-
-                return;
-            }
-
-            if (CurrentStation != null)
-            {
-                CurrentTrackDuration = "LIVE";
-                CurrentTrackDurationNumber = 0;
-                IsSeekEnabled = false;
-
-                CurrentTrackLine1 = CurrentStation.Title ?? "Unknown Station";
-                CurrentTrackLine2 = FormatTags(CurrentStation.Tags);
-
-                return;
-            }
-
-            // CD tracks set their own display values in ExecutePlayCd - don't overwrite
-            if (CurrentPlayingItem?.Source == "cdda")
-            {
-                if (e.Media != null && e.Media.Duration > 0)
-                {
-                    _pendingDurationMs = e.Media.Duration;
-                    ApplyPendingDuration();
-                }
-                return;
-            }
-
-            // Podcast streams: keep the title/feed we set in PlayPodcastEpisodeStream
-            // and pick up the duration libvlc now has. Stop here so the music
-            // branch below doesn't overwrite the LCD with "Unknown Title".
-            if (_currentPodcastStream is { } ps)
-            {
-                IsSeekEnabled = true;
-
-                if (e.Media != null && e.Media.ParsedStatus != MediaParsedStatus.Done)
-                {
-                    _ = await e.Media.Parse();
-                }
-
-                // Cache duration -- prefer libvlc's measurement, fall back to
-                // the API's reported value for streams libvlc can't measure.
-                // AudioStarted writes it to the LCD when audio actually flows.
-                long? vlcDurMs = e.Media != null && e.Media.Duration > 0 ? e.Media.Duration : null;
-                long apiDurMs = (long)ps.Episode.DurationSec * 1000;
-                _pendingDurationMs = vlcDurMs ?? (apiDurMs > 0 ? apiDurMs : null);
-                ApplyPendingDuration();
-
-                CurrentTrackLine1 = ps.Episode.Title ?? string.Empty;
-                CurrentTrackLine2 = ps.Feed.Title ?? string.Empty;
-                return;
-            }
-
-            // Device tracks: set metadata from the MediaItem (populated during scan),
-            // append the device name to Line2.
-            if (CurrentPlayingItem?.Source?.StartsWith("device:") == true)
-            {
-                IsSeekEnabled = true;
-
-                if (e.Media != null)
-                {
-                    if (e.Media.ParsedStatus != MediaParsedStatus.Done)
-                    {
-                        _ = await e.Media.Parse();
-                    }
-                    _pendingDurationMs = e.Media.Duration > 0
-                        ? e.Media.Duration
-                        : CurrentPlayingItem?.Duration is { TotalMilliseconds: > 0 } deviceKnown ? (long)deviceKnown.TotalMilliseconds : null;
-                    ApplyPendingDuration();
-                }
-
-                var mountPath = CurrentPlayingItem!.Source["device:".Length..];
-                string deviceLabel = mountPath.TrimEnd('\\', '/');
-                if (_connectedDevices.TryGetValue(mountPath, out var dev))
-                {
-                    deviceLabel = dev.Name;
-                }
-
-                CurrentTrackLine1 = CurrentPlayingItem.Title ?? "Unknown Title";
-                var devArtist = CurrentPlayingItem.Artist ?? "Unknown Artist";
-                var devAlbum = CurrentPlayingItem.Album;
-                var devParts = string.IsNullOrWhiteSpace(devAlbum) ? devArtist : $"{devArtist} \u2014 {devAlbum}";
-                CurrentTrackLine2 = $"{devParts} ({deviceLabel})";
-                return;
-            }
-
-            IsSeekEnabled = true;
-
-            if (e.Media.ParsedStatus != MediaParsedStatus.Done)
-            {
-                _ = await e.Media.Parse();
-            }
-
-            // libvlc first, then the item's own known duration - an HTTP share stream
-            // often parses with no duration at all, which took the LCD total (and the
-            // seek bar with it) even though the catalogue delivered the real length.
-            _pendingDurationMs = e.Media.Duration > 0
-                ? e.Media.Duration
-                : CurrentFileItem?.Duration is { TotalMilliseconds: > 0 } known ? (long)known.TotalMilliseconds : null;
-            ApplyPendingDuration();
-
-            CurrentTrackLine1 = CurrentFileItem?.Title ?? "Unknown Title";
-            var artist = CurrentFileItem?.Artist ?? "Unknown Artist";
-            var album = CurrentFileItem?.Album;
-            CurrentTrackLine2 = string.IsNullOrWhiteSpace(album) ? artist : $"{artist} \u2014 {album}";
-        });
-
         // Linux shell integration - GNOME/KDE/XFCE media keys + panel widgets. Failure
         // here is non-fatal: if the session bus isn't reachable the service quietly
         // disables itself and the rest of the app keeps working.
@@ -563,6 +326,133 @@ internal partial class MainWindowViewModel : ObservableObject, IDisposable
             _nowPlaying = mac;
             WireNowPlaying(mac);
         }
+    }
+
+    /// <summary>
+    /// The engine and the tap, and what the window does when the engine reports. No output
+    /// device and no OS integration here: those are <see cref="InitializePlayback"/>'s.
+    /// </summary>
+    private void InitializeEngine()
+    {
+        // The tap sits between the engine and the outputs' volume: volume is applied only in
+        // the sink bus (MasterVolume) and per sink, after the tap, so the FFT analyzer and
+        // the VU meter see the source's real amplitude whatever the volume slider says.
+        _audioTap = new OrgZ.Services.AudioVisualization.AudioTap(_audioOutput.Bus);
+
+        var engine = new PcmPlaybackEngine(_audioOutput.Bus, _audioTap);
+        engine.TimeChanged += (source, ms) => UI(() =>
+        {
+            if (ReferenceEquals(source, _loadedSource))
+            {
+                HandlePlaybackTime(ms, CurrentTrackDurationNumber);
+            }
+        });
+        engine.EndReached += source => UI(() =>
+        {
+            if (ReferenceEquals(source, _loadedSource))
+            {
+                HandlePlaybackEnded();
+            }
+        });
+        engine.EncounteredError += (source, message) => UI(() =>
+        {
+            if (ReferenceEquals(source, _loadedSource))
+            {
+                HandlePlaybackError(message);
+            }
+        });
+        engine.DurationKnown += (source, ms, isEstimate) => UI(() =>
+        {
+            if (ReferenceEquals(source, _loadedSource))
+            {
+                HandleMeasuredDuration(ms, isEstimate);
+            }
+        });
+        _engine = engine;
+
+        // First-audio signal: the engine is "playing" from the moment it is given a source,
+        // which is well before any PCM has reached the tap (a decoder start, a network
+        // connect, a disc that spins up). Hook the audio path itself so the loading-state
+        // indicator and the empty LCD time labels persist until sound is genuinely flowing.
+        _audioTap.AudioStarted += () => UI(() =>
+        {
+            IsPlaybackLoading = false;
+            ApplyPendingDuration();
+        });
+    }
+
+    /// <summary>Test seam: gives a headless window the engine and the tap. It gets no output device; a test adds its own to the bus.</summary>
+    internal void EnablePlaybackForTests()
+    {
+        if (_engine is null)
+        {
+            InitializeEngine();
+        }
+    }
+
+    /// <summary>
+    /// The engine could not open the source, or the source broke off. Decode failures come
+    /// back asynchronously, so without this a bad source (a dead CDN, a codec the decoder
+    /// does not know, a file that is gone) failed silently - the UI just sat there.
+    /// </summary>
+    private void HandlePlaybackError(string message)
+    {
+        IsPlaybackLoading = false;
+
+        // Nobody reads the station's sound any more; its connection would stay open.
+        CloseRadioStream();
+        _log.Warning("Playback engine error: {Message}", message);
+        UpdateMainStatus(FfmpegSource.IsAvailable
+            ? "Couldn't play this — the media source couldn't be opened."
+            : "Couldn't play this — the ffmpeg decoder was not found.");
+    }
+
+    /// <summary>
+    /// The decoder measured how long the sound is. That measure replaces the length the
+    /// library or a feed gave: a feed's number is often wrong, and the seek bar and the
+    /// "finished" rule both follow the total. A length the decoder only worked out from
+    /// the bit rate is a guess, and gives way to a length that is already known.
+    /// </summary>
+    private void HandleMeasuredDuration(long ms, bool isEstimate)
+    {
+        if (CurrentStation != null && _currentPodcastStream == null)
+        {
+            return;
+        }
+
+        if (isEstimate && (_pendingDurationMs > 0 || CurrentTrackDurationNumber > 0))
+        {
+            return;
+        }
+
+        _pendingDurationMs = ms;
+        ApplyPendingDuration();
+    }
+
+    /// <summary>
+    /// Hands a source to the engine and shows the playing state. <see cref="BeginPlayback"/>
+    /// has run before this: what played is stopped and the time tiles are reset.
+    /// </summary>
+    private void StartEngine(PlaybackSource source, long startMs = 0)
+    {
+        _loadedSource = source;
+        _engine!.Play(source, startMs);
+        UiShowPlaying();
+    }
+
+    /// <summary>
+    /// Where a file starts: an audiobook where the listener left it (a position of a few
+    /// seconds is noise, not a place to go back to), else the track's own start time when
+    /// Get Info gave it one.
+    /// </summary>
+    internal static long StartPositionMs(MediaItem item)
+    {
+        if (item.Kind == MediaKind.Audiobook && item.Source == null && item.LastPositionMs > 10_000)
+        {
+            return item.LastPositionMs;
+        }
+
+        return item.UseStartTime && item.StartTime is { } start ? Math.Max(0, (long)start.TotalMilliseconds) : 0;
     }
 
     /// <summary>
@@ -643,7 +533,7 @@ internal partial class MainWindowViewModel : ObservableObject, IDisposable
         }
 
         // In Favorites or other mixed views, infer from what's playing or selected
-        if (CurrentPlayingItem != null && (_player?.IsPlaying == true || _player?.State == LibVLCSharp.Shared.VLCState.Paused))
+        if (CurrentPlayingItem != null && EngineActive)
         {
             return CurrentPlayingItem.Kind;
         }
@@ -666,33 +556,18 @@ internal partial class MainWindowViewModel : ObservableObject, IDisposable
     }
 
     /// <summary>
-    /// Whether playback is loaded but paused, on either engine. Skipping tracks while paused has to
-    /// LAND paused - stepping through a queue looking for something shouldn't start blasting audio.
+    /// Whether playback is loaded but paused. Skipping tracks while paused has to LAND paused -
+    /// stepping through a queue looking for something shouldn't start blasting audio.
     /// </summary>
-    private bool IsPausedNow => IsPausedState(_engine?.IsPaused == true, EngineActive, _player?.State);
-
-    /// <summary>
-    /// Pure form of <see cref="IsPausedNow"/>, so the rule is testable without a live engine.
-    /// The FLAC engine's own paused flag wins when it owns playback; libvlc's state is only
-    /// meaningful when it does.
-    /// </summary>
-    internal static bool IsPausedState(bool flacPaused, bool flacEngineActive, LibVLCSharp.Shared.VLCState? vlcState)
-    {
-        if (flacEngineActive)
-        {
-            return flacPaused;
-        }
-
-        return flacPaused || vlcState == LibVLCSharp.Shared.VLCState.Paused;
-    }
+    private bool IsPausedNow => _engine?.IsPaused == true;
 
     /// <summary>
     /// Set when a track change is initiated from a paused state; consumed by
     /// <see cref="UiShowPlaying"/>, which pauses the newly started track.
     ///
-    /// It pauses on the "playing" transition rather than before starting, because neither engine
-    /// can load a track without starting it - and that transition fires once libvlc has the media
-    /// but before audio reaches the tap, so nothing is actually heard.
+    /// It pauses on the "playing" transition rather than before starting, because the engine
+    /// cannot load a track without starting it - and that transition comes when the engine has
+    /// the source but before audio reaches the tap, so nothing is actually heard.
     /// </summary>
     private bool _pauseWhenNextTrackStarts;
 
@@ -702,7 +577,7 @@ internal partial class MainWindowViewModel : ObservableObject, IDisposable
         EnsurePlaybackReady();
         UI(() =>
         {
-            if (_player == null)
+            if (_engine is not { } engine)
             {
                 return;
             }
@@ -723,7 +598,7 @@ internal partial class MainWindowViewModel : ObservableObject, IDisposable
             var station = CurrentStation;
             if (station != null && _currentPodcastStream == null)
             {
-                if (_player.IsPlaying)
+                if (engine.IsActive)
                 {
                     Stop();
                 }
@@ -736,15 +611,14 @@ internal partial class MainWindowViewModel : ObservableObject, IDisposable
 
             // Anything playing - music, CD, device track, or podcast - pauses. No exceptions,
             // no view checks. This is the line that must never be skipped.
-            if (EngineActive ? _engine!.IsPlaying : _player.IsPlaying)
+            if (engine.IsPlaying)
             {
                 Pause();
                 return;
             }
 
             // Paused or stopped with a track still loaded - resume / restart it.
-            if (_player.State == LibVLCSharp.Shared.VLCState.Paused
-                || _engine?.IsPaused == true
+            if (engine.IsPaused
                 || _currentPodcastStream != null
                 || CurrentFileItem != null
                 || CurrentPlayingItem != null)
@@ -875,21 +749,6 @@ internal partial class MainWindowViewModel : ObservableObject, IDisposable
         ExecutePlayMusic(item);
     }
 
-    /// <summary>
-    /// True when the engine plays this item: a local FLAC file, mono or stereo, with an
-    /// ffmpeg program there to decode it. It comes out at its own bit depth and sample rate.
-    /// Everything else stays on the VLC path.
-    /// </summary>
-    internal static bool CanPlayThroughEngine(MediaItem item)
-    {
-        return item.Kind is MediaKind.Music or MediaKind.Audiobook
-            && item.Source == null
-            && !string.IsNullOrEmpty(item.FilePath)
-            && string.Equals(item.Extension, ".flac", StringComparison.OrdinalIgnoreCase)
-            && item.AudioChannels is null or 1 or 2
-            && FfmpegSource.IsAvailable;
-    }
-
     private void ExecutePlayCd(MediaItem track)
     {
         // The optical drive is held exclusively by the elevated rip helper during a
@@ -910,27 +769,25 @@ internal partial class MainWindowViewModel : ObservableObject, IDisposable
 
         PushNowPlaying(new NowPlayingMetadata(track.Title, track.Artist, track.Album, Duration: track.Duration, ArtBytes: _cdCoverArtBytes));
 
-        var previousRadio = TakeRadioStream();
-        var previousMedia = _currentMedia;
-        var previousHandler = _currentMediaMetaHandler;
-        _currentMediaMetaHandler = null;
-
-        // Windows and Linux: the track's sectors, read from the drive by the engine.
-        var disc = _engine is null ? null : CdSource.FromAddress(track.StreamUrl);
-        if (disc is null)
+        // Windows and Linux: the track's sectors, read from the drive by the engine. macOS:
+        // the track is an AIFF file of the mounted disc. Either way the sound comes off the
+        // disc at about the speed it plays, with seeks on top, so it is read a few seconds
+        // ahead: without that the playback stalls between refills.
+        PlaybackSource? disc = CdSource.FromAddress(track.StreamUrl);
+        if (disc is null && Uri.TryCreate(track.StreamUrl, UriKind.Absolute, out var discFile) && discFile.IsFile)
         {
-            // macOS: the track is an AIFF file of the mounted disc. It reads from the drive
-            // at about the speed it plays, with seek overhead on top, and libvlc's default
-            // file-caching (~300 ms) is not enough - the playback stalls between buffer
-            // refills. 3 s headroom is comfortable.
-            _currentMedia = new LibVLCSharp.Shared.Media(_vlc, track.StreamUrl!, LibVLCSharp.Shared.FromType.FromLocation);
-            _currentMedia.AddOption(":file-caching=3000");
-            _currentMedia.AddOption(":disc-caching=3000");
+            disc = FfmpegSource.ForFile(discFile.LocalPath, readAheadMs: CdSource.ReadAhead);
+        }
+
+        if (disc is null || _engine is null)
+        {
+            _log.Error("The CD track {Title} has no address that can be played: {Address}", track.Title, track.StreamUrl);
+            return;
         }
 
         NewPlaybackEpoch();
         BeginPlayback();
-        // CD track duration comes from the TOC, not libvlc - restore it
+        // CD track duration comes from the TOC, not the decoder - restore it
         // after BeginPlayback clears the LCD time labels so the total time
         // shows up immediately instead of waiting on MediaChanged.
         CurrentTrackDuration = track.Duration?.ToString(@"m\:ss") ?? "--:--";
@@ -943,25 +800,9 @@ internal partial class MainWindowViewModel : ObservableObject, IDisposable
             CurrentTrackTime = FormatHelper.FormatDurationCompact(0);
             CurrentTrackTimeNumber = 0;
         }
-        if (disc is not null)
-        {
-            // VLC hands over: stop it quietly so its Stopped event doesn't repaint the UI
-            // over the incoming track.
-            _currentMedia = null;
-            if (_player.State is VLCState.Opening or VLCState.Buffering or VLCState.Playing or VLCState.Paused)
-            {
-                _suppressStoppedLoadingClear = true;
-                _ = ThreadPool.QueueUserWorkItem(_ => _player.Stop());
-            }
 
-            _engine!.Play(disc);
-        }
-        else if (!_player.Play(_currentMedia!))
-        {
-            // libvlc's Play returns false on a failed native start - a throw-less failure.
-            _log.Error("libvlc Play returned false for {Title}", track.Title);
-        }
-        DeferDispose(previousMedia, previousHandler, previousRadio);
+        SetupNormalization(null);   // a disc track carries no ReplayGain tag
+        StartEngine(disc);
 
         ButtonPlayPauseIcon = ICON_PAUSE;
         ButtonPlayPausePadding = new Avalonia.Thickness(0);
@@ -981,7 +822,7 @@ internal partial class MainWindowViewModel : ObservableObject, IDisposable
 
     // Per-track volume adjustment (positive = boost quiet tracks, negative =
     // tame loud ones).  Combined with the global volume into a single
-    // MasterVolume on the sink bus; LibVLC stays at 100 so the FFT analyzer
+    // MasterVolume on the sink bus, which is after the tap, so the FFT analyzer
     // always sees the source's real amplitude.
     private double _perTrackMultiplier = 1.0;
 
@@ -1032,12 +873,7 @@ internal partial class MainWindowViewModel : ObservableObject, IDisposable
     internal void CurrentTrackTimeNumberPointerReleased()
     {
         isSeeking = false;
-        if (EngineActive)
-        {
-            _engine!.SeekMs(CurrentTrackTimeNumber);
-            return;
-        }
-        _player.Time = CurrentTrackTimeNumber;
+        _engine?.SeekMs(CurrentTrackTimeNumber);
     }
 
     internal void PlayMusicItem(MediaItem? file)
@@ -1045,9 +881,9 @@ internal partial class MainWindowViewModel : ObservableObject, IDisposable
         EnsurePlaybackReady();
 
         // Accepts Music, downloaded Podcast, and Audiobook files -- all local
-        // paths libvlc opens via FromType.FromPath; the only difference is
+        // paths the decoder opens as files; the only difference is
         // metadata routing handled downstream.
-        if (_player == null || file == null || (file.Kind != MediaKind.Music && file.Kind != MediaKind.Podcast && file.Kind != MediaKind.Audiobook))
+        if (_engine == null || file == null || (file.Kind != MediaKind.Music && file.Kind != MediaKind.Podcast && file.Kind != MediaKind.Audiobook))
         {
             return;
         }
@@ -1101,7 +937,7 @@ internal partial class MainWindowViewModel : ObservableObject, IDisposable
     /// <summary>
     /// iTunes "Sound Check": level playback loudness across tracks by applying each track's
     /// ReplayGain as a runtime gain on OrgZ's own sink bus. Because it's a live multiplier on the
-    /// PCM - not a VLC media option, which OrgZ's audio tap bypasses - it takes effect immediately,
+    /// PCM it takes effect immediately,
     /// including when the setting is toggled mid-track, and is deterministic. A local track with no
     /// measured gain yet is analyzed in the background; the instant its gain lands it's applied to
     /// the still-playing track and tagged so next play is precise. Radio/podcast streams carry no
@@ -1167,124 +1003,68 @@ internal partial class MainWindowViewModel : ObservableObject, IDisposable
             artBytes = IPodArtworkReader.LoadThumbnail(file.Source["device:".Length..], dbid);
         }
 
-        // One TagLib open serves both the art and the engine's format probe below.
-        (int SampleRate, int? BitDepth, int Channels)? probed = null;
         if (file.FilePath is { Length: > 0 } artPath)
         {
-            var read = ArtworkSource.ReadArtAndProperties(artPath);
-            artBytes ??= read.Art;
-            probed = (read.SampleRate, read.BitDepth, read.Channels);
+            artBytes ??= ArtworkSource.ReadArtAndProperties(artPath).Art;
         }
 
         CurrentAlbumArt = artBytes != null ? ArtworkSource.BitmapFromBytes(artBytes) : null;
 
         PushNowPlaying(new NowPlayingMetadata(file.Title, file.Artist, file.Album, Duration: file.Duration, ArtUri: string.IsNullOrEmpty(file.FilePath) ? null : new Uri(file.FilePath).AbsoluteUri, ArtBytes: artBytes));
 
-        var previousRadio = TakeRadioStream();
-        var previousMedia = _currentMedia;
-        var previousHandler = _currentMediaMetaHandler;
-        _currentMediaMetaHandler = null;
-
         SetupNormalization(file);
 
-        // Bit-perfect route: local FLAC decodes at native bit depth / sample
-        // rate through the engine. A per-track equalizer preset works on the bus,
-        // after either engine, so it does not decide the route.
-        var useEngine = _engine != null
-            && CanPlayThroughEngine(file);
-
-        // The engine parses the decoder's raw output with the file's exact
-        // bit depth / rate / channel count - guessing corrupts audio. Items
-        // scanned before BitDepth existed take the numbers from the single read
-        // above; if they can't be established, VLC keeps the track.
-        if (useEngine && (file.BitDepth is null or 0 || file.SampleRate is null or 0 || file.AudioChannels is null or 0))
+        // A share's tracks live on another machine: the decoder opens the HTTP location
+        // rather than a path, and keeps real read-ahead - a LAN hop is not a disk read, and
+        // a busy host or a wifi dip must not stutter the track.
+        var fromShare = Services.Sharing.ShareDiscovery.IsShareItem(file);
+        PlaybackSource source;
+        try
         {
-            if (probed is { } p && p.SampleRate > 0)
-            {
-                file.SampleRate = p.SampleRate;
-                file.BitDepth = p.BitDepth;
-                file.AudioChannels = p.Channels;
-            }
-            else
-            {
-                useEngine = false;
-            }
+            source = fromShare
+                ? FfmpegSource.ForAddress(file.StreamUrl!, (int)StreamingBufferMs(1500))
+                : FfmpegSource.ForFile(file.FilePath!);
         }
-        if (useEngine && (file.BitDepth is not (16 or 24 or 32) || file.SampleRate is null or 0 || file.AudioChannels is not (1 or 2)))
+        catch (ArgumentException ex)
         {
-            useEngine = false;
+            _log.Warning(ex, "Not a location that can be played for {Title}", file.Title);
+            UpdateMainStatus("Couldn't play this — the media source couldn't be opened.");
+            return;
         }
 
-        if (useEngine)
+        // Local file - opens instantly, so skip the barber pole. A share has to
+        // reach across the LAN first, so it earns one.
+        var epoch = NewPlaybackEpoch();
+        BeginPlayback(showLoading: fromShare);
+
+        if (fromShare)
         {
-            NewPlaybackEpoch();
-            BeginPlayback(showLoading: false);
-            _lastAudiobookSaveMs = 0;
-
-            // VLC hands over: stop it quietly so its Stopped event doesn't
-            // repaint the UI over the incoming track.
-            _currentMedia = null;
-            if (_player.State is VLCState.Opening or VLCState.Buffering or VLCState.Playing or VLCState.Paused)
-            {
-                _suppressStoppedLoadingClear = true;
-                _ = ThreadPool.QueueUserWorkItem(_ => _player.Stop());
-            }
-
-            long resumeMs = file.Kind == MediaKind.Audiobook && file.Source == null && file.LastPositionMs > 10_000 ? file.LastPositionMs : 0;
-
-            // The MediaChanged handler never fires on this path - set the LCD
-            // and duration directly from the item's scanned metadata.
-            IsSeekEnabled = true;
-            _pendingDurationMs = file.Duration is { } dur && dur.TotalMilliseconds > 0 ? (long)dur.TotalMilliseconds : null;
-            ApplyPendingDuration();
-            CurrentTrackLine1 = file.Title ?? "Unknown Title";
-            var engineArtist = file.Artist ?? "Unknown Artist";
-            CurrentTrackLine2 = string.IsNullOrWhiteSpace(file.Album) ? engineArtist : $"{engineArtist} — {file.Album}";
-
-            _engine!.Play(new FfmpegSource(file.FilePath!, file.SampleRate!.Value), resumeMs);
-            UiShowPlaying();
-            DeferDispose(previousMedia, previousHandler, previousRadio);
+            FireAndForget(LoadShareArtAsync(file, epoch), "share art fetch");
         }
-        else
+
+        _lastAudiobookSaveMs = 0;
+
+        // The LCD and the total come from the item's own metadata (populated by the scan,
+        // or by a share's catalogue). The decoder's measure of the length replaces the
+        // total when it comes: see HandleMeasuredDuration.
+        IsSeekEnabled = true;
+        _pendingDurationMs = file.Duration is { } dur && dur.TotalMilliseconds > 0 ? (long)dur.TotalMilliseconds : null;
+        ApplyPendingDuration();
+        CurrentTrackLine1 = file.Title ?? "Unknown Title";
+        var artist = file.Artist ?? "Unknown Artist";
+        var line2 = string.IsNullOrWhiteSpace(file.Album) ? artist : $"{artist} \u2014 {file.Album}";
+
+        // A track of a connected device says which device it plays from.
+        if (file.Source?.StartsWith("device:") == true)
         {
-            // A share's tracks live on another machine: open the HTTP location rather
-            // than a path, and give libvlc real buffer headroom - a LAN hop is not a
-            // disk read, and a busy host or a wifi dip must not stutter the track.
-            var fromShare = Services.Sharing.ShareDiscovery.IsShareItem(file);
-            if (fromShare)
-            {
-                _currentMedia = new Media(_vlc, file.StreamUrl!, FromType.FromLocation);
-                _currentMedia.AddOption($":network-caching={StreamingBufferMs(1500)}");
-            }
-            else
-            {
-                _currentMedia = new Media(_vlc, file.FilePath!, FromType.FromPath);
-            }
-
-            // Local file - opens instantly, so skip the barber pole. A share has to
-            // reach across the LAN first, so it earns one.
-            var epoch = NewPlaybackEpoch();
-            BeginPlayback(showLoading: fromShare);
-
-            if (fromShare)
-            {
-                FireAndForget(LoadShareArtAsync(file, epoch), "share art fetch");
-            }
-
-            // Audiobooks resume where they left off - same applied-once-audio-starts machinery as
-            // podcast resume. Skip a barely-started position (re-seeking to 0:04 is noise, not resume).
-            if (file.Kind == MediaKind.Audiobook && file.Source == null && file.LastPositionMs > 10_000)
-            {
-                _pendingResumeMs = file.LastPositionMs;
-            }
-            _lastAudiobookSaveMs = 0;
-
-            if (!_player.Play(_currentMedia))
-            {
-                _log.Error("libvlc Play returned false for {Title}", file.Title);
-            }
-            DeferDispose(previousMedia, previousHandler, previousRadio);
+            var mountPath = file.Source["device:".Length..];
+            var deviceLabel = _connectedDevices.TryGetValue(mountPath, out var dev) ? dev.Name : mountPath.TrimEnd('\\', '/');
+            line2 = $"{line2} ({deviceLabel})";
         }
+        CurrentTrackLine2 = line2;
+
+        // An audiobook goes on where the listener left it; a track with a start time starts there.
+        StartEngine(source, StartPositionMs(file));
 
         ApplyPerTrackOptions(file);
 
@@ -1308,48 +1088,28 @@ internal partial class MainWindowViewModel : ObservableObject, IDisposable
         return string.IsNullOrEmpty(location) ? null : location;
     }
 
-    /// <summary>Test seam: runs <paramref name="body"/> the way a playback switch runs, with the switch lock held.</summary>
-    internal void DuringPlaybackSwitchForTests(Action body)
-    {
-        lock (_playbackSwitchLock)
-        {
-            body();
-        }
-    }
-
     /// <summary>
     /// Exposes the audio visualization source to the UI (mini-player VU,
-    /// future shader/script visualizers).  The tap is permanently attached
-    /// to <see cref="_player"/> so spectrum data flows whenever anything
-    /// is playing - consumers just read whenever they need to render.
+    /// future shader/script visualizers).  The engine feeds the tap whatever
+    /// it plays, so spectrum data flows whenever anything is playing -
+    /// consumers just read whenever they need to render.
     /// </summary>
     internal OrgZ.Services.AudioVisualization.IAudioVisualizationSource AudioVisualization => _audioTap;
 
     /// <summary>
-    /// Streams a podcast episode directly from its <c>enclosureUrl</c> without
-    /// requiring a download or subscription. Records the play in
-    /// <see cref="Services.Podcast.PodcastCache"/> so all listens - streamed or
-    /// downloaded - show up in the history.
-    /// </summary>
-    /// <summary>
-    /// Plays a podcast episode. Pass <paramref name="localPath"/> when the
-    /// episode is downloaded; libvlc opens it as a local file. Without it,
-    /// the episode's <c>EnclosureUrl</c> is streamed. Either way the same LCD
-    /// metadata, OS now-playing payload, pause/resume logic, and listen
-    /// tracking apply -- this is the single playback path for podcasts.
-    /// </summary>
-    /// <summary>
-    /// Common pre-roll for every Play* path: clear LCD time labels, arm the
-    /// fast loading indicator, and reset the audio-start tracker so the next
-    /// PCM buffer libvlc delivers cleanly transitions out of the loading state.
-    /// Music / Radio / Podcast / CD all call this before handing libvlc new
-    /// Media, so the visual experience is identical across kinds.
+    /// Common pre-roll for every Play* path: stop what plays, clear LCD time labels, arm
+    /// the fast loading indicator, and reset the audio-start tracker so the next PCM buffer
+    /// cleanly transitions out of the loading state. Music / Radio / Podcast / CD all call
+    /// this before they hand the engine a new source, so the visual experience is identical
+    /// across kinds - and the old audio stops at the click, not when the new source is
+    /// ready: a station connect or a podcast's redirect chain can take seconds, and the
+    /// barber pole runs across all of it.
     /// </summary>
     private void BeginPlayback(bool showLoading = true)
     {
         // Seed the time tiles at 0:00 rather than blanking them - the known total (music,
-        // CD) or measured one (radio/podcast via MediaChanged) overwrites the total a beat
-        // later, but the tiles never flash empty in between.
+        // CD) or the decoder's measured one overwrites the total a beat later, but the
+        // tiles never flash empty in between.
         CurrentTrackTime = FormatHelper.FormatDurationCompact(0);
         CurrentTrackDuration = FormatHelper.FormatDurationCompact(0);
         CurrentTrackTimeNumber = 0;
@@ -1359,108 +1119,29 @@ internal partial class MainWindowViewModel : ObservableObject, IDisposable
         // over USB, downloaded podcasts) open effectively instantly, so the pole would just
         // flicker; those callers pass showLoading: false.
         IsPlaybackLoading = showLoading;
-        // Clear any stale resume target; podcast playback re-sets it right after this.
-        _pendingResumeMs = null;
+        // A total that was waiting for a playback that never got to sound is not this one's.
+        _pendingDurationMs = null;
         _audioTap?.ResetAudioStartTracking();
-        // Whatever starts next owns the audio path - if the bit-perfect engine
-        // was playing, it stops here (its own Play() re-arms it when it's the
-        // one taking over).
+        // Whatever starts next owns the audio path. The engine stops first and the station's
+        // connection closes after it: the other way round, the end of the station's bytes
+        // would reach the decoder and be told as the end of a stream.
         _engine?.Stop();
-    }
-
-    /// <summary>
-    /// Defers disposal of a LibVLC <see cref="Media"/> that's just been replaced
-    /// as <see cref="_currentMedia"/>.  The player's native transition from the
-    /// old Media to the new one completes on a worker thread after
-    /// <see cref="LibVLCSharp.Shared.MediaPlayer.Play(Media)"/> returns; disposing
-    /// the old Media inline can race that transition and corrupt native state
-    /// (manifests as <c>ExecutionEngineException</c> when the user mashes
-    /// Next/Prev faster than the transitions can settle).  Posting the dispose
-    /// to the UI dispatcher at Background priority lets the player claim its
-    /// new ref and release the old one before we free the native handle.
-    /// </summary>
-    private void DeferDispose(Media? media, EventHandler<MediaMetaChangedEventArgs>? metaHandler = null, RadioStreamHandle? radio = null)
-    {
-        if (media == null && radio == null)
-        {
-            return;
-        }
-
-        Dispatcher.UIThread.Post(() =>
-        {
-            // Not under the playback-swap lock. The detach waits for a meta callback that is
-            // running on libVLC's thread, and nothing may hold a lock across that wait. The
-            // Media was replaced before this was posted, and the only reader of its native
-            // handle (ApplyRadioMeta) runs on this same thread and skips a replaced Media,
-            // so nothing reads the handle while it is freed.
-            try
-            {
-                if (media != null)
-                {
-                    if (metaHandler != null)
-                    {
-                        media.MetaChanged -= metaHandler;
-                    }
-                    media.Dispose();
-                }
-            }
-            catch
-            {
-                // Best-effort: the native handle may already be gone if a
-                // previous deferred dispose got there first.
-            }
-            // The MediaInput outlives its Media: by the time the deferred media dispose has
-            // run, VLC's input thread is done with our Read callback and the GCHandle can go.
-            radio?.Dispose();
-        }, DispatcherPriority.Background);
-    }
-
-    /// <summary>
-    /// Takes the current Media out of use and hands it to the caller to free. From the
-    /// moment this returns, a meta event for that Media finds it is not the current one
-    /// and does not read it; a read that was under way has finished. The caller detaches
-    /// and disposes outside the lock, because the detach waits for libVLC's thread.
-    /// </summary>
-    private (Media? Media, EventHandler<MediaMetaChangedEventArgs>? MetaHandler) RetireCurrentMedia()
-    {
-        lock (_playbackSwitchLock)
-        {
-            var retired = (_currentMedia, _currentMediaMetaHandler);
-            _currentMedia = null;
-            _currentMediaMetaHandler = null;
-            return retired;
-        }
+        CloseRadioStream();
     }
 
     private void ClearPlayback()
     {
         // Stopping supersedes any pending async playback (e.g. a podcast resolve or radio
-        // connect in flight). Closing the radio session first unblocks VLC's reader (EOF)
-        // so the Stop below never waits on a starved callback read.
-        var radio = TakeRadioStream();
+        // connect in flight). The engine stops before the station's connection closes, and
+        // stopping it closes its source: the decoder ends, and a disc drive is given back,
+        // which is what frees the CD for ripping (EnsureCdDriveFree).
         NewPlaybackEpoch();
         _engine?.Stop();
+        CloseRadioStream();
+        _loadedSource = null;
         _playbackContext?.Release();
         _playbackContext = null;
         OnPropertyChanged(nameof(PlaybackContextUpcoming));
-
-        // Stop libvlc before releasing the Media object - disposing Media alone
-        // leaves the MediaPlayer pointing at a freed source AND keeps the
-        // backing file handle open, which prevents EnsureCdDriveFree from
-        // actually freeing the CD for ripping.
-        _player.Stop();
-
-        var (media, metaHandler) = RetireCurrentMedia();
-        if (media != null)
-        {
-            if (metaHandler != null)
-            {
-                media.MetaChanged -= metaHandler;
-            }
-            media.Dispose();
-        }
-        // After the Media is gone, VLC is done with the callback input.
-        radio?.Dispose();
 
         // Don't dispose - Avalonia's ref-counted bitmap lifecycle handles cleanup.
         // Explicit Dispose() while a render pass is in flight causes ObjectDisposedException.
@@ -1488,45 +1169,74 @@ internal partial class MainWindowViewModel : ObservableObject, IDisposable
     {
         UI(() =>
         {
-            if (EngineActive)
+            if (_engine is not { } engine)
             {
-                _engine!.Resume();
+                return;
+            }
+
+            if (engine.IsActive)
+            {
+                engine.Resume();
                 UiShowPlaying();
                 return;
             }
-            _player?.Play();
+
+            // Stopped with something still loaded: start it again. A station is tuned in
+            // again (its connection closed with the stop); anything else starts from the top.
+            if (CurrentStation is { } station && _currentPodcastStream == null)
+            {
+                PlayRadioStation(station);
+                return;
+            }
+
+            if (_loadedSource is { } source)
+            {
+                var total = CurrentTrackDurationNumber;
+                BeginPlayback(showLoading: source.ReadAheadMs > 0);
+                _pendingDurationMs = total > 0 ? total : null;
+                ApplyPendingDuration();
+                StartEngine(source);
+            }
         });
     }
 
     internal void Pause()
     {
-        UI(() =>
+        UI(PauseNow);
+    }
+
+    /// <summary>
+    /// Pauses in this call, not in a later one. A track that starts paused (a skip while
+    /// paused) is paused before the engine has read its first sound, so none of it is heard.
+    /// UI thread only.
+    /// </summary>
+    private void PauseNow()
+    {
+        if (EngineActive)
         {
-            if (EngineActive)
-            {
-                _engine!.Pause();
-                UiShowPaused();
-                return;
-            }
-            _player?.Pause();
-        });
+            _engine!.Pause();
+            UiShowPaused();
+        }
     }
 
     internal void Stop()
     {
-        if (EngineActive)
+        UI(() =>
         {
-            _engine!.Stop();
-            UI(UiShowStopped);
-            return;
-        }
-        _ = ThreadPool.QueueUserWorkItem(_ => _player?.Stop());
+            if (EngineActive)
+            {
+                // The engine first, then the station's connection: see BeginPlayback. A
+                // stopped station is tuned in again by Play, so nothing needs the old one.
+                _engine!.Stop();
+                CloseRadioStream();
+                UiShowStopped();
+            }
+        });
     }
 
     // -- Shared playback handlers ---------------------------------------
-    // One body for both engines: libvlc events and the playback engine's events
-    // funnel here so end-of-track chaining, resume persistence, Now Playing
-    // pivots, and per-track stop times behave identically on either path.
+    // The engine's events funnel here: end-of-track chaining, resume persistence,
+    // Now Playing pivots, and per-track stop times.
 
     private long _lastMacNowPlayingPushMs = long.MinValue;
 
@@ -1654,12 +1364,12 @@ internal partial class MainWindowViewModel : ObservableObject, IDisposable
 
     private void UiShowPlaying()
     {
-        // A track change that started from a paused state stays paused. Both engines funnel their
-        // "now playing" transition through here, so this covers libvlc and the FLAC path alike.
+        // A track change that started from a paused state stays paused. Every start goes
+        // through here (StartEngine), so this covers every kind of source.
         if (_pauseWhenNextTrackStarts)
         {
             _pauseWhenNextTrackStarts = false;
-            Pause();
+            PauseNow();
             return;
         }
 
@@ -1673,7 +1383,7 @@ internal partial class MainWindowViewModel : ObservableObject, IDisposable
             }
             else
             {
-                Pause();
+                PauseNow();
             }
             return;
         }
@@ -1720,14 +1430,14 @@ internal partial class MainWindowViewModel : ObservableObject, IDisposable
 
     private void ApplyPerTrackOptions(MediaItem item)
     {
-        // Per-track volume adjustment goes into the sink-bus master volume,
-        // not LibVLC - keeping LibVLC at 100 means the FFT analyzer always
-        // sees the source track's real amplitude regardless of playback gain.
+        // Per-track volume adjustment goes into the sink-bus master volume, after the
+        // tap, so the FFT analyzer always sees the source track's real amplitude
+        // regardless of playback gain.
         _perTrackMultiplier = 1.0 + (item.VolumeAdjustment / 100.0);
         UpdateMasterVolume();
 
-        // Equalizer preset. It is a setting of the bus, so it holds for whichever engine
-        // plays the track. A name no preset has (a hand-edited database) plays with none.
+        // Equalizer preset. It is a setting of the bus, so it holds for every kind of
+        // source. A name no preset has (a hand-edited database) plays with none.
         var equalizer = Services.AudioOutput.EqualizerPresets.ByName(item.EqPreset);
         if (equalizer is null && !string.IsNullOrEmpty(item.EqPreset))
         {
@@ -1735,25 +1445,5 @@ internal partial class MainWindowViewModel : ObservableObject, IDisposable
             _log.Warning("Per-track EQ preset '{Preset}' is not a known preset", item.EqPreset);
         }
         _audioOutput.Bus.Equalizer = equalizer;
-
-        // Start time: seek after a brief delay to let playback begin
-        if (item.UseStartTime && item.StartTime.HasValue)
-        {
-            // Snapshot the engine: it can be torn down during the 100 ms delay, and the old
-            // null-forgiving deref was an NRE inside a discarded task.
-            var engine = _engine;
-            FireAndForget(Task.Run(async () =>
-            {
-                await Task.Delay(100);
-                if (EngineActive)
-                {
-                    engine?.SeekMs((long)item.StartTime.Value.TotalMilliseconds);
-                }
-                else if (_player.IsPlaying)
-                {
-                    _player.Time = (long)item.StartTime.Value.TotalMilliseconds;
-                }
-            }), "start-time seek");
-        }
     }
 }

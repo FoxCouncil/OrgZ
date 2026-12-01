@@ -41,28 +41,6 @@ internal sealed class UxSession : IDisposable
 
         // The share name defaults to the computer's name.
         Settings.Set("OrgZ.Services.Sharing.Name", "OrgZ Library");
-
-        // The running app always has the audio library loaded, and some windows read from it
-        // (the equalizer presets in Get Info). Loaded here so a window shows the same thing
-        // whether or not an earlier test happened to load it.
-        AudioLibraryLoaded = LoadAudioLibrary();
-    }
-
-    /// <summary>False on a computer that has no libVLC. A window that reads from it then shows less than the app does.</summary>
-    public bool AudioLibraryLoaded { get; }
-
-    private static bool LoadAudioLibrary()
-    {
-        try
-        {
-            LibVLCSharp.Shared.Core.Initialize();
-            using var probe = new LibVLCSharp.Shared.Equalizer();
-            return probe.PresetCount > 0;
-        }
-        catch (Exception ex) when (ex is DllNotFoundException or LibVLCSharp.Shared.VLCException or InvalidOperationException or EntryPointNotFoundException)
-        {
-            return false;
-        }
     }
 
     public void Dispose()

@@ -18,7 +18,8 @@ namespace OrgZ.Services;
 ///
 /// The engine feeds the shared <see cref="AudioTap"/>, so the level meter and the
 /// visualizers see the same sound. Events are raised on the pump thread; a caller that
-/// touches the window goes to the UI thread itself.
+/// touches the window goes to the UI thread itself. Each event names the source it is of:
+/// by the time a caller handles one on another thread, another source can be playing.
 /// </summary>
 public sealed class PcmPlaybackEngine : IDisposable
 {
@@ -69,13 +70,23 @@ public sealed class PcmPlaybackEngine : IDisposable
     }
 
     /// <summary>Raised about four times a second from the pump thread with the position.</summary>
-    public event Action<long>? TimeChanged;
+    public event Action<PlaybackSource, long>? TimeChanged;
 
     /// <summary>Raised after the source reached its end and the outputs have played it out.</summary>
-    public event Action? EndReached;
+    public event Action<PlaybackSource>? EndReached;
 
     /// <summary>Raised when the source could not be opened, or stopped early. Playback has ended.</summary>
-    public event Action<string>? EncounteredError;
+    public event Action<PlaybackSource, string>? EncounteredError;
+
+    /// <summary>
+    /// Raised once per start or seek, from the pump thread, when the source has told how long
+    /// the whole sound is: the length in milliseconds, and true when that length is a guess.
+    /// A source with no length (a live stream) never raises it.
+    /// </summary>
+    public event Action<PlaybackSource, long, bool>? DurationKnown;
+
+    /// <summary>True when the loaded source has positions to go to. False with nothing loaded.</summary>
+    public bool CanSeek => _source is { CanSeek: true };
 
     /// <summary>Starts a source. What played before is stopped and dropped from the outputs.</summary>
     public void Play(PlaybackSource source, long startMs = 0)
@@ -108,7 +119,7 @@ public sealed class PcmPlaybackEngine : IDisposable
             _isPaused = true;
             _resumeGate.Reset();
             _bus.PauseAll();
-            _tap.SetExternalPaused(true);
+            _tap.SetPaused(true);
         }
     }
 
@@ -122,7 +133,7 @@ public sealed class PcmPlaybackEngine : IDisposable
             }
 
             _isPaused = false;
-            _tap.SetExternalPaused(false);
+            _tap.SetPaused(false);
             _bus.ResumeAll();
             _resumeGate.Set();
         }
@@ -177,7 +188,7 @@ public sealed class PcmPlaybackEngine : IDisposable
         if (_tapSessionOpen)
         {
             _tapSessionOpen = false;
-            _tap.EndExternalSession();
+            _tap.EndSession();
         }
     }
 
@@ -240,17 +251,26 @@ public sealed class PcmPlaybackEngine : IDisposable
         PcmReader? reader = null;
         try
         {
-            reader = source.Open(startMs);
+            // The thread that carries the sound asks the system for the top of the
+            // user-space priority bands (macOS; nothing elsewhere), so background work is
+            // far less likely to hold it up.
+            ThreadQos.BumpToUserInteractive(_log);
 
-            // Registered under the lock, so a stop that came while the source was opening
-            // (a disc that spun up) finds the reader and closes it.
+            reader = source.Open(startMs);
+            if (source.ReadAheadMs > 0)
+            {
+                reader = new ReadAheadReader(reader, source.ReadAheadMs, source.PrerollMs);
+            }
+
+            // Registered under the lock before the first read, so a stop that comes while the
+            // source still waits for its first sound (a connect, a disc that spins up) finds
+            // the reader and closes it, and that ends the wait.
             if (!Enter(token))
             {
                 reader.Dispose();
                 return;
             }
 
-            AudioFormat format;
             try
             {
                 if (session != _sessionId)
@@ -260,28 +280,20 @@ public sealed class PcmPlaybackEngine : IDisposable
                 }
 
                 _reader = reader;
-                format = reader.Format;
-                Volatile.Write(ref _sampleRate, format.SampleRate);
-                _bus.SetFormat(format);
-
-                if (!_tapSessionOpen)
-                {
-                    _tapSessionOpen = true;
-                    _tap.BeginExternalSession(format);
-                }
             }
             finally
             {
                 Monitor.Exit(_lifecycle);
             }
 
-            _log.Information("Playback pump started: {Source} at {Ms} ms, {Rate} Hz {Bits}-bit", source.Describe(), startMs, format.SampleRate, format.BitsPerSample);
-
-            // About 50 ms of sound per read, in whole frames.
-            var frameBytes = format.BytesPerFrame;
-            var buffer = new byte[Math.Max(frameBytes, format.SampleRate / 20 * frameBytes)];
+            // The format is the source's to tell, and some sources know it only when their
+            // first sound is there. So the outputs are set up at the first sound, not before:
+            // a source that never gives any leaves them as they were.
+            var buffer = new byte[4096];
+            var frameBytes = 0;
             var filled = 0;
             long lastTimeRaise = 0;
+            var durationTold = false;
 
             while (!token.IsCancellationRequested)
             {
@@ -294,6 +306,52 @@ public sealed class PcmPlaybackEngine : IDisposable
                 }
 
                 filled += read;
+
+                if (frameBytes == 0)
+                {
+                    if (!Enter(token))
+                    {
+                        return;
+                    }
+
+                    AudioFormat format;
+                    try
+                    {
+                        if (session != _sessionId)
+                        {
+                            return;
+                        }
+
+                        format = reader.Format;
+                        Volatile.Write(ref _sampleRate, format.SampleRate);
+                        _bus.SetFormat(format);
+
+                        if (!_tapSessionOpen)
+                        {
+                            _tapSessionOpen = true;
+                            _tap.BeginSession(format);
+                        }
+                    }
+                    finally
+                    {
+                        Monitor.Exit(_lifecycle);
+                    }
+
+                    _log.Information("Playback pump started: {Source} at {Ms} ms, {Rate} Hz {Bits}-bit", source.Describe(), startMs, format.SampleRate, format.BitsPerSample);
+
+                    // About 50 ms of sound per read from here on, in whole frames.
+                    frameBytes = format.BytesPerFrame;
+                    var grown = new byte[Math.Max(filled, Math.Max(frameBytes, format.SampleRate / 20 * frameBytes))];
+                    Array.Copy(buffer, grown, filled);
+                    buffer = grown;
+                }
+
+                if (!durationTold && reader.DurationMs is { } duration)
+                {
+                    durationTold = true;
+                    DurationKnown?.Invoke(source, duration, reader.DurationIsEstimate);
+                }
+
                 var whole = filled - (filled % frameBytes);
                 if (whole == 0)
                 {
@@ -310,7 +368,7 @@ public sealed class PcmPlaybackEngine : IDisposable
                 var chunk = buffer.AsSpan(0, whole);
                 var pts = TimeMs * 1000;
                 _bus.Write(chunk);
-                _tap.OnExternalAudio(chunk, pts);
+                _tap.OnAudio(chunk, pts);
                 Interlocked.Add(ref _framesDelivered, whole / frameBytes);
 
                 filled -= whole;
@@ -323,7 +381,7 @@ public sealed class PcmPlaybackEngine : IDisposable
                 if (now - lastTimeRaise >= 250)
                 {
                     lastTimeRaise = now;
-                    TimeChanged?.Invoke(TimeMs);
+                    TimeChanged?.Invoke(source, TimeMs);
                 }
             }
 
@@ -363,13 +421,13 @@ public sealed class PcmPlaybackEngine : IDisposable
 
             if (failure is null)
             {
-                TimeChanged?.Invoke(TimeMs);
-                EndReached?.Invoke();
+                TimeChanged?.Invoke(source, TimeMs);
+                EndReached?.Invoke(source);
             }
             else
             {
                 _log.Error("Playback of {Source} stopped early: {Failure}", source.Describe(), failure);
-                EncounteredError?.Invoke(failure);
+                EncounteredError?.Invoke(source, failure);
             }
         }
         catch (OperationCanceledException)
@@ -406,7 +464,7 @@ public sealed class PcmPlaybackEngine : IDisposable
             }
 
             reader?.Dispose();
-            EncounteredError?.Invoke(ex.Message);
+            EncounteredError?.Invoke(source, ex.Message);
         }
     }
 

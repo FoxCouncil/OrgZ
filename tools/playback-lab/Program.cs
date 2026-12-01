@@ -3,20 +3,19 @@
 using System.Buffers.Binary;
 using System.Diagnostics;
 using System.Globalization;
-using LibVLCSharp.Shared;
-using OrgZ.Services;
 using OrgZ.Services.AudioOutput;
-using OrgZ.Services.AudioVisualization;
 
 namespace OrgZ.PlaybackLab;
 
 /// <summary>
-/// Measures an ffmpeg-fed playback engine against libVLC, through the audio bus of the app.
+/// Measures playback from an ffmpeg process, through the audio bus of the app: start, seek,
+/// where a seek lands, the join of two tracks, a radio stream, a file on a web server.
 ///
-///   make &lt;folder&gt;                  writes the test files with ffmpeg
-///   measure &lt;folder&gt; [--no-vlc]    runs every measurement and prints the tables
-///   presets                        prints the equalizer presets libVLC has
-///   http &lt;folder&gt; [--no-vlc]       plays a file from a web server on this computer: redirects, a seek
+///   make &lt;folder&gt;       writes the test files with ffmpeg
+///   measure &lt;folder&gt;    runs every measurement and prints the tables
+///   http &lt;folder&gt;       plays a file from a web server on this computer: redirects, a seek
+///
+/// An ffmpeg build other than the one that ships is measured with --ffmpeg &lt;path&gt;.
 ///
 /// The test signal is a tone that rises 400 Hz each second from 200 Hz. The pitch of what
 /// comes out after a seek says where in the file the engine landed.
@@ -28,10 +27,6 @@ internal static class Program
     private const double HzPerSecond = 400;
 
     private static string _ffmpeg = "ffmpeg";
-    private static string? _vlcFolder;
-
-    [System.Runtime.InteropServices.DllImport("libc")]
-    private static extern int setenv(string name, string value, int overwrite);
 
     private static int Main(string[] args)
     {
@@ -39,7 +34,6 @@ internal static class Program
 
         var explicitFfmpeg = OptionValue(args, "--ffmpeg");
         _ffmpeg = explicitFfmpeg ?? BundledFfmpeg() ?? "ffmpeg";
-        _vlcFolder = OptionValue(args, "--vlc");
 
         if (args.Length >= 2 && args[0] == "make")
         {
@@ -48,20 +42,15 @@ internal static class Program
 
         if (args.Length >= 2 && args[0] == "measure")
         {
-            return Measure(args[1], !args.Contains("--no-vlc"));
-        }
-
-        if (args.Length >= 1 && args[0] == "presets")
-        {
-            return Presets();
+            return Measure(args[1]);
         }
 
         if (args.Length >= 2 && args[0] == "http")
         {
-            return Http(args[1], !args.Contains("--no-vlc"));
+            return Http(args[1]);
         }
 
-        Console.WriteLine("usage: PlaybackLab make <folder> | measure <folder> [--no-vlc] | presets   [--ffmpeg <path>] [--vlc <folder of libvlc>]");
+        Console.WriteLine("usage: PlaybackLab make <folder> | measure <folder> | http <folder>   [--ffmpeg <path>]");
         return 2;
     }
 
@@ -165,9 +154,8 @@ internal static class Program
         new("wma.wma", 44100, 16, false),
     ];
 
-    private static int Measure(string folder, bool withVlc)
+    private static int Measure(string folder)
     {
-        long beforeVlc = 0;
         Console.WriteLine($"system   {System.Runtime.InteropServices.RuntimeInformation.OSDescription} {System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture}");
         Console.WriteLine($"ffmpeg   {_ffmpeg} ({new FileInfo(_ffmpeg).Length / 1048576.0:0.0} MB)");
 
@@ -191,60 +179,6 @@ internal static class Program
             Radio(engine, sink, folder);
         }
 
-        if (!withVlc)
-        {
-            return 0;
-        }
-
-        Console.WriteLine();
-        LibVLC vlc;
-        using (var self = Process.GetCurrentProcess())
-        {
-            beforeVlc = self.WorkingSet64;
-        }
-        var init = Stopwatch.StartNew();
-        try
-        {
-            if (_vlcFolder is not null)
-            {
-                // libVLC looks for its plugins next to the program that loaded it. A copy in a
-                // folder of its own is told where they are, before it starts. The variable is
-                // set in the C library: on macOS the runtime's own setter comes too late.
-                setenv("VLC_PLUGIN_PATH", Path.Combine(Path.GetDirectoryName(_vlcFolder.TrimEnd('/'))!, "plugins"), 1);
-                Core.Initialize(_vlcFolder);
-            }
-            else
-            {
-                Core.Initialize();
-            }
-            vlc = new LibVLC();
-        }
-        catch (Exception ex)
-        {
-            Console.WriteLine($"ENGINE: libVLC is not available here ({ex.GetType().Name}: {ex.Message})");
-            return 0;
-        }
-        init.Stop();
-
-        Console.WriteLine($"ENGINE: libVLC {vlc.Version}   (load and start: {init.ElapsedMilliseconds} ms; this process held {beforeVlc / 1048576.0:0.0} MB before libVLC was loaded)");
-        Header();
-        using var player = new MediaPlayer(vlc) { Volume = 100 };
-        using var tap = new AudioTap(bus);
-        tap.Attach(player);
-
-        foreach (var file in Files)
-        {
-            Row(file, MeasureVlc(vlc, player, sink, In(folder, file.Name), file, folder));
-        }
-
-        Console.WriteLine();
-        VlcJoin(vlc, player, sink, folder, "join-a.flac", "join-b.flac");
-        VlcJoin(vlc, player, sink, folder, "join-a.mp3", "join-b.mp3");
-        Console.WriteLine();
-        VlcRadio(vlc, player, sink, folder);
-
-        player.Stop();
-        vlc.Dispose();
         return 0;
     }
 
@@ -350,70 +284,6 @@ internal static class Program
         }
 
         return (all.ToArray(), cpu, peak);
-    }
-
-    private static Result MeasureVlc(LibVLC vlc, MediaPlayer player, TimingSink sink, string path, FileUnderTest file, string folder)
-    {
-        List<double?> starts = [];
-        List<double?> seeks = [];
-        List<double?> errors = [];
-        var format = default(AudioFormat);
-
-        for (var run = 0; run < Runs; run++)
-        {
-            using var media = new Media(vlc, path, FromType.FromPath);
-            sink.Arm();
-            player.Play(media);
-            starts.Add(sink.WaitForFirstWrite(TimeSpan.FromSeconds(10)));
-
-            Thread.Sleep(1200);
-            var flushes = sink.Flushes;
-            sink.Arm();
-            player.Time = 5000;
-            var seekMs = sink.WaitForFirstWrite(TimeSpan.FromSeconds(10), flushes);
-            seeks.Add(seekMs);
-            Thread.Sleep(400);
-            var afterSeek = sink.Pcm();
-            format = sink.CurrentFormat!.Value;
-            StopAndWait(player);
-
-            errors.Add(seekMs is null ? null : PositionMs(afterSeek, format) - 5000);
-        }
-
-        var start = Median(starts);
-        var seek = Median(seeks);
-        var landed = (Median(errors) ?? double.NaN) + 5000;
-
-        // The whole file in real time: libVLC decodes at the speed it plays.
-        using var whole = new Media(vlc, path, FromType.FromPath);
-        using var ended = new ManualResetEventSlim();
-        void OnEnd(object? s, EventArgs e) => ended.Set();
-        player.EndReached += OnEnd;
-        var own = Process.GetCurrentProcess();
-        var cpuBefore = own.TotalProcessorTime;
-        sink.Arm();
-        player.Play(whole);
-        ended.Wait(TimeSpan.FromSeconds(Seconds + 10));
-        Thread.Sleep(600);
-        own.Refresh();
-        var cpu = own.TotalProcessorTime - cpuBefore;
-        player.EndReached -= OnEnd;
-        var pcm = sink.PcmSinceArm();
-        format = sink.CurrentFormat!.Value;
-        StopAndWait(player);
-        own.Refresh();
-
-        var frames = pcm.Length / format.BytesPerFrame;
-        return new Result(start, seek, landed - 5000, format.BitsPerSample, format.SampleRate, frames, (long)(Seconds * format.SampleRate),
-            Compare(pcm, format.BitsPerSample, folder, file), cpu.TotalMilliseconds / Seconds, own.WorkingSet64 / 1048576.0);
-    }
-
-    private static void StopAndWait(MediaPlayer player)
-    {
-        // Stop from another thread, as the app does: libVLC must not be stopped from its own callback thread.
-        var done = Task.Run(player.Stop);
-        done.Wait(TimeSpan.FromSeconds(5));
-        Thread.Sleep(150);
     }
 
     /// <summary>
@@ -579,31 +449,6 @@ internal static class Program
         return true;
     }
 
-    private static void VlcJoin(LibVLC vlc, MediaPlayer player, TimingSink sink, string folder, string a, string b)
-    {
-        using var first = new Media(vlc, In(folder, a), FromType.FromPath);
-        using var second = new Media(vlc, In(folder, b), FromType.FromPath);
-        using var ended = new ManualResetEventSlim();
-        long endedAt = 0;
-        void OnEnd(object? s, EventArgs e)
-        {
-            endedAt = Stopwatch.GetTimestamp();
-            ended.Set();
-        }
-
-        player.EndReached += OnEnd;
-        player.Play(first);
-        ended.Wait(TimeSpan.FromSeconds(20));
-        player.EndReached -= OnEnd;
-
-        sink.Arm();
-        Task.Run(() => player.Play(second)).Wait(TimeSpan.FromSeconds(5));
-        sink.WaitForFirstWrite(TimeSpan.FromSeconds(10));
-        var gap = Stopwatch.GetElapsedTime(endedAt, sink.FirstWriteAt).TotalMilliseconds;
-        StopAndWait(player);
-        Console.WriteLine($"JOIN (libVLC) {a} + {b}, next one started at the end: {gap:0} ms of silence between them");
-    }
-
     // ── A radio stream ────────────────────────────────────────
 
     /// <summary>Gives a file out at the speed a station sends it, after a first burst as a station gives.</summary>
@@ -671,54 +516,9 @@ internal static class Program
         }
     }
 
-    private static void VlcRadio(LibVLC vlc, MediaPlayer player, TimingSink sink, string folder)
-    {
-        Console.WriteLine("RADIO (libVLC through the app's pipe input). Time to the first sound, ms");
-        Console.WriteLine($"  {"stream",-14} {"burst",-14} {"file-caching=300",24} {"file-caching=3000",24}");
-        foreach (var (file, _, rate) in Stations)
-        {
-            var data = File.ReadAllBytes(In(folder, file));
-            foreach (var (label, burst) in new[] { ("none", 0), ("2 s of bytes", rate * 2) })
-            {
-                var times = new List<double?>();
-                foreach (var caching in new[] { 300, 3000 })
-                {
-                    var pipe = new AudioPipe();
-                    using var stop = new CancellationTokenSource();
-                    var station = new StationStream(data, rate, burst);
-                    var feeder = Task.Run(() =>
-                    {
-                        var chunk = new byte[4096];
-                        int read;
-                        while (!stop.IsCancellationRequested && (read = station.Read(chunk, 0, chunk.Length)) > 0)
-                        {
-                            if (!pipe.Write(chunk.AsSpan(0, read).ToArray(), stop.Token))
-                            {
-                                break;
-                            }
-                        }
-                        pipe.Complete();
-                    });
-
-                    using var input = new PipeMediaInput(pipe);
-                    using var media = new Media(vlc, input);
-                    media.AddOption($":file-caching={caching}");
-                    sink.Arm();
-                    player.Play(media);
-                    times.Add(sink.WaitForFirstWrite(TimeSpan.FromSeconds(15)));
-                    StopAndWait(player);
-                    stop.Cancel();
-                    feeder.Wait(TimeSpan.FromSeconds(2));
-                }
-
-                Console.WriteLine($"  {file,-14} {label,-14} {times[0],24:0} {times[1],24:0}");
-            }
-        }
-    }
-
     // ── A file on a web server (a podcast episode) ────────────
 
-    private static int Http(string folder, bool withVlc)
+    private static int Http(string folder)
     {
         using var site = new LoopbackSite(File.ReadAllBytes(In(folder, "mp3-vbr.mp3")), "audio/mpeg");
         using var bus = new AudioSinkBus();
@@ -751,63 +551,6 @@ internal static class Program
             }
         }
 
-        if (!withVlc)
-        {
-            return 0;
-        }
-
-        LibVLC vlc;
-        try
-        {
-            if (_vlcFolder is not null)
-            {
-                setenv("VLC_PLUGIN_PATH", Path.Combine(Path.GetDirectoryName(_vlcFolder.TrimEnd('/'))!, "plugins"), 1);
-                Core.Initialize(_vlcFolder);
-            }
-            else
-            {
-                Core.Initialize();
-            }
-            vlc = new LibVLC();
-        }
-        catch (Exception ex)
-        {
-            Console.WriteLine($"  libVLC is not available here ({ex.GetType().Name})");
-            return 0;
-        }
-
-        using var player = new MediaPlayer(vlc) { Volume = 100 };
-        using var tap = new AudioTap(bus);
-        tap.Attach(player);
-
-        foreach (var hops in new[] { 0, 5, 12, 25 })
-        {
-            var url = site.Url(hops == 0 ? "/file" : $"/hop/{hops}");
-            using var media = new Media(vlc, url, FromType.FromLocation);
-            site.TakeRequests();
-            sink.Arm();
-            player.Play(media);
-            var start = sink.WaitForFirstWrite(TimeSpan.FromSeconds(10));
-
-            double? seek = null;
-            var error = double.NaN;
-            if (start is not null)
-            {
-                Thread.Sleep(800);
-                site.TakeRequests();
-                var flushes = sink.Flushes;
-                sink.Arm();
-                player.Time = 5000;
-                seek = sink.WaitForFirstWrite(TimeSpan.FromSeconds(10), flushes);
-                Thread.Sleep(400);
-                error = seek is null ? double.NaN : PositionMs(sink.Pcm(), sink.CurrentFormat!.Value) - 5000;
-            }
-
-            StopAndWait(player);
-            Console.WriteLine($"  {"libVLC",-8} {hops,9} {start,9:0} {seek,8:0} {error,9:0}  {Ranges(site.TakeRequests())}");
-        }
-
-        vlc.Dispose();
         return 0;
     }
 
@@ -815,32 +558,5 @@ internal static class Program
     {
         var withRange = requests.Count(r => r.Contains('['));
         return $"{requests.Count} ({withRange} with a byte range)";
-    }
-
-    // ── The equalizer presets ─────────────────────────────────
-
-    private static int Presets()
-    {
-        Core.Initialize();
-        using var probe = new Equalizer();
-        Console.WriteLine($"bands: {probe.BandCount}; presets: {probe.PresetCount}");
-        Console.Write("band Hz:");
-        for (uint band = 0; band < probe.BandCount; band++)
-        {
-            Console.Write(" " + probe.BandFrequency(band).ToString("0.#"));
-        }
-        Console.WriteLine();
-
-        for (uint preset = 0; preset < probe.PresetCount; preset++)
-        {
-            using var eq = new Equalizer(preset);
-            Console.Write($"{probe.PresetName(preset),-22} preamp {eq.Preamp,5:0.0} :");
-            for (uint band = 0; band < eq.BandCount; band++)
-            {
-                Console.Write(" " + eq.Amp(band).ToString("0.0").PadLeft(6));
-            }
-            Console.WriteLine();
-        }
-        return 0;
     }
 }

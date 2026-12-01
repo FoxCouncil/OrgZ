@@ -8,7 +8,6 @@ using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform;
 using Avalonia.Platform.Storage;
-using LibVLCSharp.Shared;
 using OrgZ.Services.Audiobooks;
 using OrgZ.Services.DeviceHelper;
 using System.Net.Http;
@@ -21,34 +20,28 @@ internal partial class MainWindowViewModel : ObservableObject, IDisposable
 {
     // Coalesces rapid radio-station clicks. Each click cancels the previous
     // pending switch and schedules a fresh one; only the final click survives
-    // the debounce window. Pairs with _playbackSwitchLock for race-safety
-    // against libvlc's worker thread mid-transition.
+    // the debounce window.
     private CancellationTokenSource? _radioSwitchCts;
 
     // Radio is single-connection: a StreamSession owns the upstream pull (ICY de-interleave
-    // or HLS client), pumps clean audio to VLC through PipeMediaInput, and raises titles off
-    // the same bytes - which are injected into the playing Media via SetMeta, firing the
-    // same MetaChanged event the radio handler already consumes. VLC never opens a network
-    // connection for radio. The handle pairs the session with its MediaInput so teardown
-    // can order them around the Media's own deferred dispose.
-    private sealed record RadioStreamHandle(StreamSession Session, PipeMediaInput Input) : IDisposable
-    {
-        public void Dispose()
-        {
-            Session.Dispose();
-            Input.Dispose();
-        }
-    }
+    // or HLS client), pumps clean audio through an AudioPipe into the decoder's standard
+    // input, and raises titles off the same bytes. Nothing else opens a network connection
+    // for radio.
+    private StreamSession? _radioStream;
 
-    private RadioStreamHandle? _radioStream;
+    // The artwork address of the station's current track, so a title change with the same
+    // picture does not fetch it again.
+    private string? _radioTrackArtUrl;
 
-    /// <summary>Detaches the current radio stream and closes its upstream connection NOW; the returned handle's MediaInput still needs disposal after its Media (via DeferDispose).</summary>
-    private RadioStreamHandle? TakeRadioStream()
+    /// <summary>
+    /// Closes the current station's upstream connection now. The caller has stopped the
+    /// engine first, so the end of the station's bytes is not taken for the end of a stream.
+    /// </summary>
+    private void CloseRadioStream()
     {
-        var handle = _radioStream;
+        var session = _radioStream;
         _radioStream = null;
-        handle?.Session.Dispose();
-        return handle;
+        session?.Dispose();
     }
 
     // -- Radio Filters --
@@ -92,7 +85,7 @@ internal partial class MainWindowViewModel : ObservableObject, IDisposable
     internal void PlayRadioStation(MediaItem? station)
     {
         EnsurePlaybackReady();
-        if (_player == null || station == null || station.Kind != MediaKind.Radio || string.IsNullOrEmpty(station.StreamUrl))
+        if (_engine == null || station == null || station.Kind != MediaKind.Radio || string.IsNullOrEmpty(station.StreamUrl))
         {
             return;
         }
@@ -161,22 +154,15 @@ internal partial class MainWindowViewModel : ObservableObject, IDisposable
             Helpers.TaskObserver.FireAndForget(LoadFaviconAsync(station.FaviconUrl), "station favicon");
         }
 
-        // Stop the outgoing station HERE, not at the swap. Connecting is real network work
-        // (redirects, playlist walks, TLS) that can run for seconds, and the previous
-        // station's audio used to keep playing across all of it - the user picked a new
-        // station and kept hearing the old one until the new one finished loading.
-        // Suppressing the Stopped event keeps the barber pole running continuously instead
-        // of blinking off, the same way the podcast resolve does it below.
-        if (_player is { } outgoing && outgoing.State is VLCState.Opening or VLCState.Buffering or VLCState.Playing or VLCState.Paused)
-        {
-            _suppressStoppedLoadingClear = true;
-            outgoing.Stop();
-        }
-
-        // Connecting is real network work (redirects, playlist walks, TLS) done by OUR
-        // StreamSession now, not libvlc - so it runs async with the podcast pattern:
-        // epoch-stamp the request, show loading immediately, re-check the epoch when the
-        // session lands so a superseded connect can't hijack whatever plays by then.
+        // BeginPlayback stops the outgoing station HERE, not at the swap. Connecting is real
+        // network work (redirects, playlist walks, TLS) that can run for seconds, and the
+        // previous station's audio used to keep playing across all of it - the user picked
+        // a new station and kept hearing the old one until the new one finished loading.
+        // The barber pole runs from here until the new station's audio starts.
+        //
+        // The connect is done by OUR StreamSession, so it runs async with the podcast
+        // pattern: epoch-stamp the request, show loading immediately, re-check the epoch
+        // when the session lands so a superseded connect can't hijack whatever plays by then.
         var epoch = NewPlaybackEpoch();
         BeginPlayback();
         FireAndForget(ConnectRadioAsync(station, epoch), "radio connect");
@@ -244,113 +230,51 @@ internal partial class MainWindowViewModel : ObservableObject, IDisposable
     }
 
     /// <summary>
-    /// The handler for a radio Media's meta changes.
-    ///
-    /// libVLC raises the event on the thread that changed the value: the UI thread for a
-    /// title the session injects with SetMeta, libVLC's input thread for a picture embedded
-    /// in the stream (ogg, flac). On libVLC's thread the event lock of that Media is held,
-    /// and three things wait for that thread or that lock: Stop, Play(next) (it joins the
-    /// input thread of the Media it replaces) and an event detach. A handler that waits
-    /// there for a lock the switching thread holds never gets it, and the window hangs.
-    ///
-    /// So on libVLC's thread the handler does nothing that can wait: no lock, no read of
-    /// the native handle. It notes which value changed and returns, and the UI thread
-    /// reads the value. An event raised on the UI thread itself (SetMeta) reads the value
-    /// at once, as it was set. Either way the value is shown from a posted UI job, and a
-    /// late event for a Media that was replaced finds it is not the current one and
-    /// leaves it alone.
+    /// Shows what a station plays now: the title and the picture its session read off the
+    /// stream, or the station's own name and picture for null (an ad or talk break, or a
+    /// stream that stopped naming its tracks). UI thread only.
     /// </summary>
-    private EventHandler<MediaMetaChangedEventArgs> RadioMetaHandler(Media thisMedia) => (_, e) =>
+    private void ShowRadioNowPlaying(StreamNowPlaying? nowPlaying)
     {
-        var changed = e.MetadataType;
-        if (changed is not (MetadataType.ArtworkURL or MetadataType.NowPlaying))
+        if (nowPlaying is null)
         {
+            _radioTrackArtUrl = null;
+            RestoreStationBranding();
+            Helpers.TaskObserver.FireAndForget(LoadRadioTrackArtAsync(null), "radio track art");
             return;
         }
 
-        if (Dispatcher.UIThread.CheckAccess())
+        // Per-track artwork (iHeart EXTINF). A track with none after one that had it: the
+        // station favicon returns, which LoadRadioTrackArtAsync does for null.
+        if (nowPlaying.ArtUrl != _radioTrackArtUrl)
         {
-            if (TryReadRadioMeta(thisMedia, changed, out var value))
-            {
-                UI(() => ShowRadioMeta(thisMedia, changed, value));
-            }
-        }
-        else
-        {
-            UI(() =>
-            {
-                if (TryReadRadioMeta(thisMedia, changed, out var value))
-                {
-                    ShowRadioMeta(thisMedia, changed, value);
-                }
-            });
-        }
-    };
-
-    /// <summary>
-    /// Reads a meta value of a radio Media. UI thread only. False when the Media is not
-    /// the current one: it may be freed already, so its native handle is not read.
-    /// </summary>
-    private bool TryReadRadioMeta(Media thisMedia, MetadataType changed, out string? value)
-    {
-        // ClearPlayback and Dispose retire the current Media under this lock before they
-        // free it, so a Media that is still the current one here is not freed during the read.
-        lock (_playbackSwitchLock)
-        {
-            if (!ReferenceEquals(_currentMedia, thisMedia))
-            {
-                value = null;
-                return false;
-            }
-
-            value = thisMedia.Meta(changed);
-            return true;
-        }
-    }
-
-    /// <summary>Shows a radio Media's changed value. UI thread only.</summary>
-    private void ShowRadioMeta(Media thisMedia, MetadataType changed, string? value)
-    {
-        // Re-check: a station switch could have landed between the read and this job.
-        if (!ReferenceEquals(_currentMedia, thisMedia))
-        {
-            return;
+            _radioTrackArtUrl = nowPlaying.ArtUrl;
+            Helpers.TaskObserver.FireAndForget(LoadRadioTrackArtAsync(nowPlaying.ArtUrl), "radio track art");
         }
 
-        // Per-track artwork: injected by the session (iHeart EXTINF) or set by VLC itself
-        // when the stream embeds pictures (ogg/flac -> file:// art-cache URL). Empty/absent
-        // means this track has none - fall back to the station favicon.
-        if (changed == MetadataType.ArtworkURL)
+        if (string.IsNullOrWhiteSpace(nowPlaying.Title))
         {
-            Helpers.TaskObserver.FireAndForget(LoadRadioTrackArtAsync(value), "radio track art");
-            return;
-        }
-
-        if (string.IsNullOrWhiteSpace(value))
-        {
-            // VLC clearing its own meta (startup, stream transitions) - breaks no longer
-            // ride this channel (SetMeta rejects empties). Idempotent branding restore,
-            // harmless at tune-in.
+            // Idempotent branding restore, harmless at tune-in.
             RestoreStationBranding();
             return;
         }
 
         // iHeart-style streams pad titles with tracking attributes - scrub before display.
-        var nowPlaying = IcyMetadata.CleanStreamTitle(value);
+        var cleaned = IcyMetadata.CleanStreamTitle(nowPlaying.Title);
 
-        UpdateMainStatus($"Playing: {nowPlaying}");
+        UpdateMainStatus($"Playing: {cleaned}");
 
         string? artist = null;
-        string? title = nowPlaying;
+        string? title = cleaned;
 
-        var dashIdx = nowPlaying.IndexOf(" - ", StringComparison.Ordinal);
+        var dashIdx = cleaned.IndexOf(" - ", StringComparison.Ordinal);
         if (dashIdx > 0)
         {
-            artist = nowPlaying[..dashIdx].Trim();
-            title = nowPlaying[(dashIdx + 3)..].Trim();
+            artist = cleaned[..dashIdx].Trim();
+            title = cleaned[(dashIdx + 3)..].Trim();
         }
 
-        CurrentTrackLine1 = title ?? nowPlaying;
+        CurrentTrackLine1 = title ?? cleaned;
         CurrentTrackLine2 = artist ?? string.Empty;
 
         // Carry the art that's currently showing (per-track cover or the station favicon) -
@@ -360,125 +284,51 @@ internal partial class MainWindowViewModel : ObservableObject, IDisposable
     }
 
     /// <summary>
-    /// Test seam: makes <paramref name="media"/> the current radio Media with the handler a
-    /// real station gets, without a player or a network session.
-    /// </summary>
-    internal void AdoptRadioMediaForTests(Media media)
-    {
-        lock (_playbackSwitchLock)
-        {
-            _currentMedia = media;
-            _currentMediaMetaHandler = RadioMetaHandler(media);
-            media.MetaChanged += _currentMediaMetaHandler;
-        }
-    }
-
-    /// <summary>
-    /// Atomic swap onto a live session: VLC reads the session's audio through a
-    /// PipeMediaInput instead of opening its own connection. The lock keeps any concurrent
-    /// path out of the swap, exactly like the URL-based path this replaces.
+    /// Starts the engine on a live session: the decoder reads the session's audio from its
+    /// standard input in place of a network connection of its own. UI thread.
     /// </summary>
     private void StartRadioPlayback(StreamSession session)
     {
-        lock (_playbackSwitchLock)
+        // The outgoing station was stopped and closed when this one was picked
+        // (BeginPlayback), a whole network connect ago.
+        CloseRadioStream();
+        _radioStream = session;
+        _radioTrackArtUrl = null;
+
+        var pipe = session.StartPumping();
+        SetupNormalization(null);   // radio stream: no ReplayGain tag, plays unmodified
+
+        if (CurrentStation is { } station)
         {
-            var previousMedia = _currentMedia;
-            var previousHandler = _currentMediaMetaHandler;
-            var previousRadio = _radioStream;
-            previousRadio?.Session.Dispose();   // old station's upstream closes NOW, not when GC gets around to it
+            CurrentTrackDuration = "LIVE";
+            CurrentTrackDurationNumber = 0;
+            IsSeekEnabled = false;
 
-            var pipe = session.StartPumping();
-            var input = new PipeMediaInput(pipe);
-            _radioStream = new RadioStreamHandle(session, input);
+            CurrentTrackLine1 = station.Title ?? "Unknown Station";
+            CurrentTrackLine2 = FormatTags(station.Tags);
+        }
 
-            _currentMedia = new Media(_vlc, input);
-            SetupNormalization(null);   // radio stream: no ReplayGain tag, plays unmodified
+        // The read-ahead is the stream's cushion against a network that stalls (Settings >
+        // Playback > Streaming Buffer Size; Medium = 3 s, matching the CD path). The session
+        // is the network client, with its own reconnect logic.
+        StartEngine(FfmpegSource.ForLive(pipe, (int)StreamingBufferMs(3000)));
 
-            // Callback media reads through libvlc's imem-style access, so file-caching is
-            // the buffering knob (network-caching only governs VLC's own network access,
-            // which radio no longer uses - the session is the network client, with its own
-            // reconnect logic replacing :http-reconnect). Medium = 3s, matching the CD path.
-            _currentMedia.AddOption($":file-caching={StreamingBufferMs(3000)}");
-
-            var thisMedia = _currentMedia;
-            var handler = RadioMetaHandler(thisMedia);
-            thisMedia.MetaChanged += handler;
-            _currentMediaMetaHandler = handler;
-
-            // No Stop() immediately before this Play(). libvlcsharp's Stop+Play back to back
-            // is two native transitions in a row and is more crash-prone than the single
-            // transition Play(newMedia) performs internally. ExecutePlayRadio does stop the
-            // outgoing station, but at the click - a whole network connect earlier - so the
-            // two transitions are never adjacent. The 120 ms debounce in PlayRadioStation +
-            // the lock here + the deferred dispose is the safe combination.
-            if (!_player.Play(thisMedia))
+        // Now-playing parsed off the same connection the audio rides, guarded against
+        // station switches - an update that lands after this session was replaced must not
+        // stamp its successor.
+        session.NowPlayingChanged += nowPlaying => UI(() =>
+        {
+            if (ReferenceEquals(_radioStream, session))
             {
-                _log.Error("libvlc Play returned false for radio session");
+                ShowRadioNowPlaying(nowPlaying);
             }
+        });
 
-            // Now-playing parsed off the same connection the audio rides, injected on the
-            // UI thread under the swap lock, guarded against station switches - an update
-            // that lands after this Media is gone must not stamp its successor (or touch a
-            // disposed native handle). Real titles and covers ride SetMeta so the handler
-            // above stays the consumer for demuxed AND injected values alike (ArtworkURL is
-            // the same slot VLC fills when a stream embeds pictures). CLEAR states are the
-            // exception: LibVLCSharp's SetMeta throws ArgumentNullException on null AND
-            // empty strings (it killed the curator once), so ad breaks and art-less tracks
-            // bypass the meta channel and restore station branding / favicon directly.
-            string? lastInjectedArt = null;
-            session.NowPlayingChanged += nowPlaying => UI(() =>
-            {
-                var revertArt = false;
-                lock (_playbackSwitchLock)
-                {
-                    if (!ReferenceEquals(_currentMedia, thisMedia))
-                    {
-                        return;
-                    }
-                    if (nowPlaying != null)
-                    {
-                        if (nowPlaying.ArtUrl != lastInjectedArt)
-                        {
-                            lastInjectedArt = nowPlaying.ArtUrl;
-                            if (nowPlaying.ArtUrl != null)
-                            {
-                                thisMedia.SetMeta(MetadataType.ArtworkURL, nowPlaying.ArtUrl);
-                            }
-                            else
-                            {
-                                revertArt = true;   // track with art → track without: favicon returns
-                            }
-                        }
-                        thisMedia.SetMeta(MetadataType.NowPlaying, nowPlaying.Title);
-                    }
-                }
-
-                // Outside the lock - these touch UI state and kick off fetches.
-                if (nowPlaying == null)
-                {
-                    lastInjectedArt = null;
-                    RestoreStationBranding();
-                    Helpers.TaskObserver.FireAndForget(LoadRadioTrackArtAsync(null), "radio track art");
-                }
-                else if (revertArt)
-                {
-                    Helpers.TaskObserver.FireAndForget(LoadRadioTrackArtAsync(null), "radio track art");
-                }
-            });
-
-            // A fast station can deliver its first now-playing between StartPumping and the
-            // subscription above; the session keeps it in Facts, so stamp it now.
-            if (session.Facts.LiveTitle is { } earlyTitle)
-            {
-                if (session.Facts.LiveArtUrl is { } earlyArt)
-                {
-                    lastInjectedArt = earlyArt;
-                    thisMedia.SetMeta(MetadataType.ArtworkURL, earlyArt);
-                }
-                thisMedia.SetMeta(MetadataType.NowPlaying, earlyTitle);
-            }
-
-            DeferDispose(previousMedia, previousHandler, previousRadio);
+        // A fast station can deliver its first now-playing between StartPumping and the
+        // subscription above; the session keeps it in Facts, so show it now.
+        if (session.Facts.LiveTitle is { } earlyTitle)
+        {
+            ShowRadioNowPlaying(new StreamNowPlaying(earlyTitle, session.Facts.LiveArtUrl));
         }
     }
 

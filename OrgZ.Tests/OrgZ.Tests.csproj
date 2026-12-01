@@ -51,6 +51,28 @@
 		</Content>
 	</ItemGroup>
 
+	<!-- The playback tests run the real decoder. The test host gets the ffmpeg build that
+	     ships with OrgZ for this system, when it has been fetched (scripts/fetch-encoders.ps1),
+	     in the same place the app has it: tools/ next to the program. With none there, the
+	     tests use one on the path, and skip with a reason when there is none at all. -->
+	<PropertyGroup>
+		<DecoderRid>$([System.Runtime.InteropServices.RuntimeInformation]::RuntimeIdentifier)</DecoderRid>
+	</PropertyGroup>
+	<ItemGroup>
+		<TestDecoderBinary Include="..\tools\$(DecoderRid)\ffmpeg*" />
+	</ItemGroup>
+	<Target Name="CopyDecoderForTests"
+	        AfterTargets="Build"
+	        Inputs="@(TestDecoderBinary)"
+	        Outputs="@(TestDecoderBinary->'$(OutDir)tools\%(Filename)%(Extension)')">
+		<Copy SourceFiles="@(TestDecoderBinary)"
+		      DestinationFolder="$(OutDir)tools"
+		      SkipUnchangedFiles="true" />
+		<Exec Command="chmod +x &quot;$(OutDir)tools&quot;/*"
+		      Condition="'@(TestDecoderBinary)' != '' And !$([MSBuild]::IsOSPlatform('Windows'))"
+		      IgnoreExitCode="true" />
+	</Target>
+
 	<ItemGroup>
 		<Using Include="Xunit" />
 		<Using Include="OrgZ.Models" />

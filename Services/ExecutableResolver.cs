@@ -43,6 +43,25 @@ internal static class ExecutableResolver
     }
 
     /// <summary>
+    /// The copy bundled with the app when there is one, else one on PATH, else null. For a
+    /// tool whose exact build matters to what the user gets: playback is measured against the
+    /// ffmpeg build OrgZ ships (where a seek lands, which options it knows), so that build
+    /// plays when it is there. An install with no bundled copy (a distribution's package)
+    /// plays with the system's.
+    /// </summary>
+    public static string? FindBundledFirst(string name)
+    {
+        var fileName = WithPlatformExtension(name);
+        var bundled = Path.Combine(AppContext.BaseDirectory, "tools", fileName);
+        if (File.Exists(bundled))
+        {
+            return bundled;
+        }
+
+        return TryFindOnPath(fileName, out var onPath) ? onPath : null;
+    }
+
+    /// <summary>
     /// Like <see cref="Find"/>, but returns the bare executable name when the tool is nowhere to
     /// be found, so a subsequent <c>Process.Start</c> raises the missing-tool error itself (which
     /// the encoder ctor rewrites into a user-facing "install flac/lame" message).

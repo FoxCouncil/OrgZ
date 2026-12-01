@@ -7,7 +7,7 @@ library/device data, regenerable when the UI changes.
 It bootstraps the real `App` headless (Skia → correct theme/fonts/icons) and
 isolates `Settings`, `LibraryDb` and `App.FolderPath` to temp directories, so
 nothing reads or writes the developer's own library, playlists or image cache.
-Full-window shots use `new MainWindow(screenshotMode: true)` (skips LibVLC, audio
+Full-window shots use `new MainWindow(screenshotMode: true)` (skips playback, audio
 output, device detection, and the live library scan).
 
 Music metadata is real Eurobeat (eurobeat.online, CC BY 4.0) with Mandie NRG /

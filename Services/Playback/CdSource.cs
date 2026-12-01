@@ -44,6 +44,15 @@ public sealed class CdSource : PlaybackSource
 
     public override string Describe() => $"CD {_name} sectors {_startLba}+{_sectorCount}";
 
+    /// <summary>
+    /// How far a disc is read ahead of the output, in milliseconds. A drive gives the sound
+    /// at about the speed it plays, with a pause each time it moves to another place, so
+    /// with nothing held the sound stalls between reads.
+    /// </summary>
+    public const int ReadAhead = 3000;
+
+    public override int ReadAheadMs => ReadAhead;
+
     private const string Scheme = "cdtrack:";
 
     /// <summary>

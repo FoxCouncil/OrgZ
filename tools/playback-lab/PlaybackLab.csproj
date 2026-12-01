@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
-  <!-- Lab for the playback engine study: measures an ffmpeg-fed engine against libVLC on the
-       same files, through the audio bus the app ships. Makes no sound: the output is a sink
+  <!-- Lab for playback from an ffmpeg process: measures start, seek, joins, radio and web
+       files on made test files, through the audio bus the app ships. Makes no sound: the output is a sink
        that records and times what it is given.
        NOT part of the app build (OrgZ.csproj excludes tools/**); build/run on its own.
        Run with no arguments for usage. -->
