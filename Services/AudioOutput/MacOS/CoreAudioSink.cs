@@ -253,15 +253,13 @@ internal sealed class CoreAudioSink : IAudioSink
             return;
         }
 
-        // Slice the incoming PCM into pool-buffer-sized chunks so an LVC
-        // callback larger than our 100ms allocation no longer drops the tail.
-        // Empirically LibVLC's S16 callback can deliver up to ~4096 frames
-        // (≈93ms) but spikes higher on format transitions.
+        // Slice the incoming PCM into pool-buffer-sized chunks so a write
+        // larger than our 100ms allocation does not drop its tail.
         int written = 0;
         while (written < pcm.Length)
         {
-            // Wait for the AudioQueue callback to return a buffer. SetAudioCallbacks works
-            // on backpressure: the LibVLC decoder thread is supposed to block here while
+            // Wait for the AudioQueue callback to return a buffer. Playback works
+            // on backpressure: the engine's pump thread is supposed to block here while
             // playback drains the pool. Dropping samples on timeout caused audible speed
             // wobble. Monitor.Wait (pulsed by OnBufferComplete) replaces a 2ms poll that
             // burned ~500 lock acquisitions a second on the audio thread in steady state.
@@ -362,8 +360,8 @@ internal sealed class CoreAudioSink : IAudioSink
 
         // Delay AudioQueueStart until we've buffered enough audio that the
         // hardware never sees an immediate underrun. Three pool buffers ≈
-        // 300ms - well past the device wake-up transient and any LibVLC
-        // first-callback variance, but short enough that play feels instant.
+        // 300ms - well past the device wake-up transient and any
+        // variance in the first writes, but short enough that play feels instant.
         if (!_started && _bufferedSinceStart >= 3)
         {
             lock (_lifecycle)

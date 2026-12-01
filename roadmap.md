@@ -10,7 +10,7 @@ Zero build warnings, gated per commit.
 
 ## Before v1
 
-- [ ] Intel macOS build. Matrix, signing, libvlc, update channel and encoder hashes are all
+- [ ] Intel macOS build. Matrix, signing, update channel and encoder hashes are all
       wired; ffmpeg/flac/lame were cross-built for x86_64 on the Apple Silicon Mac. Remaining:
       upload the three `*-osx-x64` assets to the `encoders-1` release (until then the build
       fetch fails, because a vendored tool that will not download is a hard error under CI),

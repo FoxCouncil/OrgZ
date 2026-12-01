@@ -205,7 +205,7 @@ internal sealed class HapCryptoStream : Stream
     /// A REAL synchronous read - it must not defer to the async path.
     ///
     /// The RTSP handshake runs on its own thread precisely so it can't be delayed by a busy
-    /// thread pool (in the app, LibVLC and the UI keep the pool busy; in a test process
+    /// thread pool (in the app, playback and the UI keep the pool busy; in a test process
     /// nothing does). Bouncing through ReadAsync here would put the completion straight
     /// back on the pool and reintroduce exactly the stall this avoids.
     /// </summary>

@@ -5,7 +5,7 @@ using Xunit;
 namespace OrgZ.Tests;
 
 /// <summary>
-/// Serializes the tests that bind real sockets, run libvlc, or drive the process-global
+/// Serializes the tests that bind real sockets, or drive the process-global
 /// <c>ShareStreamRelay</c>. xUnit runs test CLASSES in parallel by default, and these
 /// share mutable process state (the relay's static listener + share map) and compete for
 /// the same loopback/multicast resources - concurrently, on a multi-NIC dev box, they

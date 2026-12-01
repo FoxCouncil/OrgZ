@@ -19,8 +19,8 @@ internal sealed class WaveOutSink : IAudioSink
     // standing latency.  Smaller is better for pause/seek responsiveness, but
     // we need enough headroom that occasional scheduler hiccups don't cause
     // underruns.  The bus-side aggregation is what makes the per-write size
-    // trustworthy - raw LibVLC callbacks can be as small as ~6ms for hi-res
-    // sources, which starved this ring and underran into audible garbage.
+    // trustworthy - a single read from a source can be as small as a few
+    // milliseconds, and writes of that size once starved this ring and underran into audible garbage.
     private const int RingSize = 4;
 
     private readonly uint _deviceId;

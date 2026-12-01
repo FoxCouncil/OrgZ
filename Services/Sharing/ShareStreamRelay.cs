@@ -11,7 +11,7 @@ namespace OrgZ.Services.Sharing;
 /// <summary>
 /// The client's loopback doorway to TLS shares: a tiny local HTTP server that forwards
 /// each request to the remote share over pinned TLS. Everything that consumes share
-/// URLs - libvlc most of all, which cannot be taught to accept a self-signed
+/// URLs - the decoder program most of all, which does not know the pinned
 /// certificate - talks plain HTTP to 127.0.0.1 and never learns TLS exists. One relay,
 /// every mounted share, started on first use.
 /// </summary>

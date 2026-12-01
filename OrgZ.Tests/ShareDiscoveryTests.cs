@@ -96,7 +96,7 @@ public class ShareDiscoveryTests
 
         var item = Assert.Single(ShareDiscovery.ParseCatalogue(json, Share));
 
-        // libvlc picks a demuxer far more reliably when the location looks like a file.
+        // A player picks a demuxer far more reliably when the location looks like a file.
         Assert.Equal("http://192.168.1.50:7391/stream/abc.flac", item.StreamUrl);
         Assert.Equal(".flac", item.Extension);
     }

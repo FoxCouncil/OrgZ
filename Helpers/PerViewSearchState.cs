@@ -27,7 +27,7 @@ internal static class AlbumTrackSort
 /// <summary>
 /// Pure dictionary logic for per-sidebar-view search text. Stored as its own small helper
 /// so the save-on-leave / restore-on-enter semantics can be unit-tested without needing
-/// a fully-constructed MainWindowViewModel (which pulls in Avalonia and LibVLC).
+/// a fully-constructed MainWindowViewModel (which pulls in Avalonia and the playback engine).
 ///
 /// The MainWindowViewModel owns an instance + a suppression flag; this class just
 /// handles the dictionary side so we can assert the shape in tests.

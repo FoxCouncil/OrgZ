@@ -1115,7 +1115,7 @@ internal sealed class AirPlay2Session : IDisposable
         //
         // The receiver queries this clock while it is processing SETUP, and withholds its
         // SETUP reply until we answer. Running the responder on the pool meant that in the
-        // app - where LibVLC and the UI keep the pool busy - the reply could be delayed past
+        // app - where playback and the UI keep the pool busy - the reply could be delayed past
         // the receiver's patience, so SETUP simply never came back. The same code answered
         // instantly from a test process with an idle pool, which is exactly why this only
         // ever failed inside OrgZ.

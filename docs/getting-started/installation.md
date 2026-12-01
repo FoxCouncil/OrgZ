@@ -52,7 +52,7 @@ the [Download](../download.md) page and follow the tab below.
     | `OrgZ-osx-x64-Setup.pkg` | Intel Mac. Normal install into `/Applications`. |
     | `OrgZ-osx-x64-Portable.zip` | Intel Mac, no-install `OrgZ.app`. |
 
-    `libvlc` is bundled inside the app, so playback works with no extra setup.
+    The `ffmpeg` that plays your music is inside the app, so there is nothing else to set up.
 
     1. Download the `.pkg` for your architecture.
     2. Double-click it and follow Installer. The package is signed with a Developer
@@ -69,8 +69,8 @@ the [Download](../download.md) page and follow the tab below.
 
     **Architecture:** x64 · **Format:** AppImage
 
-    OrgZ is distributed as a single self-contained `OrgZ.AppImage`. `libvlc` for
-    playback and static `ffmpeg`, `flac`, and `lame` binaries for ripping and
+    OrgZ is distributed as a single self-contained `OrgZ.AppImage`. Static
+    `ffmpeg`, `flac`, and `lame` binaries for playback, ripping and
     transcoding all travel inside it, so there is nothing to install first. It also
     carries the two X11 session libraries (`libICE`, `libSM`) for a system that has
     none; where the system has its own, those are used. Audio plays through
@@ -90,9 +90,9 @@ the [Download](../download.md) page and follow the tab below.
         sudo apt install libfuse2      # Debian / Ubuntu
         ```
 
-    3. If it exits without opening a window, VLC is missing (see above). OrgZ
-       says so on stderr and - where `zenity` or `kdialog` is installed - in a
-       dialog. Either way the reason is in the log:
+    3. If it exits without opening a window, OrgZ says why on stderr and - where
+       `zenity` or `kdialog` is installed - in a dialog. Either way the reason is
+       in the log:
 
         ```bash
         tail ~/.local/state/OrgZ/logs/orgz-*.log

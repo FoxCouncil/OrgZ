@@ -107,7 +107,7 @@ internal sealed class TimingSink : IAudioSink
         }
     }
 
-    /// <summary>Everything that came since Arm. A flush does not empty it: libVLC flushes at the end of a file.</summary>
+    /// <summary>Everything that came since Arm. A flush does not empty it.</summary>
     public byte[] PcmSinceArm()
     {
         lock (_gate)

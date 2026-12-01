@@ -7,7 +7,7 @@ namespace OrgZ.Tests;
 
 /// <summary>
 /// NOTICE.md tells a user which third-party packages are in OrgZ and at which version; for
-/// the LGPL ones (libVLC, TagLib) that statement is a licence duty. The versions are read
+/// the LGPL one (TagLib) that statement is a licence duty. The versions are read
 /// here from the project file that builds the app and compared with the document, so a
 /// package upgrade that forgets the document fails a test.
 /// </summary>

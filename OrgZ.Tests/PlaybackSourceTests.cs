@@ -212,7 +212,9 @@ public sealed class PlaybackSourceTests : IDisposable
 
     private static void NeedsFfmpeg() => Skip.IfNot(FfmpegSource.IsAvailable, "No ffmpeg program on this system: not in the tools folder of the test host and not on the path.");
 
-    private static int[] DecodersRunning() => [.. System.Diagnostics.Process.GetProcessesByName("ffmpeg").Select(process => process.Id)];
+    /// <summary>The decoder process that this reader started, and no other one that runs on the computer.</summary>
+    private static System.Diagnostics.Process DecoderOf(PcmReader reader)
+        => System.Diagnostics.Process.GetProcessById(Assert.IsType<FfmpegSource.Reader>(reader).DecoderId);
 
     /// <summary>A WAV whose sample number n holds n (left) and n + 1 (right), cut to the sample size.</summary>
     private string CountingWav(string name, int rate, int bits, int channels, int frames)
@@ -762,18 +764,17 @@ public sealed class PlaybackSourceTests : IDisposable
                 }
             }
         });
-        var before = DecodersRunning();
 
         var reader = FfmpegSource.ForLive(pipe, readAheadMs: 0).Open(0);
         Assert.Equal(4096, ReadExactly(reader, 4096));
-        var mine = System.Diagnostics.Process.GetProcessesByName("ffmpeg").Where(process => !before.Contains(process.Id)).ToList();
-        Assert.NotEmpty(mine);
+        using var decoder = DecoderOf(reader);
+        Assert.False(decoder.HasExited);
 
         var clock = System.Diagnostics.Stopwatch.StartNew();
         reader.Dispose();
 
         Assert.True(clock.ElapsedMilliseconds < 2500, $"closing took {clock.ElapsedMilliseconds} ms");
-        Assert.All(mine, process => Assert.True(process.WaitForExit(5000), $"ffmpeg {process.Id} is still running"));
+        Assert.True(decoder.WaitForExit(5000), "the decoder is still running");
         Assert.False(pipe.IsCompleted);
 
         onAir.Cancel();
@@ -793,17 +794,16 @@ public sealed class PlaybackSourceTests : IDisposable
     {
         NeedsFfmpeg();
         var path = CountingWav("long.wav", 44100, 16, channels: 2, frames: 44100 * 60);
-        var before = System.Diagnostics.Process.GetProcessesByName("ffmpeg").Select(p => p.Id).ToHashSet();
 
         var reader = FfmpegSource.ForFile(path).Open(0);
         Assert.Equal(4096, ReadExactly(reader, 4096));
-        var mine = System.Diagnostics.Process.GetProcessesByName("ffmpeg").Where(p => !before.Contains(p.Id)).ToList();
-        Assert.NotEmpty(mine);
+        using var decoder = DecoderOf(reader);
+        Assert.False(decoder.HasExited);
 
         reader.Dispose();
 
         // The decoder had a minute of sound to give and was held by a full pipe: it is gone now.
-        Assert.All(mine, process => Assert.True(process.WaitForExit(5000), $"ffmpeg {process.Id} is still running"));
+        Assert.True(decoder.WaitForExit(5000), "the decoder is still running");
     }
 
     private static int ReadExactly(PcmReader reader, int count)

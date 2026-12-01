@@ -10,7 +10,7 @@ namespace OrgZ.Services.AudioOutput.AirPlay;
 /// classic RAOP, and AirPlay 2 for a receiver that demands pairing. Both carry the same
 /// 352-frame packets, so the queue and the pump below are shared.
 ///
-/// The bus calls <see cref="Write"/> from LibVLC's audio thread and expects it to return
+/// The bus calls <see cref="Write"/> from the playback engine's pump thread and expects it to return
 /// immediately, but RAOP has to be paced in real time - so writes land in a bounded
 /// channel and a pump task drains it into 352-frame packets. The channel is bounded and
 /// drops the OLDEST buffer when full: a stalled network must never back-pressure the
@@ -437,7 +437,7 @@ internal sealed class AirPlaySink : IAudioSink, IRemoteControllableSink
     ///
     /// This is what keeps playback at 1x. A local sink paces the decoder by blocking in
     /// its own write; AirPlay has no such clock, so when it is the ONLY output an
-    /// always-accepting Write let LibVLC decode as fast as it could read the file - the
+    /// always-accepting Write let the decoder run as fast as it could read the file - the
     /// track raced to the end in seconds while the speaker played the first few. Making a
     /// full queue block borrows the receiver's real-time drain as the clock.
     ///
@@ -498,7 +498,7 @@ internal sealed class AirPlaySink : IAudioSink, IRemoteControllableSink
 
             case (AudioSampleEncoding.IeeeFloat, 32):
             {
-                // LibVLC's tap hands us normalized floats; clamp before scaling so an
+                // Normalized floats; clamp before scaling so an
                 // inter-sample peak above 1.0 wraps to full scale instead of to silence.
                 for (var i = 0; i + 4 <= source.Length; i += 4)
                 {
@@ -1238,7 +1238,7 @@ internal sealed class AirPlaySink : IAudioSink, IRemoteControllableSink
 
     /// <summary>
     /// Lets the queue drain so the tail of a track isn't cut. Bounded - a wedged receiver
-    /// must not hang LibVLC's drain callback forever.
+    /// must not hang the end of a track forever.
     /// </summary>
     public void Drain()
     {

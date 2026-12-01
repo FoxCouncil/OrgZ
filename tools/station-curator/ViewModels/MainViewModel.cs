@@ -675,9 +675,7 @@ public partial class MainViewModel : ObservableObject
         _player.Play(url);
     }
 
-    // One source of truth: LibVLC's MetaChanged. Titles the demuxer can't read (https ICY,
-    // HLS timed-ID3) are injected into the Media by the player's sidecar and arrive here
-    // through the exact same event.
+    // Titles come from the one connection the audio rides, through the player's event.
     private void OnNowPlayingMeta(string? title)
     {
         if (_nowPlayingBase.Length == 0)

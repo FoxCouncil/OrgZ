@@ -7,7 +7,7 @@ namespace OrgZ.Tests;
 /// <summary>
 /// Tests the pure-function helpers inside <see cref="MainWindowViewModel"/> that
 /// power the "Send to Device" feature. Exercising the full async method would need
-/// a live VM with LibVLC and Avalonia; the helpers are the part that has real logic
+/// a live VM with Avalonia; the helpers are the part that has real logic
 /// to get wrong, so we isolate and cover them.
 /// </summary>
 public class SendPlaylistToDeviceHelperTests

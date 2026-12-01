@@ -62,13 +62,12 @@ public sealed record StreamNowPlaying(string Title, string? ArtUrl);
 ///    one side, StreamTitle events out the other, codec sniffed from the first bytes;
 ///  - raw ICY (SHOUTcast v1): same, over a hand-rolled HTTP/1.0 socket;
 ///  - HLS: WE are the client - variant pick, playlist refresh, one fetch per segment,
-///    timed ID3 parsed from the same bytes VLC is about to play, AES-128 decrypted inline.
+///    timed ID3 parsed from the same bytes that are about to play, AES-128 decrypted inline.
 ///
 /// Consumption is either <see cref="CompleteProbeAsync"/> (bounded sample → facts → close;
 /// the curator's probe path) or <see cref="StartPumping"/> (live audio into an
-/// <see cref="AudioPipe"/> for a <see cref="PipeMediaInput"/>-backed Media; upstream drops
-/// reconnect transparently). LibVLC never touches the network for radio - which also fixes
-/// its HTTP/2 ICY blindness and HLS timed-ID3 deafness outright.
+/// <see cref="AudioPipe"/> that feeds the decoder, see <see cref="FfmpegSource.ForLive"/>;
+/// upstream drops reconnect transparently). The decoder never touches the network for radio.
 /// </summary>
 public sealed class StreamSession : IDisposable
 {
@@ -503,7 +502,7 @@ public sealed class StreamSession : IDisposable
 
     // -- Playback mode: live pump into the AudioPipe, reconnecting across upstream drops --
 
-    /// <summary>Starts the pump and returns the pipe a <see cref="PipeMediaInput"/> should read. Call once, only when <see cref="IsLive"/>.</summary>
+    /// <summary>Starts the pump and returns the pipe the decoder should be fed from. Call once, only when <see cref="IsLive"/>.</summary>
     public AudioPipe StartPumping()
     {
         ThrowIfConsumed();
@@ -590,7 +589,7 @@ public sealed class StreamSession : IDisposable
             }
             catch (PipeClosedException)
             {
-                return; // VLC side ended (station switch) - nothing to reconnect for
+                return; // the playing side ended (station switch) - nothing to reconnect for
             }
             catch (Exception ex)
             {
@@ -794,7 +793,7 @@ public sealed class StreamSession : IDisposable
                 }
                 Facts.TuneInMs ??= (int)_tuneIn.ElapsedMilliseconds;
 
-                // The same bytes VLC is about to play carry the metadata - scan, then pump.
+                // The same bytes that are about to play carry the metadata - scan, then pump.
                 // iHeart/revma: now-playing (and per-track art) rides the chunklist's EXTINF
                 // attributes in plaintext, music spots only - ad/talk spots carry junk and
                 // are filtered by Segment.NowPlaying. An in-segment ID3 title still wins,
@@ -957,7 +956,7 @@ public sealed class StreamSession : IDisposable
         return iv;
     }
 
-    /// <summary>Packed-audio segments front their ES with ID3 tags (timestamp PRIV + optional text frames) - VLC wants the bare elementary stream.</summary>
+    /// <summary>Packed-audio segments front their ES with ID3 tags (timestamp PRIV + optional text frames) - the decoder gets the bare elementary stream.</summary>
     internal static byte[] StripLeadingId3(byte[] segment)
     {
         var offset = 0;
@@ -1005,7 +1004,7 @@ public sealed class StreamSession : IDisposable
     public void Dispose()
     {
         // Idempotent by contract: teardown paths legitimately dispose twice (close-the-
-        // upstream-now at swap time, then again with the deferred MediaInput dispose).
+        // upstream-now at swap time, and can be called again at any time).
         if (Interlocked.Exchange(ref _disposed, 1) != 0)
         {
             return;

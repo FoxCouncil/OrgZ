@@ -15,13 +15,6 @@
 		<DefineConstants>$(DefineConstants);WINDOWS</DefineConstants>
 		<BuiltInComInteropSupport>true</BuiltInComInteropSupport>
 		<ApplicationManifest>app.manifest</ApplicationManifest>
-		<!-- The libVLC package copies its natives for all three Windows processor types into an
-		     AnyCPU build, and a release for win-x64 carried 196 MB of the other two. OrgZ is a
-		     64-bit program, so the 32-bit copy is never loaded; a build for one processor type
-		     takes only that type. A build with no type named (the dev loop) keeps x64 and arm64. -->
-		<VlcWindowsX86Enabled>false</VlcWindowsX86Enabled>
-		<VlcWindowsArm64Enabled Condition="'$(RuntimeIdentifier)' == 'win-x64'">false</VlcWindowsArm64Enabled>
-		<VlcWindowsX64Enabled Condition="'$(RuntimeIdentifier)' == 'win-arm64'">false</VlcWindowsX64Enabled>
 	</PropertyGroup>
 	<ItemGroup>
 		<AvaloniaResource Include="Assets\**" />
@@ -71,7 +64,6 @@
 			<PrivateAssets Condition="'$(Configuration)' != 'Debug'">All</PrivateAssets>
 		</PackageReference>
 		<PackageReference Include="CommunityToolkit.Mvvm" Version="8.4.2" />
-		<PackageReference Include="LibVLCSharp" Version="3.10.2" />
 		<PackageReference Include="Optris.Icons.Avalonia" Version="12.2.1" />
 		<PackageReference Include="Optris.Icons.Avalonia.FontAwesome" Version="12.2.1" />
 		<PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.15" />
@@ -94,7 +86,6 @@
 		     0.0.x client against a 1.2.x feed is a mismatched pair nobody tests. 1.2.110 also has
 		     a real net10.0 target, where 0.0.1298 topped out at net8.0. -->
 		<PackageReference Include="Velopack" Version="1.2.161" />
-		<PackageReference Include="VideoLAN.LibVLC.Windows" Version="3.0.24" Condition="'$(IsWindowsBuild)' == 'true'" />
 		<PackageReference Include="System.Management" Version="10.0.15" Condition="'$(IsWindowsBuild)' == 'true'" />
 		<!-- ServiceBase: lets the device-helper answer the Windows SCM control dispatcher so
 		     `sc start OrgZDeviceHelper` doesn't time out (error 1053). Windows-only. -->
@@ -133,34 +124,6 @@
 		<PackageReference Include="FoxRedbook" Version="1.0.0-alpha.3" />
 		<PackageReference Include="FoxOrangebook" Version="1.0.0-alpha.11" />
 	</ItemGroup>
-
-	<!-- Drop the libvlc plugin categories a MUSIC player never loads.
-	     Measured cost: `new LibVLC()` scans this directory to build its plugin cache, and on
-	     a first run - cold disk, every DLL virus-scanned as it's touched - that took TWENTY
-	     SECONDS on a clean Windows install, versus ~5 s for the whole rest of startup. The
-	     scan is per-file, so removing files is what makes it faster; the ~35 MB saved is a
-	     bonus.
-	     Mirrors the policy scripts/fetch-vlc-mac.sh already applies on macOS, so both
-	     platforms ship the same engine. Audio, access, demux, packetizer and codec all STAY -
-	     codec holds the audio decoders alongside the video ones and can't be dropped wholesale. -->
-	<Target Name="TrimVlcPluginsOnPublish"
-	        AfterTargets="Publish"
-	        Condition="'$(IsWindowsBuild)' == 'true' And Exists('$(PublishDir)libvlc')">
-		<ItemGroup>
-			<_VlcPluginRoot Include="$(PublishDir)libvlc\win-x64\plugins" />
-			<!-- Video rendering, subtitles, muxing and streaming out: OrgZ does none of it,
-			     and the VU meter is our own FFT rather than libvlc's visualizers. -->
-			<_UnusedVlcCategory Include="video_output;video_filter;video_chroma;video_splitter" />
-			<_UnusedVlcCategory Include="d3d11;d3d9" />
-			<_UnusedVlcCategory Include="visualization" />
-			<_UnusedVlcCategory Include="spu;text_renderer" />
-			<_UnusedVlcCategory Include="stream_out;mux;access_output" />
-			<_UnusedVlcFile Include="@(_UnusedVlcCategory->'$(PublishDir)libvlc\win-x64\plugins\%(Identity)\**\*')" />
-		</ItemGroup>
-		<Message Importance="high" Text="Trimming unused libvlc plugin categories: @(_UnusedVlcCategory, ', ')" />
-		<Delete Files="@(_UnusedVlcFile)" ContinueOnError="true" />
-		<RemoveDir Directories="@(_UnusedVlcCategory->'$(PublishDir)libvlc\win-x64\plugins\%(Identity)')" ContinueOnError="true" />
-	</Target>
 
 	<!-- Strip runtime-specific native payloads we never load on the current OS.
 	     dotnet build emits every RID a referenced package supports - ~500 MB of

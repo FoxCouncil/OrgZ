@@ -15,7 +15,7 @@ public sealed record DiscoveredShare(string Name, string Host, int Port, string?
 
     /// <summary>
     /// Where requests actually go. A TLS share (it announced a certificate pin) is
-    /// reached through the local pinned relay, so every consumer - libvlc included -
+    /// reached through the local pinned relay, so every consumer - the decoder included -
     /// stays a plain-HTTP client while the wire to the remote is encrypted. A share
     /// with no pin is an older host: plain HTTP, exactly as before.
     /// </summary>
@@ -465,7 +465,7 @@ public static class ShareDiscovery
                 var kind = Enum.TryParse<MediaKind>(Text("kind"), out var parsed) ? parsed : MediaKind.Music;
                 var ticks = Number("durationTicks");
 
-                // libvlc picks a demuxer more reliably when the URL looks like a file, so
+                // A player picks a demuxer more reliably when the URL looks like a file, so
                 // the extension rides the stream URL - but only when the id doesn't ALREADY
                 // end with it. This share's ids are file paths, so appending blindly gave
                 // "...flac.flac", which only worked because the server strips one suffix.

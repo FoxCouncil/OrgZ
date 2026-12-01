@@ -22,8 +22,8 @@
   </ItemGroup>
 
   <!-- Packages OrgZ already references are pinned again here because analyzers, source
-       generators, and build targets (Avalonia XAML compiler, MVVM Toolkit generators,
-       LibVLC native deployment) do not flow through a ProjectReference. -->
+       generators, and build targets (Avalonia XAML compiler, MVVM Toolkit generators)
+       do not flow through a ProjectReference. -->
   <ItemGroup>
     <PackageReference Include="Avalonia" Version="12.2.0" />
     <PackageReference Include="Avalonia.Desktop" Version="12.2.0" />
@@ -35,8 +35,6 @@
       <PrivateAssets Condition="'$(Configuration)' != 'Debug'">All</PrivateAssets>
     </PackageReference>
     <PackageReference Include="CommunityToolkit.Mvvm" Version="8.4.2" />
-    <PackageReference Include="LibVLCSharp" Version="3.10.2" />
-    <PackageReference Include="VideoLAN.LibVLC.Windows" Version="3.0.24" Condition="$([MSBuild]::IsOSPlatform('Windows'))" />
   </ItemGroup>
 
   <ItemGroup>

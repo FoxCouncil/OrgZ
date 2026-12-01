@@ -22,29 +22,6 @@ The full license texts ship with the app in `licenses/` (`LGPL-2.1.txt`,
 end user. The exact vendored versions and their SHA-256 hashes are pinned in
 `scripts/encoders.json`.
 
-### libvlc - LGPL-2.1-or-later
-- Upstream: <https://www.videolan.org/vlc/>
-- Source: <https://code.videolan.org/videolan/vlc> (release tarballs:
-  <https://get.videolan.org/vlc/3.0.21/>)
-- License text: `licenses/LGPL-2.1.txt`, <https://www.gnu.org/licenses/lgpl-2.1.html>
-- Bundled in: **Windows** (via the `VideoLAN.LibVLC.Windows` NuGet, version
-  3.0.24, source <https://get.videolan.org/vlc/3.0.24/>), **macOS** (staged from the official VLC.app by
-  `scripts/fetch-vlc-mac.sh`, version 3.0.21), and **Linux** (staged from
-  Debian bookworm's `libvlc5` / `libvlccore9` / `vlc-plugin-base` packages by
-  `scripts/fetch-vlc-linux.sh`, version 3.0.23-0+deb12u1, source
-  <https://deb.debian.org/debian/pool/main/v/vlc/>).
-- Linkage: OrgZ links libvlc **dynamically**; the loader resolves
-  `libvlc.so` / `libvlc.dll` / `libvlc.dylib` at runtime. No relinking work
-  is required on the user's part - replacing the bundled `libvlc.*` with a
-  compatible version of the user's choice is supported: on macOS in
-  `OrgZ.app/Contents/MacOS/vlc/lib/`, on Windows under `libvlc\win-x64\`, and on
-  Linux in `vlc/lib/` inside the AppImage (extract it with
-  `./OrgZ.AppImage --appimage-extract`).
-- Plugins: all three bundles drop the plugin categories a music player never
-  loads; the macOS staging also blocklists GPL-licensed plugins (x264, x265,
-  libdvdread / libdvdnav / libdvdcss), and the Linux bundle takes only
-  `vlc-plugin-base`, which carries none of them.
-
 ### libICE, libSM, libbsd, libmd - MIT (X11) and BSD-style licences
 - Upstream: <https://gitlab.freedesktop.org/xorg/lib/libice>,
   <https://gitlab.freedesktop.org/xorg/lib/libsm>, <https://libbsd.freedesktop.org/>,
@@ -69,8 +46,9 @@ end user. The exact vendored versions and their SHA-256 hashes are pinned in
   built from ffmpeg.org 7.1 source by `scripts/build-ffmpeg-mac.sh`. No GPL
   codecs are enabled in any of them.
 - Linkage: OrgZ invokes `ffmpeg` as a subprocess; nothing links against it.
-- Used for: iPod transcode and artwork extraction, CD-burn and data-disc
-  transcode, Sound Check (ReplayGain) loudness measurement.
+- Used for: all audio playback except audio CDs on Windows and Linux, iPod
+  transcode and artwork extraction, CD-burn and data-disc transcode, Sound Check
+  (ReplayGain) loudness measurement.
 - Source availability: the corresponding source is the unmodified upstream
   release at the URLs above.
 
@@ -129,13 +107,10 @@ Restored at build time, redistributed inside the OrgZ binary or alongside it.
 
 | Package | Version | License | Source |
 |---|---|---|---|
-| LibVLCSharp | 3.10.2 | LGPL-2.1-or-later | <https://code.videolan.org/videolan/LibVLCSharp> |
 | TagLibSharp | 2.3.0 | LGPL-2.1-only | <https://github.com/mono/taglib-sharp> |
-| VideoLAN.LibVLC.Windows | 3.0.24 | LGPL-2.1-or-later | <https://code.videolan.org/videolan/vlc> |
 
-OrgZ uses these libraries dynamically (managed reference / native DLL load).
-Users can substitute compatible replacements at runtime by replacing the
-shipped assemblies.
+OrgZ uses this library dynamically (managed reference). Users can substitute a
+compatible replacement at runtime by replacing the shipped assembly.
 
 ### Permissive licenses (attribution only)
 
@@ -231,13 +206,15 @@ network availability - no account or telemetry is required.
 
 ---
 
-## Equalizer presets
+## 6. Equalizer presets
 
 The names and values of the eighteen equalizer presets (Flat, Classical, Club, ... Techno) are
 those of the VLC media player (VideoLAN, LGPL-2.1-or-later), which took them from the classic
 ten-band preset set that many players share. The filter code that applies them is OrgZ's own.
 
-## 6. Reporting an omission
+---
+
+## 7. Reporting an omission
 
 If a component is missing from this file or its terms are misrepresented,
 please open an issue at <https://github.com/FoxCouncil/OrgZ/issues>.

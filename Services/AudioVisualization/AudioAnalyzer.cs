@@ -12,7 +12,7 @@ namespace OrgZ.Services.AudioVisualization;
 /// <remarks>
 /// <para>
 /// The feeder (typically <see cref="AudioTap"/>) pushes whatever chunk size
-/// LibVLC hands it; this class accumulates into a <see cref="FftSize"/>-point
+/// it is handed; this class accumulates into a <see cref="FftSize"/>-point
 /// window with 50% overlap (hop = <see cref="HopSize"/>), applies a Hann
 /// window to reduce spectral leakage, runs a packed-real Cooley-Tukey FFT
 /// at half the complex-FFT cost, then buckets the magnitude output into

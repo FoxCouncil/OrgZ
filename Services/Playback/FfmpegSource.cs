@@ -224,7 +224,7 @@ public sealed partial class FfmpegSource : PlaybackSource
         return null;
     }
 
-    private sealed class Reader : PcmReader
+    internal sealed class Reader : PcmReader
     {
         private readonly Process _process;
         private readonly WavStreamReader _sound;
@@ -242,6 +242,7 @@ public sealed partial class FfmpegSource : PlaybackSource
         public Reader(Process process, AudioPipe? pipe)
         {
             _process = process;
+            DecoderId = process.Id;
             _sound = new WavStreamReader(process.StandardOutput.BaseStream);
 
             // The report is read as it comes: a decoder with a full report pipe stops.
@@ -333,6 +334,9 @@ public sealed partial class FfmpegSource : PlaybackSource
                 // Already closed with the process.
             }
         }
+
+        /// <summary>The id of the decoder's process. For tests: which process this reader started.</summary>
+        internal int DecoderId { get; }
 
         public override AudioFormat Format => _sound.Format;
 

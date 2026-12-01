@@ -145,8 +145,7 @@ internal partial class MainWindowViewModel : ObservableObject, IDisposable
     }
 
     /// <summary>
-    /// Per-track radio artwork from the stream's metadata channel (iHeart EXTINF art URL,
-    /// or VLC's own file:// art-cache path for streams with embedded pictures). An empty
+    /// Per-track radio artwork from the stream's metadata channel (iHeart EXTINF art URL). An empty
     /// or missing URL means the current track has none - revert to the station favicon,
     /// which is always the fallback. Art is decoration: every failure lands on the favicon.
     /// </summary>
@@ -173,10 +172,7 @@ internal partial class MainWindowViewModel : ObservableObject, IDisposable
                 url = System.Text.RegularExpressions.Regex.Replace(url, @"fit\(\d+,\d+\)", "fit(600,600)");
             }
 
-            // VLC's art cache hands us file:// URLs; the session's injected URLs are http(s).
-            var raw = url.StartsWith("file://", StringComparison.OrdinalIgnoreCase)
-                ? await System.IO.File.ReadAllBytesAsync(new Uri(url).LocalPath)
-                : await ArtworkSource.Http.GetByteArrayAsync(url);
+            var raw = await ArtworkSource.Http.GetByteArrayAsync(url);
             var bytes = Helpers.ImageDecoder.EnsureRasterBytes(raw);
             var bitmap = ArtworkSource.BitmapFromBytes(bytes);
             if (bitmap == null)

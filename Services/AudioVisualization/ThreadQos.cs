@@ -7,7 +7,7 @@ namespace OrgZ.Services.AudioVisualization;
 
 /// <summary>
 /// Calling-thread QoS / priority hints for the audio decode + tap path.
-/// On macOS, we ask the kernel to put the LibVLC decoder thread into
+/// On macOS, we ask the kernel to put the playback engine's pump thread into
 /// <c>QOS_CLASS_USER_INTERACTIVE</c> so background tasks (UI animations,
 /// I/O completion, GC helper threads) don't preempt it under load.
 /// </summary>

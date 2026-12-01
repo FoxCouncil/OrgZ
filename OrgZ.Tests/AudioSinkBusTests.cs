@@ -68,7 +68,7 @@ public class AudioSinkBusTests
     }
 
     /// <summary>
-    /// With no open sink, nothing paces LibVLC's audio callback and a track decodes as
+    /// With no open sink, nothing paces the engine's pump and a track decodes as
     /// fast as the disk can feed it - heard as playback racing at many times speed. The
     /// bus has to supply that clock itself.
     /// </summary>
@@ -337,7 +337,7 @@ public class AudioSinkBusTests
         bus.SetFormat(AudioFormat.CdDaStereo16);
         bus.Add(sink);
 
-        // Hi-res sources come out of VLC's resampler in ~6ms slivers; the bus
+        // A read from a source can be a sliver of ~6ms; the bus
         // must coalesce them so sinks never see hardware-starving buffer sizes.
         var sliver = PatternedPcm((TargetBytes + 7) / 8);
         for (int i = 0; i < 7; i++)

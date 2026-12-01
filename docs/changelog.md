@@ -18,6 +18,10 @@
 - Stopping a radio station closes its connection
 - The level meter drops to zero on pause every time
 
+### Installer
+
+- libVLC is gone, so downloads are smaller and Linux and macOS no longer need VLC in any form
+
 ## v0.17.95
 
 ### Installer

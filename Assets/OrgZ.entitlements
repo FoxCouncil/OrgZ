@@ -14,7 +14,7 @@
     <key>com.apple.security.files.user-selected.read-write</key>
     <true/>
 
-    <!-- LibVLC + Avalonia load dylibs the system linker treats as
+    <!-- Avalonia and SkiaSharp load dylibs the system linker treats as
          disallowed under hardened runtime; allow them. -->
     <key>com.apple.security.cs.allow-dyld-environment-variables</key>
     <true/>

@@ -10,7 +10,7 @@ namespace OrgZ.Services.AudioVisualization;
 /// </summary>
 /// <remarks>
 /// <para>
-/// Data is populated from a LibVLC native worker thread as audio decodes.
+/// Data is populated from the playback engine's pump thread as sound plays.
 /// Reads are thread-safe via a lock on the per-band snapshot - any staleness
 /// between a "just populated" native frame and a UI read is bounded by a few
 /// milliseconds and is invisible to the eye.
@@ -68,9 +68,9 @@ public interface IAudioVisualizationSource
 public delegate void AudioFrameHandler(AudioFrame frame);
 
 /// <summary>
-/// One chunk of decoded PCM samples as delivered by LibVLC's audio tap.
-/// Samples are interleaved little-endian 32-bit floats at 44.1 kHz stereo
-/// (the format requested at tap attach time).
+/// One chunk of decoded PCM samples as delivered by the audio tap.
+/// Samples are interleaved little-endian 32-bit floats in stereo, at the
+/// sample rate of the source (it is in the frame).
 /// </summary>
 /// <remarks>
 /// The <see cref="Samples"/> span's memory is only valid for the duration of

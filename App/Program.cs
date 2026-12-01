@@ -168,30 +168,14 @@ internal class Program
             ShortcutInstaller.EnsureShortcut();
             StartupTrace.Mark("shortcut + app id");
 #else
-            // Both exits happen before Avalonia starts, so there is no window and no dialog to
-            // carry the message - and the Console sink is DEBUG-only, so a shipped build would
-            // otherwise leave stdout, stderr and the screen completely silent. stderr is the one
-            // channel a terminal launch will show; the log file is all a double-click leaves.
-            if (OperatingSystem.IsLinux() && !RegisterLinuxVlcResolver())
-            {
-                const string message = "libvlc (VLC runtime) not found. Install VLC and relaunch. Debian/Ubuntu: sudo apt install vlc | Fedora: sudo dnf install vlc | Arch: sudo pacman -S vlc";
-                Log.Fatal(message);
-                Console.Error.WriteLine(message);
-                ShowLinuxFatalDialog(message);
-                Environment.Exit(1);
-            }
-
-            if (OperatingSystem.IsMacOS() && !InitializeMacVlc())
-            {
-                const string message = "libvlc (VLC runtime) not found. Install VLC.app (brew install --cask vlc, or download from videolan.org) and relaunch.";
-                Log.Fatal(message);
-                Console.Error.WriteLine(message);
-                Environment.Exit(1);
-            }
-
             // Avalonia's X11 layer loads libICE when it starts and has no option that stops it.
             // Without the library the app ended with an unhandled DllNotFoundException and no
             // window; here it is loaded from the system or from the package, or the user is told.
+            //
+            // This exit happens before Avalonia starts, so there is no window to carry the
+            // message - and the Console sink is DEBUG-only, so a shipped build would otherwise
+            // leave stdout and stderr silent. stderr is the one channel a terminal launch will
+            // show; a double-click gets a dialog where the desktop has one, and the log file.
             if (OperatingSystem.IsLinux() && LoadLinuxSessionLibraries(AppContext.BaseDirectory) is { } missing)
             {
                 var message = $"OrgZ needs the X11 library {missing}, and this system does not have it. Debian/Ubuntu: sudo apt install libice6 libsm6 | Fedora: sudo dnf install libICE libSM | Arch: sudo pacman -S libice libsm";
@@ -373,141 +357,6 @@ internal class Program
         {
             Log.Error(ex, "Could not set the unreadable library database aside");
             return null;
-        }
-    }
-
-    // No LibVLC NuGet ships native binaries for macOS arm64, and the x64 package's search paths
-    // (bin/.../libvlc/osx-x64/lib) won't match an Apple Silicon host anyway. Release builds ship
-    // libvlc + a filtered plugin set next to the executable (see scripts/fetch-vlc-mac.sh and
-    // .github/workflows/release.yml). Dev builds fall back to a system VLC.app install.
-    private static bool InitializeMacVlc()
-    {
-        var bundled = Path.Combine(AppContext.BaseDirectory, "vlc", "lib");
-        string[] candidates =
-        [
-            bundled,
-            "/Applications/VLC.app/Contents/MacOS/lib",
-            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Applications/VLC.app/Contents/MacOS/lib"),
-        ];
-
-        foreach (var dir in candidates)
-        {
-            if (File.Exists(Path.Combine(dir, "libvlc.dylib")))
-            {
-                // libvlc_new() resolves plugins relative to the binary by default; for a
-                // dylib loaded out of VLC.app it can't find them, so point it explicitly.
-                var pluginsDir = Path.Combine(Path.GetDirectoryName(dir)!, "plugins");
-                if (Directory.Exists(pluginsDir))
-                {
-                    // Environment.SetEnvironmentVariable does not reliably propagate to libc
-                    // getenv() on macOS in time for libvlc_new(), so call setenv(3) directly.
-                    _ = MacSetEnv("VLC_PLUGIN_PATH", pluginsDir, 1);
-                }
-
-                LibVLCSharp.Shared.Core.Initialize(dir);
-                return true;
-            }
-        }
-
-        return false;
-    }
-
-    [DllImport("libc", EntryPoint = "setenv")]
-    private static extern int MacSetEnv(string name, string value, int overwrite);
-
-    // LibVLCSharp's P/Invoke asks for "libvlc" / "libvlccore" with no version suffix, but most
-    // Linux distros only ship libvlc.so.5 / libvlccore.so.9. Redirect those loads instead of
-    // requiring the user to install libvlc-dev just to get the unversioned symlink.
-    //
-    // The AppImage carries its own copy under vlc/ (staged by scripts/fetch-vlc-linux.sh),
-    // which is tried FIRST: a self-contained bundle that silently preferred whatever the host
-    // happened to have would be neither self-contained nor predictable. A system install is
-    // still the fallback, so a dev run out of bin/ works with no bundle present.
-    private static bool RegisterLinuxVlcResolver()
-    {
-        var asm = typeof(LibVLCSharp.Shared.LibVLC).Assembly;
-        NativeLibrary.SetDllImportResolver(asm, ResolveLinuxVlc);
-
-        // ORDER MATTERS, and only in the bundled case. libvlc.so.5 carries a DT_NEEDED on
-        // libvlccore.so.9 but NO RUNPATH, so when it is loaded by absolute path out of our own
-        // directory the loader has no idea where its sibling lives and the load fails. Loading
-        // libvlccore first puts it in the process under its SONAME, which is what libvlc's
-        // dependency then resolves against. Probing libvlc first - as this did - reports "no
-        // VLC" on a machine that is carrying a perfectly good one.
-        //
-        // The core handle is deliberately NOT freed: releasing it would undo exactly the thing
-        // that makes the next load work.
-        //
-        // libidn.so.12 is the same problem one link down: libvlccore has a DT_NEEDED on it and
-        // no RUNPATH, and most distributions no longer install GNU libidn 1.x, so the bundle
-        // ships it. Best-effort - a system libvlccore resolves it through the loader cache.
-        TryLoad("libidn", out _);
-
-        if (!TryLoad("libvlccore", out _))
-        {
-            return false;
-        }
-
-        if (!TryLoad("libvlc", out _))
-        {
-            return false;
-        }
-
-        var plugins = Path.Combine(AppContext.BaseDirectory, "vlc", "plugins");
-        if (Directory.Exists(plugins))
-        {
-            // libvlc looks for its plugins relative to the binary that loaded it, which for a
-            // bundled copy is OrgZ, not VLC - so it has to be told.
-            Environment.SetEnvironmentVariable("VLC_PLUGIN_PATH", plugins);
-        }
-
-        return true;
-
-        static IntPtr ResolveLinuxVlc(string name, Assembly _, DllImportSearchPath? __)
-        {
-            if (name is not ("libvlc" or "libvlccore"))
-            {
-                return IntPtr.Zero;
-            }
-
-            return TryLoad(name, out var handle) ? handle : IntPtr.Zero;
-        }
-
-        static bool TryLoad(string name, out IntPtr handle)
-        {
-            foreach (var candidate in Candidates(name))
-            {
-                if (NativeLibrary.TryLoad(candidate, out handle))
-                {
-                    return true;
-                }
-            }
-
-            handle = IntPtr.Zero;
-            return false;
-        }
-
-        static IEnumerable<string> Candidates(string name)
-        {
-            var versions = name switch
-            {
-                "libvlc" => new[] { "libvlc.so", "libvlc.so.5" },
-                "libidn" => new[] { "libidn.so.12" },
-                _ => new[] { "libvlccore.so", "libvlccore.so.9" },
-            };
-            var bundled = Path.Combine(AppContext.BaseDirectory, "vlc", "lib") + Path.DirectorySeparatorChar;
-            var dirs = new[] { bundled, "", "/usr/lib/x86_64-linux-gnu/", "/usr/lib64/", "/usr/local/lib/", "/lib/x86_64-linux-gnu/" };
-
-            // Directory outer, version inner: each location is exhausted before moving on, so
-            // the bundled copy wins outright. The other way round, a host that happens to have
-            // the unversioned libvlc.so symlink would be preferred over the copy we shipped.
-            foreach (var d in dirs)
-            {
-                foreach (var v in versions)
-                {
-                    yield return d + v;
-                }
-            }
         }
     }
 

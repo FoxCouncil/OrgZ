@@ -24,7 +24,7 @@ public sealed record SinkFailure(string SinkId, string DisplayName, string Reaso
 /// <para>
 /// The bus owns its sinks - removing a sink calls <see cref="IDisposable.Dispose"/>
 /// on it.  The set of active sinks is mutated from the UI thread
-/// (Settings dialog) while <see cref="Write"/> runs on LibVLC's audio worker
+/// (Settings dialog) while <see cref="Write"/> runs on the playback engine's pump
 /// thread, so sink list access is guarded by a lock; the lock is only held
 /// across reference copies (quick) and never while actually writing PCM.
 /// </para>
@@ -35,10 +35,9 @@ public sealed record SinkFailure(string SinkId, string DisplayName, string Reaso
 /// </para>
 /// <para>
 /// The bus aggregates incoming PCM to at least <see cref="AggregateTargetMs"/>
-/// per fan-out.  LibVLC's audio callback delivers whatever block size its
-/// decode chain produces: 44.1 kHz FLAC arrives in comfortable 4096-frame
-/// (~93 ms) blocks, but hi-res sources (24-bit/192 kHz) come out of VLC's
-/// resampler as 264-frame (~6 ms) slivers.  Platform sinks size their
+/// per fan-out.  A writer delivers whatever block size its source produces:
+/// a read from a decoder's pipe can be a whole 50 ms of sound or, when the
+/// decoder has only just written a piece, a sliver of a few milliseconds.  Platform sinks size their
 /// hardware queues in buffers, not milliseconds - waveOut's 4-slot ring held
 /// a mere 24 ms of audio for such slivers and underran into audible garbage.
 /// Aggregating here makes sink queue depth independent of the source's
@@ -69,8 +68,8 @@ public sealed class AudioSinkBus : IDisposable
     private float _normalizationGain = 1f;
     private bool _disposed;
 
-    // PCM aggregation state.  Write is called from LibVLC's single audio
-    // worker thread; SetFormat / FlushAll can arrive from other threads, so
+    // PCM aggregation state.  Write is called from the engine's one pump
+    // thread; SetFormat / FlushAll can arrive from other threads, so
     // the accumulator has its own lock (never held across sink writes).
     private readonly object _accumLock = new();
     private byte[] _accum = [];
@@ -311,8 +310,8 @@ public sealed class AudioSinkBus : IDisposable
     }
 
     /// <summary>
-    /// Pauses every active sink at the hardware level.  Called from LibVLC's
-    /// pause callback so the user's click is audible immediately rather than
+    /// Pauses every active sink at the hardware level.  Called by the
+    /// playback engine so the user's click is audible immediately rather than
     /// after the per-sink buffer queue drains.
     /// </summary>
     public void PauseAll()
@@ -351,14 +350,14 @@ public sealed class AudioSinkBus : IDisposable
     /// counterpart to <see cref="FlushAll"/>.  Any PCM still accumulating
     /// toward the next fan-out is written first (it's the very end of the
     /// track), then each sink blocks until its hardware queue has actually
-    /// reached the speakers.  Called from LibVLC's drain callback, which
-    /// expects this to block until playback is audibly finished.
+    /// reached the speakers.  Called by the playback engine at the end of a
+    /// sound, which expects this to block until playback is audibly finished.
     /// </summary>
     public void DrainAll()
     {
         // COPY the tail inside the lock rather than handing _accum out: Write reuses
         // that same array from offset 0 the moment the fill is reset, so a concurrent
-        // writer (the FLAC engine's pump drains while VLC's thread can still write)
+        // writer (a pump that was given up on after its time limit can still write)
         // would overwrite bytes the fan-out was still reading and scaling.
         byte[]? tail = null;
         int tailLength = 0;
@@ -853,8 +852,8 @@ public sealed class AudioSinkBus : IDisposable
     /// Supplies a playback clock when no sink is open to provide one.
     ///
     /// Normally an output paces the decoder: WaveOut blocks inside Write until its buffer
-    /// drains, and the AirPlay sink back-pressures once it's streaming. LibVLC's audio
-    /// callback has no clock of its own - it decodes exactly as fast as we accept buffers.
+    /// drains, and the AirPlay sink back-pressures once it's streaming. The engine's
+    /// pump has no clock of its own - it decodes exactly as fast as we accept buffers.
     /// So when every sink is shut (an AirPlay receiver that refused to pair, a device that
     /// vanished, or simply nothing selected) the track rips past at whatever speed the disk
     /// can feed it, which is heard as playback running at many times normal speed.

@@ -170,7 +170,7 @@ public sealed class MacNowPlayingService : INowPlayingIntegration
         _cachedDuration = duration;
         _cachedArtwork = artworkBytes;
         // New track - start the widget paused at 0. The Playing event will flip the
-        // rate to 1.0 once libvlc actually produces audio (after file-caching), so
+        // rate to 1.0 once the engine actually produces audio (after its pre-roll), so
         // the widget doesn't extrapolate during the buffering delay and run ahead.
         _cachedElapsedSeconds = 0;
         _cachedRate = 0.0;
@@ -318,12 +318,12 @@ public sealed class MacNowPlayingService : INowPlayingIntegration
         };
 
         // Pause/Stop must freeze the widget's extrapolation immediately. Play
-        // does NOT bump rate to 1 here: the libvlc "Playing" event fires the
-        // instant the state machine flips, but audio output (and the first
+        // does NOT bump rate to 1 here: the app says "Playing" the instant the
+        // engine is given a source, but audio output (and the first
         // TimeChanged callback) lags by 200-500 ms. If we set rate=1 now the
         // widget extrapolates ahead of the actual playback during that gap and
         // stays ~1 s ahead for the whole track. SetPlaybackPosition is what
-        // promotes rate to 1, called from the first TimeChanged when libvlc
+        // promotes rate to 1, called from the first TimeChanged when the engine
         // actually has a position to report.
         if (status != "Playing")
         {

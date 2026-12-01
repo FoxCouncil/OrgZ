@@ -10,13 +10,13 @@ namespace OrgZ.Tests;
 /// <summary>
 /// The share pipe, end to end and for real: a live <see cref="LibraryShareServer"/> on a
 /// loopback socket, a real HttpClient walking the same route a remote OrgZ walks
-/// (browse → catalogue → MediaItem → stream), and libvlc actually opening the resulting
+/// (browse → catalogue → MediaItem → stream), and the decoder actually opening the resulting
 /// URL. Server and client were each unit-tested before this and had still never spoken
 /// to each other - which is exactly how a hollow feature survives to a release.
 ///
 /// Adversarial cases attack the parts a LAN service must not get wrong: mutation verbs,
 /// path traversal, unknown ids, tracks whose file vanished, ranges past the end, and the
-/// open-ended range libvlc really sends when it seeks.
+/// open-ended range a player really sends when it seeks.
 /// </summary>
 [Collection(RealSocketCollection.Name)]
 public sealed class ShareEndToEndTests : IDisposable
@@ -277,7 +277,7 @@ public sealed class ShareEndToEndTests : IDisposable
     }
 
     [Fact]
-    public async Task An_open_ended_range_serves_to_the_end_which_is_what_libvlc_actually_sends()
+    public async Task An_open_ended_range_serves_to_the_end_which_is_what_a_player_actually_sends()
     {
         var path = MakeWav();
         var bytes = await File.ReadAllBytesAsync(path, Ct);
@@ -344,40 +344,31 @@ public sealed class ShareEndToEndTests : IDisposable
     }
 
     /// <summary>
-    /// The one thing no amount of unit testing substitutes for: libvlc has to accept the
-    /// URL shape and demux what comes back. It has bitten this codebase before - the
-    /// cdda:// double-slash, the podcast redirect cap - and a share is hollow if the
-    /// player won't open it. Silently skipped where libvlc's natives aren't present.
+    /// The one thing no amount of unit testing substitutes for: the decoder has to accept
+    /// the URL shape and demux what comes back. A share is hollow if the player won't open
+    /// it. Skipped, and said so, where there is no ffmpeg program.
     /// </summary>
-    [Fact]
-    public async Task Libvlc_opens_the_share_url_and_reads_a_real_duration()
+    [SkippableTheory]
+    [InlineData(0, 2.0)]
+    [InlineData(1500, 0.5)]
+    public void The_decoder_plays_the_share_url_from_its_start_and_from_the_middle(int startMs, double expectedSeconds)
     {
-        // Where the natives aren't deployed (headless Linux CI) there's nothing to prove.
-        // Where they ARE - which is every Windows dev box and the packaged app - this test
-        // must actually run and pass, so nothing below is wrapped in a swallowing catch.
-        if (!Directory.Exists(Path.Combine(AppContext.BaseDirectory, "libvlc")))
-        {
-            return;
-        }
+        Skip.IfNot(FfmpegSource.IsAvailable, "No ffmpeg program on this system: not in the tools folder of the test host and not on the path.");
 
         var (_, share) = Host(Track("t1", MakeWav(seconds: 2.0)));
 
-        LibVLCSharp.Shared.Core.Initialize();
-        using var vlc = new LibVLCSharp.Shared.LibVLC("--no-video", "--quiet");
-        using var media = new LibVLCSharp.Shared.Media(vlc, $"{share.BaseUrl}/stream/t1.wav", LibVLCSharp.Shared.FromType.FromLocation);
+        using var reader = FfmpegSource.ForAddress($"{share.BaseUrl}/stream/t1.wav", readAheadMs: 0).Open(startMs);
+        long bytes = 0;
+        var buffer = new byte[16384];
+        int read;
+        while ((read = reader.Read(buffer)) > 0)
+        {
+            bytes += read;
+        }
 
-        // Generous on purpose: this is a real decoder opening a real socket, and the
-        // suite runs on build machines under load. A tight timeout here would fail for
-        // being busy rather than for being broken.
-        var status = await media.Parse(LibVLCSharp.Shared.MediaParseOptions.ParseNetwork, timeout: 30_000, cancellationToken: Ct);
-
-        Assert.Equal(LibVLCSharp.Shared.MediaParsedStatus.Done, status);
-
-        // 2 s of audio, pulled over HTTP and demuxed from a location with no local file:
-        // a duration in the right neighbourhood proves the whole chain, not just a socket
-        // that answered.
-        Assert.InRange(media.Duration, 1_500, 2_500);
-        Assert.NotEmpty(media.Tracks);
+        Assert.Null(reader.Failure);
+        Assert.Equal(expectedSeconds, bytes / (double)reader.Format.BytesPerSecond, precision: 3);
+        Assert.Equal(2000, reader.DurationMs);
     }
 
     // ── Adversarial: a LAN service is reachable by anything ───

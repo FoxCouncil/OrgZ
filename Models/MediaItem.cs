@@ -274,9 +274,9 @@ public partial class MediaItem : ObservableObject
 
     /// <summary>
     /// ReplayGain track gain (dB) read from the file's tags, or null when the file carries none.
-    /// When present, playback lets VLC apply it (the precise, one-time-computed "Sound Check"
-    /// value); when null and normalization is on, VLC's real-time normvol handles it and a
-    /// background pass computes + tags the value so next time it's precise.
+    /// With Sound Check on, the sink bus applies it as a gain; when null, the track plays
+    /// unmodified while a background pass computes + tags the value, and the gain is applied
+    /// as soon as it is known.
     /// </summary>
     public double? ReplayGainTrackGainDb { get; set; }
 

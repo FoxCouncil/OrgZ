@@ -107,32 +107,27 @@ jobs:
               ! -name "$keep_glob" ! -name 'unix' -exec rm -rf {} +
           fi
 
-      - name: Check libvlc is for this processor type only (Windows)
-        if: startsWith(matrix.rid, 'win-')
+      # Playback runs this program. The step that fetches the media tools skips one that is
+      # not vendored for a system, and a package without this one cannot play anything, so
+      # it stops the release here.
+      - name: Check the decoder is in the package
         shell: bash
-        # The libVLC package copies every Windows processor type into an AnyCPU build unless
-        # the project says no (OrgZ.csproj does). The two that do not match are 196 MB that
-        # nothing loads; this stops a release that would carry them again.
         run: |
-          found="$(ls publish/libvlc | tr '\n' ' ')"
-          if [ "$found" != "${{ matrix.rid }} " ]; then
-            echo "::error::publish/libvlc holds [$found], expected only ${{ matrix.rid }}"
+          decoder="publish/tools/ffmpeg"
+          case "${{ matrix.rid }}" in
+            win-*) decoder="$decoder.exe" ;;
+          esac
+          if [ ! -s "$decoder" ]; then
+            echo "::error::$decoder is missing: this package could not play anything"
             exit 1
           fi
 
-      - name: Bundle libvlc (macOS)
-        if: startsWith(matrix.rid, 'osx-')
-        run: scripts/fetch-vlc-mac.sh publish ${{ matrix.rid == 'osx-arm64' && 'arm64' || 'intel64' }}
-
+      # Avalonia's X11 layer loads libICE at start and cannot be told not to. The app uses the
+      # system's copy where there is one and this one where there is none.
+      #
       # Invoked through `bash` rather than directly: this repo is developed on Windows with
       # core.fileMode=false, so a new script lands in git as 100644 and executing it by path
       # would fail with "Permission denied" on the runner.
-      - name: Bundle libvlc (Linux)
-        if: matrix.rid == 'linux-x64'
-        run: bash scripts/fetch-vlc-linux.sh publish
-
-      # Avalonia's X11 layer loads libICE at start and cannot be told not to. The app uses the
-      # system's copy where there is one and this one where there is none.
       - name: Bundle the X session libraries (Linux)
         if: matrix.rid == 'linux-x64'
         run: bash scripts/fetch-x11-session-linux.sh publish

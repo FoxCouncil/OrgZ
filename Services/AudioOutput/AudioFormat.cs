@@ -25,8 +25,8 @@ public readonly record struct AudioFormat
     public int BytesPerSecond => SampleRate * BytesPerFrame;
 
     /// <summary>
-    /// Canonical CD-DA format: 44.1 kHz stereo signed 16-bit - what LibVLC
-    /// delivers to our audio tap and what every consumer platform handles
+    /// Canonical CD-DA format: 44.1 kHz stereo signed 16-bit - what a
+    /// disc's sectors hold and what every consumer platform handles
     /// natively without resampling.
     /// </summary>
     public static AudioFormat CdDaStereo16 => new()

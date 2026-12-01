@@ -296,7 +296,7 @@ public sealed class LibraryShareServer : IDisposable
 
     /// <summary>
     /// Finds the track a request is asking for. Clients append the file extension to the
-    /// stream URL - libvlc picks a demuxer far more reliably when the location looks like
+    /// stream URL - a player picks a demuxer far more reliably when the location looks like
     /// a file - so a miss on the literal segment retries with a known audio suffix removed.
     /// Exact match wins first, so an id that genuinely ends in ".mp3" is still reachable.
     /// </summary>

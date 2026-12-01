@@ -7,7 +7,7 @@
 # constructor calls IceAddConnectionWatch). On a system without the library - a minimal
 # Wayland desktop that runs X programs through XWayland, a container, WSL - the app ended
 # with an unhandled DllNotFoundException before it had a window. An AppImage has no way to
-# declare a dependency, so it carries the libraries, as it carries libvlc.
+# declare a dependency, so it carries the libraries.
 #
 # The app uses these copies ONLY when the system has none (see Program.LoadLinuxSessionLibraries):
 # a system's own libICE belongs to that system's X setup and is the better one to use.
@@ -74,8 +74,8 @@ for entry in "${PACKAGES[@]}"; do
     cp "$WORK/extract-$name/usr/share/doc/$name/copyright" "$DEST/$library.copyright"
 done
 
-# Assert the four load with what is in the bundle plus a base system, the same check
-# fetch-vlc-linux.sh makes: DT_NEEDED is walked, not `ldd`, so the answer does not depend on
+# Assert the four load with what is in the bundle plus a base system. DT_NEEDED is walked,
+# not `ldd`, so the answer does not depend on
 # what the build host has installed. libuuid is part of util-linux, which no system is without.
 BASELINE_LIBS="ld-linux-x86-64.so.2 libc.so.6 libm.so.6 libdl.so.2 libpthread.so.0 librt.so.1 libgcc_s.so.1 libuuid.so.1"
 

@@ -21,7 +21,7 @@ namespace OrgZ.Services.AudioOutput.Linux;
 /// <para>
 /// <c>pa_simple</c> writes are blocking - they return when PulseAudio has
 /// accepted the data into its buffer.  This is fine on our audio worker
-/// thread (LibVLC's audio callback) as long as we don't starve LibVLC, and
+/// thread (the playback engine's pump) as long as it is not held up for long, and
 /// the buffer is sized for ~500ms so normal playback never sees a block.
 /// </para>
 /// </remarks>
@@ -35,8 +35,8 @@ internal sealed class PulseAudioSink : IAudioSink
     private float _volume = 1f;
     // User-controlled mute (Settings dialog checkbox) - only the IsMuted
     // setter touches this. Stays sticky across track changes. Previously this
-    // field was shared with the LibVLC Pause() soft-mute, which meant a missed
-    // OnAudioResume callback would silently flip the user-facing mute on.
+    // field was shared with the Pause() soft-mute, which meant a missed
+    // Resume would silently flip the user-facing mute on.
     private bool _userMuted;
     private bool _disposed;
     private byte[]? _scratch;
@@ -114,7 +114,7 @@ internal sealed class PulseAudioSink : IAudioSink
             return;
         }
 
-        // Hold _lifecycle across the native call. VLC's audio thread races
+        // Hold _lifecycle across the native call. The audio thread races
         // with view-switch teardown (Close → pa_simple_free); without the lock
         // the worker reads _stream as non-zero, Close frees it, then pa_simple_write
         // hits the freed pa_stream and libpulse asserts (process abort).
@@ -190,7 +190,7 @@ internal sealed class PulseAudioSink : IAudioSink
     {
         // pa_simple doesn't expose cork/pause. Drop whatever is queued in the
         // server-side buffer so the listener doesn't hear the next ~50ms after
-        // they hit pause. LibVLC also stops calling OnAudioPlay until Resume,
+        // they hit pause. The engine also stops writing until Resume,
         // so flushing is sufficient - we don't need a "paused" flag that gates
         // Write (the old design did, and a missed Resume left audio stuck off).
         lock (_lifecycle)
@@ -204,8 +204,8 @@ internal sealed class PulseAudioSink : IAudioSink
 
     public void Resume()
     {
-        // No-op: Pause() flushes the queue, and LibVLC resumes calling
-        // OnAudioPlay on its own. Kept on the interface for parity with other
+        // No-op: Pause() flushes the queue, and the engine goes on
+        // writing on its own. Kept on the interface for parity with other
         // sinks (Core Audio, WaveOut) where Resume does real work.
     }
 

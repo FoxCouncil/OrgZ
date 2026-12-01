@@ -27,7 +27,7 @@ public interface IRemoteControllableSink
 /// <remarks>
 /// <para>
 /// Sinks are not thread-safe by default - <see cref="Write"/> is called from
-/// a single audio worker thread (LibVLC's audio callback), so concurrent
+/// a single audio worker thread (the playback engine's pump), so concurrent
 /// writes aren't a concern.  <see cref="Volume"/> and <see cref="IsMuted"/>
 /// may be read/written from the UI thread; implementations should handle
 /// that safely (typically via atomic field reads - the audio-thread write
@@ -179,7 +179,7 @@ public interface IAudioSink : IDisposable
 
     /// <summary>
     /// Pauses playback at the hardware level so any already-queued audio
-    /// stops immediately.  Called from LibVLC's pause callback so the user's
+    /// stops immediately.  Called when playback is paused so the user's
     /// pause click is audible instantly instead of after the forwarder's
     /// buffer queue drains.
     /// </summary>
@@ -202,7 +202,7 @@ public interface IAudioSink : IDisposable
     /// Plays out all queued audio before returning - the natural end-of-track
     /// counterpart to <see cref="Flush"/>.  Blocks (bounded) until the queue
     /// has reached the speakers so the last few hundred milliseconds of a
-    /// track aren't discarded.  Called from LibVLC's drain callback, which
+    /// track aren't discarded.  Called at the end of a sound by the engine, which
     /// expects exactly this blocking behavior.  The sink stays open and
     /// usable for the next track.
     /// </summary>

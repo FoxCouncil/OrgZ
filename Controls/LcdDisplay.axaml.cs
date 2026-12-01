@@ -42,7 +42,7 @@ public partial class LcdDisplay : UserControl
         TrackLine2Container.SizeChanged += (_, _) => RestartMarquees();
         // Seek-drag handlers: the viewmodel suppresses position writes while
         // the user is dragging the thumb (so the bound Value doesn't fight
-        // the libvlc-driven time updates). Tunnel + Bubble + handledEventsToo
+        // the engine's time updates). Tunnel + Bubble + handledEventsToo
         // so the Slider's own internal handling doesn't swallow our notify.
         SeekSlider.AddHandler(InputElement.PointerPressedEvent, SeekSlider_PointerPressed,
             RoutingStrategies.Tunnel | RoutingStrategies.Bubble, handledEventsToo: true);

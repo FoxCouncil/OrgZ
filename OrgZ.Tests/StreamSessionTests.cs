@@ -278,7 +278,7 @@ public class StreamSessionTests
         Assert.Equal("SAMPLE-AES", playlist.UnsupportedKeyMethod);
     }
 
-    // -- Packed-audio ID3 strip: VLC gets the bare elementary stream --
+    // -- Packed-audio ID3 strip: the decoder gets the bare elementary stream --
 
     [Fact]
     public void StripLeadingId3RemovesChainedTagsOnly()
@@ -319,7 +319,7 @@ public class StreamSessionTests
         Assert.Empty(stripped);
     }
 
-    // -- AudioPipe: the VLC-facing conduit --
+    // -- AudioPipe: the conduit to the decoder --
 
     [Fact]
     public void AudioPipeDrainsThenReportsEof()
