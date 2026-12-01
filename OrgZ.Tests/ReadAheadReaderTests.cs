@@ -235,17 +235,18 @@ public sealed class ReadAheadReaderTests
         }
         Assert.Equal(Expected(0, first), buffer);
 
-        // Dry now. The next read waits.
+        // Dry now. The next read waits, and the pre-roll time counts from there. So does the
+        // clock: one that started after the sleep would depend on how long the sleep was.
+        var clock = Stopwatch.StartNew();
         var next = Task.Run(() => ahead.Read(new byte[64]));
         Thread.Sleep(200);
         Assert.False(next.IsCompleted, "a read came back with the store dry");
 
-        var clock = Stopwatch.StartNew();
         inner.Go.Set();
         Assert.True(await next.WaitAsync(TimeSpan.FromSeconds(5)) > 0);
 
-        // Not the first 50 ms that arrived: the store filled for about the pre-roll time first.
-        Assert.InRange(clock.ElapsedMilliseconds, 400, 1500);
+        // Not the first 50 ms that arrived: the store filled for the pre-roll time first.
+        Assert.InRange(clock.ElapsedMilliseconds, 590, 1700);
     }
 
     [Fact]
