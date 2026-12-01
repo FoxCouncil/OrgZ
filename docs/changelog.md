@@ -15,6 +15,7 @@
 - A podcast or shared track whose connection drops picks up where it broke
 - Podcasts over https are refused when the server's certificate is bad, on macOS too
 - Podcasts over https play on Linux systems that keep their certificates outside /etc/ssl
+- Ogg radio stations show each track's title, artist and cover
 - Stopping a radio station closes its connection
 - The level meter drops to zero on pause every time
 

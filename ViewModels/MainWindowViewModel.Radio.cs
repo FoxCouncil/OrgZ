@@ -29,9 +29,9 @@ internal partial class MainWindowViewModel : ObservableObject, IDisposable
     // for radio.
     private StreamSession? _radioStream;
 
-    // The artwork address of the station's current track, so a title change with the same
-    // picture does not fetch it again.
-    private string? _radioTrackArtUrl;
+    // The artwork of the station's current track (its address, or the picture itself), so a
+    // title change with the same picture does not load it again.
+    private object? _radioTrackArt;
 
     /// <summary>
     /// Closes the current station's upstream connection now. The caller has stopped the
@@ -238,18 +238,20 @@ internal partial class MainWindowViewModel : ObservableObject, IDisposable
     {
         if (nowPlaying is null)
         {
-            _radioTrackArtUrl = null;
+            _radioTrackArt = null;
             RestoreStationBranding();
             Helpers.TaskObserver.FireAndForget(LoadRadioTrackArtAsync(null), "radio track art");
             return;
         }
 
-        // Per-track artwork (iHeart EXTINF). A track with none after one that had it: the
-        // station favicon returns, which LoadRadioTrackArtAsync does for null.
-        if (nowPlaying.ArtUrl != _radioTrackArtUrl)
+        // Per-track artwork: an address (iHeart EXTINF), or the picture itself (Ogg). A track
+        // with none after one that had it: the station favicon returns, which
+        // LoadRadioTrackArtAsync does for null.
+        var art = nowPlaying.Art ?? (object?)nowPlaying.ArtUrl;
+        if (!Equals(art, _radioTrackArt))
         {
-            _radioTrackArtUrl = nowPlaying.ArtUrl;
-            Helpers.TaskObserver.FireAndForget(LoadRadioTrackArtAsync(nowPlaying.ArtUrl), "radio track art");
+            _radioTrackArt = art;
+            Helpers.TaskObserver.FireAndForget(LoadRadioTrackArtAsync(nowPlaying.ArtUrl, nowPlaying.Art), "radio track art");
         }
 
         if (string.IsNullOrWhiteSpace(nowPlaying.Title))
@@ -293,7 +295,7 @@ internal partial class MainWindowViewModel : ObservableObject, IDisposable
         // (BeginPlayback), a whole network connect ago.
         CloseRadioStream();
         _radioStream = session;
-        _radioTrackArtUrl = null;
+        _radioTrackArt = null;
 
         var pipe = session.StartPumping();
         SetupNormalization(null);   // radio stream: no ReplayGain tag, plays unmodified
@@ -328,7 +330,7 @@ internal partial class MainWindowViewModel : ObservableObject, IDisposable
         // subscription above; the session keeps it in Facts, so show it now.
         if (session.Facts.LiveTitle is { } earlyTitle)
         {
-            ShowRadioNowPlaying(new StreamNowPlaying(earlyTitle, session.Facts.LiveArtUrl));
+            ShowRadioNowPlaying(new StreamNowPlaying(earlyTitle, session.Facts.LiveArtUrl, session.Facts.LiveArt));
         }
     }
 

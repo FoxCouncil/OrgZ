@@ -170,6 +170,59 @@ public sealed class RadioPlaybackTests : IDisposable
     }
 
     /// <summary>
+    /// An Ogg station starts a new stream inside its stream at each track. The sound must go
+    /// on across that, and the title and the picture are in the headers there. Real files,
+    /// made by the real ffmpeg program, with a real picture in the first one.
+    /// </summary>
+    [SkippableFact]
+    public async Task An_Ogg_station_plays_on_across_its_tracks_and_the_display_shows_each_title_and_picture()
+    {
+        NeedsFfmpeg();
+        var picture = Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==");
+        byte[] Number(int value) => [(byte)(value >> 24), (byte)(value >> 16), (byte)(value >> 8), (byte)value];
+        byte[] block = [.. Number(3), .. Number(9), .. "image/png"u8, .. Number(0), .. Number(1), .. Number(1), .. Number(32), .. Number(0), .. Number(picture.Length), .. picture];
+
+        var one = Path.Combine(_session.Root, "one.ogg");
+        var two = Path.Combine(_session.Root, "two.ogg");
+        OggMaker.Make(one, seconds: 5, hertz: 440, "Night Drive", "The Band", Convert.ToBase64String(block));
+        OggMaker.Make(two, seconds: 5, hertz: 880, "Song Two", "Other Band");
+
+        using var station = new LoopbackOggStation(File.ReadAllBytes(one), File.ReadAllBytes(two));
+        var item = Station("Akina FM", station.Url);
+
+        await InRadioAsync([item], app =>
+        {
+            app.Vm.PlayRadioStation(item);
+            app.Until(() => app.Sink.Count > 44100 && app.Shows("Night Drive") && app.Vm.CurrentAlbumArt is not null, "the first track, its title and its picture");
+            Assert.True(app.Shows("The Band"), "the display does not show the first artist");
+
+            station.NextTrack();
+            app.Until(() => app.Shows("Song Two") && app.Vm.CurrentAlbumArt is null, "the second title, and the first picture gone");
+            Assert.True(app.Shows("Other Band"), "the display does not show the second artist");
+
+            // The second track is heard: more sound than the first one has, and its pitch.
+            app.Until(() => app.Sink.Count > 44100 * 8, "sound of the second track", seconds: 20);
+            var heard = app.Sink.Everything();
+            Assert.InRange(Pitch(heard, 44100 * 2), 430, 450);
+            Assert.InRange(Pitch(heard, 44100 * 7), 870, 890);
+        });
+    }
+
+    /// <summary>The pitch of the half second of sound from <paramref name="first"/> on, in hertz: how often it goes from below zero to above.</summary>
+    private static int Pitch(List<int> samples, int first)
+    {
+        var rises = 0;
+        for (var i = first; i < first + 22050; i++)
+        {
+            if (samples[i] < 0 && samples[i + 1] >= 0)
+            {
+                rises++;
+            }
+        }
+        return rises * 2;
+    }
+
+    /// <summary>
     /// The title comes in between the click on another station and the moment the window
     /// acts on it: the window finds both waiting, the change first.
     /// </summary>

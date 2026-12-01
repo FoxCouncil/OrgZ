@@ -145,15 +145,16 @@ internal partial class MainWindowViewModel : ObservableObject, IDisposable
     }
 
     /// <summary>
-    /// Per-track radio artwork from the stream's metadata channel (iHeart EXTINF art URL). An empty
-    /// or missing URL means the current track has none - revert to the station favicon,
-    /// which is always the fallback. Art is decoration: every failure lands on the favicon.
+    /// Per-track radio artwork: a picture that came inside the stream (Ogg), or the address
+    /// of one from its metadata channel (iHeart EXTINF). With neither, the current track has
+    /// none - revert to the station favicon, which is always the fallback. Art is
+    /// decoration: every failure lands on the favicon.
     /// </summary>
-    private async Task LoadRadioTrackArtAsync(string? url)
+    private async Task LoadRadioTrackArtAsync(string? url, byte[]? picture = null)
     {
         var epoch = _playbackEpoch;
 
-        if (string.IsNullOrWhiteSpace(url))
+        if (picture is null && string.IsNullOrWhiteSpace(url))
         {
             _radioTrackArtActive = false;
             CurrentAlbumArt = _stationArtBitmap;
@@ -167,12 +168,12 @@ internal partial class MainWindowViewModel : ObservableObject, IDisposable
             // iHeart's catalog URLs arrive with a small fit() baked in (typically 200×200),
             // but the ops parameter is server-side resizable - ask for a size worthy of the
             // art slot instead of upscaling a thumbnail.
-            if (url.Contains("i.iheart.com/", StringComparison.OrdinalIgnoreCase))
+            if (url is not null && url.Contains("i.iheart.com/", StringComparison.OrdinalIgnoreCase))
             {
                 url = System.Text.RegularExpressions.Regex.Replace(url, @"fit\(\d+,\d+\)", "fit(600,600)");
             }
 
-            var raw = await ArtworkSource.Http.GetByteArrayAsync(url);
+            var raw = picture ?? await ArtworkSource.Http.GetByteArrayAsync(url);
             var bytes = Helpers.ImageDecoder.EnsureRasterBytes(raw);
             var bitmap = ArtworkSource.BitmapFromBytes(bytes);
             if (bitmap == null)

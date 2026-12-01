@@ -380,6 +380,67 @@ internal sealed class LoopbackStation : IDisposable
 }
 
 /// <summary>
+/// An Ogg station on this computer only. It sends whole Ogg files one after the other on one
+/// connection, as a real one does at each change of track: the first at once, and each next
+/// one when the test says so. The connection stays open after the last.
+/// </summary>
+internal sealed class LoopbackOggStation : IDisposable
+{
+    private readonly TcpListener _listener = new(IPAddress.Loopback, 0);
+    private readonly byte[][] _tracks;
+    private readonly SemaphoreSlim _next = new(0);
+    private readonly CancellationTokenSource _stop = new();
+
+    public LoopbackOggStation(params byte[][] tracks)
+    {
+        _tracks = tracks;
+        _listener.Start();
+        new Thread(Serve) { IsBackground = true, Name = "TestOggStation" }.Start();
+    }
+
+    public string Url => $"http://127.0.0.1:{((IPEndPoint)_listener.LocalEndpoint).Port}/live.ogg";
+
+    /// <summary>The station goes to its next track.</summary>
+    public void NextTrack() => _next.Release();
+
+    private void Serve()
+    {
+        try
+        {
+            using var client = _listener.AcceptTcpClient();
+            var stream = client.GetStream();
+            var reader = new StreamReader(stream, Encoding.ASCII, false, 4096, leaveOpen: true);
+            while (!string.IsNullOrEmpty(reader.ReadLine()))
+            {
+            }
+
+            stream.Write("HTTP/1.1 200 OK\r\nContent-Type: application/ogg\r\nicy-name: Test Station\r\nConnection: close\r\n\r\n"u8);
+            for (var track = 0; track < _tracks.Length; track++)
+            {
+                if (track > 0)
+                {
+                    _next.Wait(_stop.Token);
+                }
+                stream.Write(_tracks[track]);
+                stream.Flush();
+            }
+
+            _stop.Token.WaitHandle.WaitOne();
+        }
+        catch (Exception)
+        {
+            // The listener went away, or the test is over.
+        }
+    }
+
+    public void Dispose()
+    {
+        _stop.Cancel();
+        _listener.Stop();
+    }
+}
+
+/// <summary>
 /// The real main window with playback on: the app's own view model, engine and audio bus,
 /// and a <see cref="HeardSink"/> as the one output. Everything a test does here runs on the
 /// UI thread, as a person's click does; <see cref="Until"/> lets the window go on working

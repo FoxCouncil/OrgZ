@@ -44,4 +44,4 @@ station's right-click menu (**Remove Station**).
 
 ## Live Metadata
 
-When streaming, OrgZ displays live ICY metadata (artist and title) as it arrives from the station.
+When streaming, OrgZ displays the artist and title as they arrive from the station, from ICY metadata or from the tags inside an Ogg stream. An Ogg stream that carries a cover shows it too.

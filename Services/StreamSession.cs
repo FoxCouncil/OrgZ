@@ -41,6 +41,8 @@ public sealed class StreamFacts
     public string? LiveTitle { get; internal set; }
     /// <summary>Per-track artwork accompanying <see cref="LiveTitle"/>, when the metadata channel carries one (iHeart EXTINF).</summary>
     public string? LiveArtUrl { get; internal set; }
+    /// <summary>The picture that came with <see cref="LiveTitle"/> inside the stream itself (Ogg).</summary>
+    public byte[]? LiveArt { get; internal set; }
     /// <summary>Connect start → first audio byte, across every redirect, playlist hop, and TLS handshake.</summary>
     public int? TuneInMs { get; internal set; }
 }
@@ -50,7 +52,7 @@ public sealed class StreamFacts
 /// plus per-track artwork when the metadata channel carries it - iHeart EXTINF does, ICY
 /// almost never does (ArtUrl null just means "no track art"; consumers fall back).
 /// </summary>
-public sealed record StreamNowPlaying(string Title, string? ArtUrl);
+public sealed record StreamNowPlaying(string Title, string? ArtUrl, byte[]? Art = null);
 
 /// <summary>
 /// one upstream pull per station, shared by every consumer: playback, now-playing metadata,
@@ -111,6 +113,7 @@ public sealed class StreamSession : IDisposable
     private string? _lastTitle;
     private bool _factsSettled;
     private MemoryStream? _sniffBuffer;
+    private OggTagReader? _oggTags;
 
     public StreamFacts Facts { get; } = new();
     public bool IsLive => Facts.Status == StreamSessionStatus.Ok;
@@ -556,6 +559,10 @@ public sealed class StreamSession : IDisposable
             try
             {
                 var deinterleaver = new IcyDeinterleaver(Facts.MetaInt ?? 0);
+
+                // An Ogg station names its tracks inside the stream. Fresh for each
+                // connection: a page that was cut off by a drop is not finished by the next.
+                _oggTags = Facts.ContentFormat == "ogg" ? new OggTagReader(OnOggTags) : null;
                 using var stall = CancellationTokenSource.CreateLinkedTokenSource(ct);
                 stall.CancelAfter(ReadStall);
 
@@ -681,6 +688,7 @@ public sealed class StreamSession : IDisposable
                 Facts.TuneInMs ??= (int)_tuneIn.ElapsedMilliseconds;
                 var chunk = new byte[length];
                 Array.Copy(data, start, chunk, 0, length);
+                _oggTags?.Feed(chunk);
                 if (!_factsSettled && _sniffBuffer != null)
                 {
                     _sniffBuffer.Write(chunk, 0, chunk.Length);
@@ -700,7 +708,20 @@ public sealed class StreamSession : IDisposable
             onTitle: title => RaiseNowPlaying(title, artUrl: null));   // ICY carries no per-track art
     }
 
-    private void RaiseNowPlaying(string title, string? artUrl)
+    /// <summary>A track starts in an Ogg stream. One that does not say what it is takes the last one's name off the display.</summary>
+    private void OnOggTags(OggTags tags)
+    {
+        if (tags.DisplayTitle is { } title)
+        {
+            RaiseNowPlaying(title, artUrl: null, tags.Picture);
+        }
+        else
+        {
+            RaiseBreak();
+        }
+    }
+
+    private void RaiseNowPlaying(string title, string? artUrl, byte[]? art = null)
     {
         if (title == _lastTitle)
         {
@@ -713,8 +734,9 @@ public sealed class StreamSession : IDisposable
             // subscribe-after-pump-start race - consumers re-read it once wired.
             Facts.LiveTitle = title;
             Facts.LiveArtUrl = artUrl;
+            Facts.LiveArt = art;
         }
-        NowPlayingChanged?.Invoke(new StreamNowPlaying(title, artUrl));
+        NowPlayingChanged?.Invoke(new StreamNowPlaying(title, artUrl, art));
     }
 
     /// <summary>The stream positively signalled a non-music break - clear the displayed track (once; consecutive break segments are silent, and a break before any title is a no-op).</summary>

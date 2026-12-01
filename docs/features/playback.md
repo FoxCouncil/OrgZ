@@ -29,7 +29,7 @@ When you start playing a track, OrgZ captures a snapshot of the current filtered
 
 ## Live Streams
 
-Radio streams show a "LIVE" duration and an animated progress indicator instead of a seek bar. Live ICY metadata updates the track info display in real time.
+Radio streams show a "LIVE" duration and an animated progress indicator instead of a seek bar. The track info display follows what the station plays, from ICY metadata or from an Ogg stream's own tags and cover.
 
 ## Navigate to Playing
 
