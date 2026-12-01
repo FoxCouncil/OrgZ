@@ -82,6 +82,47 @@ public class PlaybackContextTests
         Assert.Equal(0, ctx.CurrentIndex);
     }
 
+    [Theory]
+    [InlineData(RepeatMode.Off)]
+    [InlineData(RepeatMode.All)]
+    [InlineData(RepeatMode.One)]
+    public void PeekNext_says_where_MoveNext_goes_and_changes_nothing(RepeatMode repeat)
+    {
+        var items = MakeList(6);
+        items[2].IsChecked = false;
+        items[3].IsChecked = false;
+        items[5].IsChecked = false;
+        var ctx = new PlaybackContext(items, items[0]) { RepeatMode = repeat };
+
+        for (var step = 0; step < 8; step++)
+        {
+            var (index, upcoming, playing) = (ctx.CurrentIndex, ctx.UpcomingItems.ToList(), items.Where(i => i.IsPlaying).ToList());
+
+            var peeked = ctx.PeekNext();
+
+            Assert.Equal(index, ctx.CurrentIndex);
+            Assert.Equal(upcoming, ctx.UpcomingItems);
+            Assert.Equal(playing, items.Where(i => i.IsPlaying).ToList());
+            Assert.Same(peeked, ctx.MoveNext());
+        }
+    }
+
+    [Fact]
+    public void MoveNext_with_only_unticked_tracks_left_returns_null_and_stays()
+    {
+        var items = MakeList(3);
+        items[1].IsChecked = false;
+        items[2].IsChecked = false;
+        var ctx = new PlaybackContext(items, items[0]);
+
+        Assert.Null(ctx.PeekNext());
+        Assert.Null(ctx.MoveNext());
+
+        Assert.Equal(0, ctx.CurrentIndex);
+        Assert.True(items[0].IsPlaying);
+        Assert.False(items[2].IsPlaying);
+    }
+
     [Fact]
     public void MoveNext_WithRepeatOne_ReturnsSameItem()
     {

@@ -657,13 +657,13 @@ internal partial class MainWindowViewModel : ObservableObject, IDisposable
     public void ButtonNextTrack()
     {
         EnsurePlaybackReady();
-        if (_playbackContext == null || !_playbackContext.HasNext)
+        // Nothing follows at the end of the list, and when every track that is left is unticked.
+        if (_playbackContext?.MoveNext() is not { } next)
         {
             return;
         }
 
         _pauseWhenNextTrackStarts = IsPausedNow;
-        var next = _playbackContext.MoveNext()!;
         ExecutePlayItem(next);
     }
 
@@ -1267,9 +1267,8 @@ internal partial class MainWindowViewModel : ObservableObject, IDisposable
             return;
         }
 
-        if (_playbackContext != null && _playbackContext.HasNext)
+        if (_playbackContext?.MoveNext() is { } next)
         {
-            var next = _playbackContext.MoveNext()!;
             ExecutePlayItem(next);
             return;
         }

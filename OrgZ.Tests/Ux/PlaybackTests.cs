@@ -124,6 +124,49 @@ public sealed class PlaybackTests : IDisposable
     }
 
     [SkippableFact]
+    public async Task When_every_track_that_is_left_is_unticked_the_end_of_a_track_ends_playback()
+    {
+        NeedsFfmpeg();
+        var first = Track("Dawn Patrol", seconds: 0.5);
+        var second = Track("Glass Harbor", seconds: 0.5, first: SecondFile);
+        second.IsChecked = false;
+
+        await InMusicAsync([first, second], app =>
+        {
+            app.Vm.PlayMusicItem(first);
+            app.Until(() => app.Status == "Finished", "the end of the track");
+
+            Assert.Equal(CountingSound.AsHeard(0, Rate / 2), app.Sink.Everything());
+            Assert.False(second.IsPlaying);
+        });
+    }
+
+    [SkippableFact]
+    public async Task Next_does_nothing_when_every_track_that_is_left_is_unticked()
+    {
+        NeedsFfmpeg();
+        var first = Track("Dawn Patrol", seconds: 5);
+        var second = Track("Glass Harbor", seconds: 5, first: SecondFile);
+        second.IsChecked = false;
+
+        await InMusicAsync([first, second], app =>
+        {
+            app.Vm.PlayMusicItem(first);
+            app.Until(() => app.Sink.Count > Rate / 4, "sound of the first track");
+
+            app.Vm.ButtonNextTrack();
+            app.For(400);
+
+            Assert.True(app.Shows("Dawn Patrol"), "the display does not show the track that plays");
+            Assert.True(first.IsPlaying);
+            Assert.False(second.IsPlaying);
+            var heard = app.Sink.SinceFlush();
+            Assert.Equal(CountingSound.AsHeard(0, heard.Count), heard);
+            Assert.True(heard.Count > Rate / 2, "the first track did not play on");
+        });
+    }
+
+    [SkippableFact]
     public async Task With_auto_advance_off_the_end_of_a_track_ends_playback()
     {
         NeedsFfmpeg();

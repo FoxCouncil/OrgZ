@@ -71,43 +71,71 @@ public partial class PlaybackContext : ObservableObject
         RebuildUpcoming();
     }
 
+    /// <summary>
+    /// Goes to the item that follows and returns it. Null when none does; the context then
+    /// stays where it is.
+    /// </summary>
     public MediaItem? MoveNext()
     {
-        if (_playOrder.Count == 0)
+        var next = NextIndex();
+        if (next < 0)
         {
             return null;
         }
 
+        if (next != CurrentIndex)
+        {
+            SetCurrentIndex(next);
+        }
+        return CurrentItem;
+    }
+
+    /// <summary>The item <see cref="MoveNext"/> would go to, or null when none follows. Nothing changes.</summary>
+    public MediaItem? PeekNext()
+    {
+        var next = NextIndex();
+        return next < 0 ? null : _playOrder[next];
+    }
+
+    /// <summary>Where the item that follows is in the play order, or -1 when none does.</summary>
+    private int NextIndex()
+    {
+        if (_playOrder.Count == 0)
+        {
+            return -1;
+        }
+
         if (RepeatMode == RepeatMode.One)
         {
-            return CurrentItem;
+            return CurrentIndex;
         }
 
         // Unticked tracks are skipped when the list plays THROUGH (iTunes' rule) - the
         // user can still start one directly. Bounded by the list length so an entirely
         // unticked list ends rather than spinning.
-        for (int skipped = 0; skipped < _playOrder.Count; skipped++)
+        var index = CurrentIndex;
+        for (int looked = 0; looked < _playOrder.Count; looked++)
         {
-            if (CurrentIndex < _playOrder.Count - 1)
+            if (index < _playOrder.Count - 1)
             {
-                SetCurrentIndex(CurrentIndex + 1);
+                index++;
             }
             else if (RepeatMode == RepeatMode.All)
             {
-                SetCurrentIndex(0);
+                index = 0;
             }
             else
             {
-                return null;
+                return -1;
             }
 
-            if (CurrentItem?.IsChecked != false)
+            if (_playOrder[index].IsChecked)
             {
-                return CurrentItem;
+                return index;
             }
         }
 
-        return null;   // nothing ticked anywhere in the list
+        return -1;   // nothing ticked anywhere in the list
     }
 
     public MediaItem? MovePrevious()
