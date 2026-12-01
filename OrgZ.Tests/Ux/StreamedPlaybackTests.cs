@@ -52,6 +52,30 @@ public sealed class StreamedPlaybackTests : IDisposable
     }
 
     [SkippableFact]
+    public async Task An_episode_does_not_keep_the_volume_and_the_equalizer_of_the_track_before_it()
+    {
+        NeedsFfmpeg();
+        using var site = new LoopbackMediaSite(CountingSound.Wav(seconds: 5, first: 1_000_000), "audio/wav");
+        var feed = Feed();
+        var episode = Episode(site.Url("/file"));
+        var shaped = CountingSound.Track(Path.Combine(_session.Root, "library", "Dawn Patrol.wav"), "Dawn Patrol", seconds: 5, first: 4000);
+        shaped.VolumeAdjustment = -50;
+        shaped.EqPreset = "Rock";
+
+        await PlaybackWindow.RunAsync(_session, [shaped], "Music", app =>
+        {
+            app.Vm.PlayMusicItem(shaped);
+            app.Until(() => app.Sink.Count > Rate / 4, "sound of the track");
+
+            app.Vm.PlayPodcastEpisode(feed, episode);
+            app.Until(() => app.Shows("Episode Nine") && app.Sink.SinceFlush().Count > Rate / 4, "sound of the episode");
+
+            var heard = app.Sink.SinceFlush();
+            Assert.Equal(CountingSound.AsHeard(1_000_000, heard.Count), heard);
+        });
+    }
+
+    [SkippableFact]
     public async Task The_length_the_decoder_measures_replaces_the_length_the_feed_gave()
     {
         NeedsFfmpeg();

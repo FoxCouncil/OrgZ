@@ -9,6 +9,7 @@ using Avalonia.Media.Imaging;
 using Avalonia.Platform;
 using Avalonia.Platform.Storage;
 using OrgZ.Services.Audiobooks;
+using OrgZ.Services.AudioOutput;
 using OrgZ.Services.DeviceHelper;
 using System.Net.Http;
 using Serilog;
@@ -40,6 +41,10 @@ internal partial class MainWindowViewModel : ObservableObject, IDisposable
     // the top; ClearPlayback unloads it. Each engine event names its source, and an event
     // of any other source is of a playback that was replaced: it is dropped.
     private PlaybackSource? _loadedSource;
+
+    // The item whose volume, Sound Check gain and equalizer preset the loaded source plays
+    // with. Null for a podcast episode from a feed, which has none of them.
+    private MediaItem? _soundItem;
 
     // Monotonic playback "epoch". Bumped at the start of every playback (and on stop) so
     // in-flight async work for a superseded playback - chiefly a streamed podcast's redirect
@@ -433,10 +438,12 @@ internal partial class MainWindowViewModel : ObservableObject, IDisposable
     /// Hands a source to the engine and shows the playing state. <see cref="BeginPlayback"/>
     /// has run before this: what played is stopped and the time tiles are reset.
     /// </summary>
-    private void StartEngine(PlaybackSource source, long startMs = 0)
+    private void StartEngine(PlaybackSource source, MediaItem? item, long startMs = 0)
     {
         _loadedSource = source;
-        _engine!.Play(source, startMs);
+        _soundItem = item;
+        WarnOfUnknownPreset(item);
+        _engine!.Play(source, startMs, SoundOf(item));
         UiShowPlaying();
     }
 
@@ -801,11 +808,8 @@ internal partial class MainWindowViewModel : ObservableObject, IDisposable
             CurrentTrackTimeNumber = 0;
         }
 
-        SetupNormalization(null);   // a disc track carries no ReplayGain tag
-        StartEngine(disc);
+        StartEngine(disc, track);
 
-        ButtonPlayPauseIcon = ICON_PAUSE;
-        ButtonPlayPausePadding = new Avalonia.Thickness(0);
         IsSeekEnabled = true;
         UpdateNavigationButtons();
     }
@@ -820,12 +824,6 @@ internal partial class MainWindowViewModel : ObservableObject, IDisposable
         PlayItem(SelectedItem);
     }
 
-    // Per-track volume adjustment (positive = boost quiet tracks, negative =
-    // tame loud ones).  Combined with the global volume into a single
-    // MasterVolume on the sink bus, which is after the tap, so the FFT analyzer
-    // always sees the source's real amplitude.
-    private double _perTrackMultiplier = 1.0;
-
     internal void CurrentVolumeChanged()
     {
         UpdateMasterVolume();
@@ -838,8 +836,7 @@ internal partial class MainWindowViewModel : ObservableObject, IDisposable
 
     private void UpdateMasterVolume()
     {
-        var gain = (CurrentVolume / 100.0) * _perTrackMultiplier;
-        _audioOutput.Bus.MasterVolume = (float)Math.Clamp(gain, 0.0, 1.0);
+        _audioOutput.Bus.MasterVolume = CurrentVolume / 100f;
     }
 
     [RelayCommand]
@@ -935,20 +932,65 @@ internal partial class MainWindowViewModel : ObservableObject, IDisposable
     }
 
     /// <summary>
-    /// iTunes "Sound Check": level playback loudness across tracks by applying each track's
-    /// ReplayGain as a runtime gain on OrgZ's own sink bus. Because it's a live multiplier on the
-    /// PCM it takes effect immediately,
-    /// including when the setting is toggled mid-track, and is deterministic. A local track with no
-    /// measured gain yet is analyzed in the background; the instant its gain lands it's applied to
-    /// the still-playing track and tagged so next play is precise. Radio/podcast streams carry no
-    /// gain and play unmodified.
+    /// How an item is to sound: its volume adjustment (positive = boost quiet tracks,
+    /// negative = tame loud ones), its Sound Check gain and its equalizer preset. The engine
+    /// puts this on the sink bus, after the tap, so the level meter always sees the source's
+    /// real amplitude. A feed's podcast episode (null) plays as it is.
     /// </summary>
-    private void SetupNormalization(MediaItem? item)
+    private static TrackSound SoundOf(MediaItem? item)
     {
-        var enabled = Settings.Get("OrgZ.NormalizeVolume", false);
-        _audioOutput.Bus.NormalizationGain = NormalizationGain(enabled, item?.ReplayGainTrackGainDb);
+        if (item is null)
+        {
+            return TrackSound.Plain;
+        }
 
-        if (enabled
+        return new TrackSound(
+            1f + (item.VolumeAdjustment / 100f),
+            NormalizationGain(Settings.Get("OrgZ.NormalizeVolume", false), item.ReplayGainTrackGainDb),
+            Services.AudioOutput.EqualizerPresets.ByName(item.EqPreset));
+    }
+
+    /// <summary>Something that <see cref="SoundOf"/> reads changed while the track plays: the listener hears it at once.</summary>
+    private void UpdateSound()
+    {
+        if (_loadedSource is { } source)
+        {
+            _engine?.SetSound(source, SoundOf(_soundItem));
+        }
+    }
+
+    /// <summary>Sound Check may have been turned on or off in Settings: the track that plays follows at once, and is measured first when it has no gain yet.</summary>
+    internal void ApplySoundSettings()
+    {
+        UpdateSound();
+        MeasureMissingGain(_soundItem);
+    }
+
+    /// <summary>
+    /// An equalizer preset that no preset has the name of (a hand-edited database) plays with
+    /// none. Get Info still says "EQ: Rock" - the user must at least be able to grep why it's flat.
+    /// </summary>
+    private static void WarnOfUnknownPreset(MediaItem? item)
+    {
+        if (!string.IsNullOrEmpty(item?.EqPreset) && Services.AudioOutput.EqualizerPresets.ByName(item.EqPreset) is null)
+        {
+            _log.Warning("Per-track EQ preset '{Preset}' is not a known preset", item.EqPreset);
+        }
+    }
+
+    /// <summary>
+    /// iTunes "Sound Check": level playback loudness across tracks by applying each track's
+    /// ReplayGain as a runtime gain on OrgZ's own sink bus (<see cref="SoundOf"/>). Because
+    /// it's a live multiplier on the PCM it takes effect immediately, including when the
+    /// setting is toggled mid-track, and is deterministic.
+    ///
+    /// A local track with no measured gain yet is analyzed here, in the background; the
+    /// instant its gain lands it's applied to the still-playing track and tagged so next play
+    /// is precise. Radio/podcast streams carry no gain and play unmodified.
+    /// </summary>
+    private void MeasureMissingGain(MediaItem? item)
+    {
+        if (Settings.Get("OrgZ.NormalizeVolume", false)
             && item is { FilePath: { } path } && item.Kind is MediaKind.Music or MediaKind.Audiobook
             && item.Source?.StartsWith("device:", StringComparison.Ordinal) != true   // never rewrite a file on a synced device - those bytes belong to its own database
             && !item.HasReplayGain && File.Exists(path) && ResolveFfmpeg() is { } ffmpeg)
@@ -964,10 +1006,7 @@ internal partial class MainWindowViewModel : ObservableObject, IDisposable
                         FireAndForget(Task.Run(() => MediaCache.UpdateReplayGain(item.Id, g)), "replay-gain persist");
                         // Still playing this track (and Sound Check still on)? Apply its just-measured
                         // gain without waiting for a replay.
-                        if (ReferenceEquals(CurrentPlayingItem, item))
-                        {
-                            _audioOutput.Bus.NormalizationGain = NormalizationGain(Settings.Get("OrgZ.NormalizeVolume", false), item.ReplayGainTrackGainDb);
-                        }
+                        UpdateSound();
                     });
                 }
             }), "replay-gain measure");
@@ -1012,7 +1051,7 @@ internal partial class MainWindowViewModel : ObservableObject, IDisposable
 
         PushNowPlaying(new NowPlayingMetadata(file.Title, file.Artist, file.Album, Duration: file.Duration, ArtUri: string.IsNullOrEmpty(file.FilePath) ? null : new Uri(file.FilePath).AbsoluteUri, ArtBytes: artBytes));
 
-        SetupNormalization(file);
+        MeasureMissingGain(file);
 
         // A share's tracks live on another machine: the decoder opens the HTTP location
         // rather than a path, and keeps real read-ahead - a LAN hop is not a disk read, and
@@ -1064,9 +1103,7 @@ internal partial class MainWindowViewModel : ObservableObject, IDisposable
         CurrentTrackLine2 = line2;
 
         // An audiobook goes on where the listener left it; a track with a start time starts there.
-        StartEngine(source, StartPositionMs(file));
-
-        ApplyPerTrackOptions(file);
+        StartEngine(source, file, StartPositionMs(file));
 
         file.LastPlayed = DateTime.UtcNow;
         file.PlayCount++;
@@ -1139,6 +1176,7 @@ internal partial class MainWindowViewModel : ObservableObject, IDisposable
         _engine?.Stop();
         CloseRadioStream();
         _loadedSource = null;
+        _soundItem = null;
         _playbackContext?.Release();
         _playbackContext = null;
         OnPropertyChanged(nameof(PlaybackContextUpcoming));
@@ -1195,7 +1233,7 @@ internal partial class MainWindowViewModel : ObservableObject, IDisposable
                 BeginPlayback(showLoading: source.ReadAheadMs > 0);
                 _pendingDurationMs = total > 0 ? total : null;
                 ApplyPendingDuration();
-                StartEngine(source);
+                StartEngine(source, _soundItem);
             }
         });
     }
@@ -1425,24 +1463,5 @@ internal partial class MainWindowViewModel : ObservableObject, IDisposable
 
         UpdateMainStatus("Stopped");
         SwitchToDefaultOutputAfterLoss();
-    }
-
-    private void ApplyPerTrackOptions(MediaItem item)
-    {
-        // Per-track volume adjustment goes into the sink-bus master volume, after the
-        // tap, so the FFT analyzer always sees the source track's real amplitude
-        // regardless of playback gain.
-        _perTrackMultiplier = 1.0 + (item.VolumeAdjustment / 100.0);
-        UpdateMasterVolume();
-
-        // Equalizer preset. It is a setting of the bus, so it holds for every kind of
-        // source. A name no preset has (a hand-edited database) plays with none.
-        var equalizer = Services.AudioOutput.EqualizerPresets.ByName(item.EqPreset);
-        if (equalizer is null && !string.IsNullOrEmpty(item.EqPreset))
-        {
-            // Get Info still says "EQ: Rock" - the user must at least be able to grep why it's flat.
-            _log.Warning("Per-track EQ preset '{Preset}' is not a known preset", item.EqPreset);
-        }
-        _audioOutput.Bus.Equalizer = equalizer;
     }
 }

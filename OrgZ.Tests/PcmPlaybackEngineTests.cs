@@ -521,6 +521,41 @@ public sealed class PcmPlaybackEngineTests : IDisposable
         }
     }
 
+    // ── How a sound is to sound ───────────────────────────────
+
+    private static readonly TrackSound Doubled = new(Normalization: 2f);
+    private static readonly TrackSound Tripled = new(Normalization: 3f);
+
+    [Fact]
+    public void A_sound_plays_the_way_it_was_started_and_the_next_one_started_does_not()
+    {
+        _engine.Play(new NumberedSource(Rate / 2), sound: Doubled);
+        WaitFor(() => Volatile.Read(ref _ends) == 1, "the end of the first sound");
+        Assert.Equal(Enumerable.Range(0, Rate / 2).Select(frame => frame * 2).ToList(), _sink.Frames());
+
+        _engine.Play(new NumberedSource(Rate / 2));
+        WaitFor(() => Volatile.Read(ref _ends) == 2, "the end of the second sound");
+        Assert.Equal(Enumerable.Range(0, Rate / 2).ToList(), _sink.Frames());
+    }
+
+    [Fact]
+    public void A_change_of_how_a_sound_sounds_reaches_that_sound_only()
+    {
+        var source = new NumberedSource(Rate * 2);
+        _engine.Play(source);
+        WaitFor(() => _sink.Frames().Count > Rate / 4, "a quarter of a second of sound");
+
+        _engine.SetSound(new NumberedSource(Rate), Tripled);   // a source that does not play
+        var atChange = _sink.Frames().Count;
+        WaitFor(() => _sink.Frames().Count > atChange + (Rate / 4), "more sound");
+        var untouched = _sink.Frames();
+        Assert.Equal(Enumerable.Range(0, untouched.Count).ToList(), untouched);
+
+        _engine.SetSound(source, Doubled);
+        WaitFor(() => Volatile.Read(ref _ends) == 1, "the end of the sound");
+        Assert.Equal((Rate * 2 - 1) * 2, _sink.Frames()[^1]);
+    }
+
     // ── A source that fails ───────────────────────────────────
 
     [Fact]

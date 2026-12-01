@@ -445,6 +445,99 @@ public sealed class PlaybackTests : IDisposable
         });
     }
 
+    /// <summary>A track of a disc, on the path macOS uses: the disc's tracks are files there.</summary>
+    private MediaItem DiscTrack(string title, double seconds, int first)
+    {
+        var file = Track(title, seconds, first);
+        return new MediaItem
+        {
+            Id = "cd:test:" + title,
+            Kind = MediaKind.Music,
+            Source = "cdda",
+            Title = title,
+            Artist = file.Artist,
+            Album = file.Album,
+            Track = file.Track,
+            StreamUrl = new Uri(file.FilePath!).AbsoluteUri,
+            Duration = file.Duration,
+        };
+    }
+
+    [SkippableFact]
+    public async Task A_disc_track_does_not_keep_the_volume_and_the_equalizer_of_the_track_before_it()
+    {
+        NeedsFfmpeg();
+        var shaped = Track("Dawn Patrol", seconds: 5, first: 4000);
+        shaped.VolumeAdjustment = -50;
+        shaped.EqPreset = "Rock";
+        var disc = DiscTrack("Glass Harbor", seconds: 5, first: SecondFile);
+
+        await InMusicAsync([shaped], app =>
+        {
+            app.Vm.PlayMusicItem(shaped);
+            app.Until(() => app.Sink.Count > Rate / 4, "sound of the first track");
+
+            app.Vm.PlayMusicItem(disc);
+            app.Until(() => app.Shows("Glass Harbor") && app.Sink.SinceFlush().Count > Rate / 4, "sound of the disc track");
+
+            var heard = app.Sink.SinceFlush();
+            Assert.Equal(CountingSound.AsHeard(SecondFile, heard.Count), heard);
+        });
+    }
+
+    [SkippableFact]
+    public async Task A_skip_between_disc_tracks_while_paused_leaves_the_button_at_play()
+    {
+        NeedsFfmpeg();
+        var first = DiscTrack("Dawn Patrol", seconds: 5, first: 0);
+        var second = DiscTrack("Glass Harbor", seconds: 5, first: SecondFile);
+
+        await InMusicAsync([], app =>
+        {
+            app.Vm.CdTrackList.Add(first);
+            app.Vm.CdTrackList.Add(second);
+            app.Vm.PlayMusicItem(first);
+            app.Until(() => app.Sink.Count > 0, "the first sound");
+            var pauseIcon = app.Vm.ButtonPlayPauseIcon;
+            app.Vm.ButtonPlayPause();
+            app.Until(() => app.Status == "Paused", "the pause");
+            var playIcon = app.Vm.ButtonPlayPauseIcon;
+            Assert.NotEqual(pauseIcon, playIcon);
+
+            app.Vm.ButtonNextTrack();
+            app.For(300);
+
+            Assert.True(app.Shows("Glass Harbor"), "the display does not show the track that was skipped to");
+            Assert.Equal("Paused", app.Status);
+            Assert.Equal(playIcon, app.Vm.ButtonPlayPauseIcon);
+        });
+    }
+
+    [SkippableFact]
+    public async Task Sound_Check_turned_on_in_the_middle_of_a_track_is_heard_at_once()
+    {
+        NeedsFfmpeg();
+        Settings.Set("OrgZ.NormalizeVolume", false);
+        var track = Track("Dawn Patrol", seconds: 8, first: 4000);
+        track.ReplayGainTrackGainDb = -6.0206;   // half the level
+
+        await InMusicAsync([track], app =>
+        {
+            app.Vm.PlayMusicItem(track);
+            app.Until(() => app.Sink.Count > Rate / 4, "sound");
+
+            Settings.Set("OrgZ.NormalizeVolume", true);
+            app.Vm.ApplySoundSettings();
+            var before = app.Sink.Count;
+            app.Until(() => app.Sink.Count > before + Rate, "a second more of sound");
+
+            var heard = app.Sink.Everything();
+            Assert.Equal(CountingSound.AsHeard(4000, Rate / 4), heard[..(Rate / 4)]);
+            var last = heard.Count - 1;
+            Assert.InRange(heard[last], (CountingSound.AsHeard(4000 + last) / 2) - 5000, (CountingSound.AsHeard(4000 + last) / 2) + 5000);
+        });
+    }
+
     // ── A file that cannot be played ──────────────────────────
 
     [SkippableFact]

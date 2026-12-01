@@ -519,6 +519,31 @@ public class AudioSinkBusTests
         Assert.InRange(s2, 999, 1001);
     }
 
+    /// <summary>The slider and the track's own volume together stop at full volume; the Sound Check gain comes on top.</summary>
+    [Theory]
+    [InlineData(0.5f, 1.5f, 1f, 750)]
+    [InlineData(1f, 1.5f, 1f, 1000)]
+    [InlineData(1f, 0.5f, 1f, 500)]
+    [InlineData(0.8f, 1.5f, 1f, 1000)]
+    [InlineData(1f, 1f, 2f, 2000)]
+    [InlineData(0.5f, 1f, 2f, 1000)]
+    [InlineData(1f, 2f, 2f, 2000)]
+    [InlineData(1f, 1f, 9f, 4000)]
+    [InlineData(1f, -0.5f, 1f, 0)]
+    public void The_volume_the_tracks_own_volume_and_its_loudness_gain_act_together(float master, float own, float gain, int heard)
+    {
+        using var bus = new AudioSinkBus { MasterVolume = master, Sound = new TrackSound(own, gain) };
+        var sink = new FakeSink("gain");
+        bus.SetFormat(AudioFormat.CdDaStereo16);
+        bus.Add(sink);
+
+        var source = new byte[TargetBytes];
+        BitConverter.GetBytes((short)1000).CopyTo(source, 0);
+        bus.Write(source);
+
+        Assert.InRange(BitConverter.ToInt16(sink.Writes[0], 0), heard - 1, heard + 1);
+    }
+
     [Fact]
     public void MasterVolume_At_Unity_Passes_Samples_Unchanged()
     {

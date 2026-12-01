@@ -124,7 +124,7 @@ public sealed class EqualizerTests
         bus.SetFormat(format);
         bus.Add(sink);
         sink.Open(format);
-        bus.Equalizer = preset;
+        bus.Sound = new TrackSound(Equalizer: preset);
 
         // In the 50 ms pieces an engine gives.
         var piece = format.BytesPerSecond / 20;
@@ -253,6 +253,32 @@ public sealed class EqualizerTests
     }
 
     [Fact]
+    public void A_preset_that_comes_back_does_not_ring_with_the_sound_it_last_worked_on()
+    {
+        var format = Stereo(44100, 32);
+        using var bus = new AudioSinkBus();
+        var sink = new KeepingSink();
+        bus.SetFormat(format);
+        bus.Add(sink);
+        sink.Open(format);
+        var preset = new TrackSound(Equalizer: Preset(bands: (1, 12f)));
+
+        // A loud low tone, cut off at its peak, then a track with no preset.
+        bus.Sound = preset;
+        var tone = Tone(format, 62.5, 0.5);
+        bus.Write(tone.AsSpan(0, format.BytesPerSecond / 2 + (format.BytesPerFrame * 176)));
+        bus.Sound = TrackSound.Plain;
+        bus.Write(new byte[format.BytesPerSecond / 10]);
+        sink.Forget();
+
+        // A track with the first preset again. It starts with silence, and must come out so.
+        bus.Sound = preset;
+        bus.Write(new byte[format.BytesPerSecond / 10]);
+
+        Assert.All(sink.Pcm(), value => Assert.Equal(0, value));
+    }
+
+    [Fact]
     public void A_flush_ends_the_ringing_of_what_played_before()
     {
         var format = Stereo(44100, 32);
@@ -261,7 +287,7 @@ public sealed class EqualizerTests
         bus.SetFormat(format);
         bus.Add(sink);
         sink.Open(format);
-        bus.Equalizer = Preset(bands: (1, 12f));
+        bus.Sound = new TrackSound(Equalizer: Preset(bands: (1, 12f)));
 
         // A loud low tone, cut off at its peak: the filter rings on after it.
         var tone = Tone(format, 62.5, 0.5);

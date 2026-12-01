@@ -31,6 +31,7 @@ public sealed class PcmPlaybackEngine : IDisposable
     private readonly ManualResetEventSlim _resumeGate = new(initialState: true);
 
     private PlaybackSource? _source;
+    private TrackSound _sound = TrackSound.Plain;
     private PcmReader? _reader;
     private Thread? _pumpThread;
     private CancellationTokenSource? _pumpCts;
@@ -88,8 +89,11 @@ public sealed class PcmPlaybackEngine : IDisposable
     /// <summary>True when the loaded source has positions to go to. False with nothing loaded.</summary>
     public bool CanSeek => _source is { CanSeek: true };
 
-    /// <summary>Starts a source. What played before is stopped and dropped from the outputs.</summary>
-    public void Play(PlaybackSource source, long startMs = 0)
+    /// <summary>
+    /// Starts a source. What played before is stopped and dropped from the outputs.
+    /// <paramref name="sound"/> is how this source is to sound; null plays it as it is.
+    /// </summary>
+    public void Play(PlaybackSource source, long startMs = 0, TrackSound? sound = null)
     {
         ArgumentNullException.ThrowIfNull(source);
 
@@ -98,12 +102,30 @@ public sealed class PcmPlaybackEngine : IDisposable
             StopLocked();
 
             _source = source;
+            _sound = sound ?? TrackSound.Plain;
+            _bus.Sound = _sound;
             _isPaused = false;
             _resumeGate.Set();
             _tap.ResetAudioStartTracking();
             _isPlaying = true;
 
             StartPumpLocked(Math.Max(0, startMs));
+        }
+    }
+
+    /// <summary>Changes how a source is to sound while it plays. Nothing happens when that source is not the one that is loaded.</summary>
+    public void SetSound(PlaybackSource source, TrackSound sound)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(sound);
+
+        lock (_lifecycle)
+        {
+            if (ReferenceEquals(source, _source))
+            {
+                _sound = sound;
+                _bus.Sound = sound;
+            }
         }
     }
 

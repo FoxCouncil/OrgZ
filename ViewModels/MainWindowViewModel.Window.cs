@@ -283,7 +283,7 @@ internal partial class MainWindowViewModel : ObservableObject, IDisposable
         // Sound Check (OrgZ.NormalizeVolume) may have just been toggled - re-apply loudness
         // normalization to the CURRENT track so the difference is audible the moment the dialog
         // closes, not only on the next track.
-        SetupNormalization(CurrentPlayingItem);
+        ApplySoundSettings();
 
         // Shuffle by Song/Album may have changed - a live shuffled queue reorders to match.
         if (ShuffleMode == ShuffleMode.On)

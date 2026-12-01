@@ -65,7 +65,7 @@ public sealed class AudioSinkBus : IDisposable
 
     private AudioFormat? _format;
     private float _masterVolume = 1f;
-    private float _normalizationGain = 1f;
+    private volatile TrackSound _sound = TrackSound.Plain;
     private bool _disposed;
 
     // PCM aggregation state.  Write is called from the engine's one pump
@@ -86,36 +86,37 @@ public sealed class AudioSinkBus : IDisposable
         set => _masterVolume = Math.Clamp(value, 0f, 1f);
     }
 
-    /// <summary>
-    /// Automatic loudness-normalization gain (ReplayGain / "Sound Check"), applied on top of
-    /// <see cref="MasterVolume"/>.  Unlike master volume this MAY exceed 1 to bring a quiet track
-    /// up to the reference; the scaling pass clamps samples so an over-boost can't overflow.
-    /// Set to 1 for no normalization.  Takes effect on the next PCM buffer, so it can be changed
-    /// mid-track and the listener hears it immediately.
-    /// </summary>
-    public float NormalizationGain
-    {
-        get => _normalizationGain;
-        set => _normalizationGain = Math.Clamp(value, 0f, 4f);
-    }
-
-    private volatile EqualizerPreset? _equalizerPreset;
-
     // Filter memory of the equalizer. Only touched from the audio thread.
     private readonly TenBandEqualizer _equalizer = new();
 
-    // Set by FlushAll (any thread), taken by the audio thread at its next buffer.
+    // Set by FlushAll and by a change of preset (any thread), taken by the audio thread at
+    // its next buffer.
     private bool _equalizerRestart;
 
     /// <summary>
-    /// The equalizer setting for what plays, or null for none. It works on every engine's
-    /// sound, before the volume. With none, and with a setting that changes nothing ("Flat"),
-    /// the samples pass untouched. Takes effect on the next PCM buffer.
+    /// How the track that plays is to sound, on top of <see cref="MasterVolume"/>: its volume
+    /// adjustment, its Sound Check gain and its equalizer preset. The equalizer works before
+    /// the volume. With <see cref="TrackSound.Plain"/> and the volume at full, and with a
+    /// preset that changes nothing ("Flat"), the samples pass untouched.
+    ///
+    /// Takes effect on the next buffer, so it can change in the middle of a track. The
+    /// playback engine sets it; a change that belongs to a track goes through the engine.
     /// </summary>
-    public EqualizerPreset? Equalizer
+    public TrackSound Sound
     {
-        get => _equalizerPreset;
-        set => _equalizerPreset = value;
+        get => _sound;
+        set
+        {
+            ArgumentNullException.ThrowIfNull(value);
+
+            // The filters remember the sound they last worked on. A preset that comes back
+            // later must not ring with it.
+            if (!ReferenceEquals(value.Equalizer, _sound.Equalizer))
+            {
+                Volatile.Write(ref _equalizerRestart, true);
+            }
+            _sound = value;
+        }
     }
 
     public IReadOnlyList<IAudioSink> Sinks => _sinkSnapshot;
@@ -516,7 +517,8 @@ public sealed class AudioSinkBus : IDisposable
             return;
         }
 
-        // Apply master volume × normalization gain if the product isn't unity.  Scaling is done
+        // Apply master volume × the track's own volume × its loudness gain if the product
+        // isn't unity.  The first two together never go past full volume.  Scaling is done
         // on a per-call scratch array so sinks receive the adjusted data and can still apply their
         // own per-sink volumes on top.  The combined gain can be >1 (a quiet track boosted by
         // ReplayGain); ScaleS16 clamps so that can't overflow the sample range.
@@ -525,7 +527,8 @@ public sealed class AudioSinkBus : IDisposable
 
         // The equalizer first, so the volume acts on its result. Its filters remember the
         // sound before this buffer; a flush starts that memory again (see FlushAll).
-        var preset = _equalizerPreset;
+        var sound = _sound;
+        var preset = sound.Equalizer;
         if (Volatile.Read(ref _equalizerRestart))
         {
             Volatile.Write(ref _equalizerRestart, false);
@@ -539,7 +542,7 @@ public sealed class AudioSinkBus : IDisposable
             buffer = scratch.AsSpan(0, pcm.Length);
         }
 
-        var effectiveGain = _masterVolume * _normalizationGain;
+        var effectiveGain = Math.Clamp(_masterVolume * sound.Volume, 0f, 1f) * Math.Clamp(sound.Normalization, 0f, 4f);
         if (Math.Abs(effectiveGain - 1f) > 0.001f && format is { Encoding: AudioSampleEncoding.PcmSigned, BitsPerSample: 16 or 32 })
         {
             // In place when the equalizer already made a copy: the scaling reads a sample and

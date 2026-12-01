@@ -167,8 +167,6 @@ internal partial class MainWindowViewModel : ObservableObject, IDisposable
         BeginPlayback();
         FireAndForget(ConnectRadioAsync(station, epoch), "radio connect");
 
-        ApplyPerTrackOptions(station);
-
         station.LastPlayed = DateTime.UtcNow;
         station.PlayCount++;
         if (station.Source == "user")
@@ -298,7 +296,6 @@ internal partial class MainWindowViewModel : ObservableObject, IDisposable
         _radioTrackArt = null;
 
         var pipe = session.StartPumping();
-        SetupNormalization(null);   // radio stream: no ReplayGain tag, plays unmodified
 
         if (CurrentStation is { } station)
         {
@@ -313,7 +310,7 @@ internal partial class MainWindowViewModel : ObservableObject, IDisposable
         // The read-ahead is the stream's cushion against a network that stalls (Settings >
         // Playback > Streaming Buffer Size; Medium = 3 s, matching the CD path). The session
         // is the network client, with its own reconnect logic.
-        StartEngine(FfmpegSource.ForLive(pipe, (int)StreamingBufferMs(3000)));
+        StartEngine(FfmpegSource.ForLive(pipe, (int)StreamingBufferMs(3000)), CurrentStation);
 
         // Now-playing parsed off the same connection the audio rides, guarded against
         // station switches - an update that lands after this session was replaced must not

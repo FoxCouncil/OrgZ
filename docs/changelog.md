@@ -17,6 +17,8 @@
 - Podcasts over https play on Linux systems that keep their certificates outside /etc/ssl
 - Ogg radio stations show each track's title, artist and cover
 - Fixed a crash at the end of a track, or on Next, when every track left in the queue is unticked
+- CD tracks and podcasts no longer play with the volume and equalizer of the track before them
+- Skipping between CD tracks while paused keeps the play button right
 - Stopping a radio station closes its connection
 - The level meter drops to zero on pause every time
 

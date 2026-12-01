@@ -217,7 +217,6 @@ internal partial class MainWindowViewModel : ObservableObject, IDisposable
                 PlaybackSource playing = isLocal
                     ? FfmpegSource.ForFile(source)
                     : FfmpegSource.ForAddress(source, (int)StreamingBufferMs(3000));
-                SetupNormalization(null);   // podcast episode: no ReplayGain tag, plays unmodified
 
                 IsSeekEnabled = true;
                 BeginPlayback(showLoading: !isLocal);
@@ -233,7 +232,7 @@ internal partial class MainWindowViewModel : ObservableObject, IDisposable
                 long resumeMs = savedPos is { } sp && !sp.Completed && sp.PositionMs > 10000 ? sp.PositionMs : 0;
                 _lastPodcastSaveMs = resumeMs;
 
-                StartEngine(playing, resumeMs);
+                StartEngine(playing, item: null, resumeMs);
             }
             catch (Exception ex)
             {
