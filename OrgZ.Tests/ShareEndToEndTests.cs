@@ -170,6 +170,38 @@ public sealed class ShareEndToEndTests : IDisposable
         Assert.Equal(await File.ReadAllBytesAsync(path, Ct), served);
     }
 
+    /// <summary>
+    /// On macOS a loaded certificate puts its private key in a keychain file of its own in the
+    /// temp folder (a 32-digit hex name), and removes it when the certificate is disposed. A
+    /// share that never disposed its certificate left one such file, with the share's key in
+    /// it, each time it was started.
+    /// </summary>
+    [SkippableFact]
+    public void A_share_that_has_stopped_leaves_no_copy_of_its_key_in_the_temp_folder()
+    {
+        Skip.IfNot(OperatingSystem.IsMacOS(), "Only macOS keeps a loaded key in a file.");
+
+        static HashSet<string> KeychainFiles() => [.. Directory.EnumerateFiles(Path.GetTempPath(), "*.keychain").Where(f => System.Text.RegularExpressions.Regex.IsMatch(Path.GetFileName(f), "^[0-9a-f]{32}\\.keychain$"))];
+
+        var before = KeychainFiles();
+        var (server, _) = Host();
+        Assert.NotEmpty(KeychainFiles().Except(before));
+
+        server.Dispose();
+        _servers.Remove(server);
+
+        // Other tests that load a certificate at the same time make files that go again when
+        // they end; the share's file, when it stays, stays for good.
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        string[] left;
+        while ((left = [.. KeychainFiles().Except(before)]).Length > 0 && clock.Elapsed < TimeSpan.FromSeconds(5))
+        {
+            Thread.Sleep(100);
+        }
+
+        Assert.Empty(left);
+    }
+
     [Fact]
     public async Task A_large_file_downloads_intact_through_the_relay()
     {

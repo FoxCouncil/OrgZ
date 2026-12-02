@@ -1,6 +1,7 @@
 // Copyright (c) 2026 FoxCouncil (https://github.com/FoxCouncil/OrgZ)
 
 using System.Net;
+using System.Security.Cryptography.X509Certificates;
 using System.Text;
 using System.Text.Json;
 using Serilog;
@@ -28,6 +29,12 @@ public sealed class LibraryShareServer : IDisposable
     public sealed record ServedPlaylist(string Name, List<string> TrackIds, string Type = "playlist", string Folder = "", int? Year = null);
 
     private TlsHttpServer? _server;
+
+    // Owned by the share from Start to Dispose. On macOS a loaded certificate holds its
+    // private key in a keychain file of its own in the temp folder, which is removed only
+    // when the certificate is disposed.
+    private X509Certificate2? _certificate;
+
     private readonly Func<List<MediaItem>> _loadLibrary;
     private readonly Func<List<ServedPlaylist>> _loadPlaylists;
     private readonly string _certificateDirectory;
@@ -80,7 +87,8 @@ public sealed class LibraryShareServer : IDisposable
     /// </summary>
     internal void Start(bool advertise)
     {
-        var certificate = ShareCertificate.LoadOrCreate(_certificateDirectory);
+        _certificate?.Dispose();
+        var certificate = _certificate = ShareCertificate.LoadOrCreate(_certificateDirectory);
         CertificatePin = ShareCertificate.PinOf(certificate);
 
         // A raw socket needs no URL ACL, so - unlike the HttpListener era - an
@@ -506,6 +514,8 @@ public sealed class LibraryShareServer : IDisposable
         // there, and a record left behind gets announced the moment a later start binds.
         MdnsAdvertiser.Withdraw(MdnsWire.ServiceType);
         _server?.Dispose();
+        _certificate?.Dispose();
+        _certificate = null;
         _log.Information("Library share \"{Name}\" stopped", ShareName);
     }
 }

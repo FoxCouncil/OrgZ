@@ -25,6 +25,10 @@
 - On Linux, pausing no longer skips the moment of sound that was already queued
 - On Linux, OrgZ accounts for the delay of local speakers when AirPlay speakers play too
 
+### Sharing
+
+- On macOS, a library share no longer leaves a copy of its key in the temp folder each time it starts
+
 ### Installer
 
 - libVLC is gone, so downloads are smaller and Linux and macOS no longer need VLC in any form

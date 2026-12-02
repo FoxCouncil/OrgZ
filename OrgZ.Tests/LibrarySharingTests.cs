@@ -500,8 +500,8 @@ public class LibrarySharingTests
         var dir = Path.Combine(Path.GetTempPath(), $"orgz-cert-{Guid.NewGuid():N}");
         try
         {
-            var first = ShareCertificate.LoadOrCreate(dir);
-            var second = ShareCertificate.LoadOrCreate(dir);
+            using var first = ShareCertificate.LoadOrCreate(dir);
+            using var second = ShareCertificate.LoadOrCreate(dir);
 
             Assert.Equal(ShareCertificate.PinOf(first), ShareCertificate.PinOf(second));
             Assert.True(File.Exists(Path.Combine(dir, ShareCertificate.FileName)));
