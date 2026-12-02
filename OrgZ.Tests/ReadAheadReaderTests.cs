@@ -195,14 +195,16 @@ public sealed class ReadAheadReaderTests
     [Fact]
     public void Sound_that_comes_as_fast_as_it_plays_is_not_given_before_the_pre_roll_is_there()
     {
-        // 50 ms of sound each 25 ms: the pre-roll amount of 600 ms is there after about 300 ms.
-        var inner = new ScriptedReader(60_000 * BytesPerMs) { Step = 50 * BytesPerMs, SlowFrom = 0, SlowDelay = TimeSpan.FromMilliseconds(25) };
+        // 50 ms of sound each 5 ms: the pre-roll amount of 600 ms is there after about 60 ms, far
+        // before the pre-roll time of 600 ms ends the wait. A slow build server that sleeps each
+        // 5 ms for 30 still fills it in less than 400 ms, so the time limit cannot be what ended it.
+        var inner = new ScriptedReader(60_000 * BytesPerMs) { Step = 50 * BytesPerMs, SlowFrom = 0, SlowDelay = TimeSpan.FromMilliseconds(5) };
         using var ahead = new ReadAheadReader(inner, capacityMs: 2000, prerollMs: 600);
 
         var clock = Stopwatch.StartNew();
         Assert.True(ahead.Read(new byte[64]) > 0);
 
-        Assert.InRange(clock.ElapsedMilliseconds, 200, 590);
+        Assert.True(clock.ElapsedMilliseconds < 500, $"the first sound took {clock.ElapsedMilliseconds} ms: the wait went on to the time limit");
         Assert.True(inner.Given >= 600 * BytesPerMs, $"the first sound was given with {inner.Given / BytesPerMs} ms held");
     }
 
